@@ -1,31 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <LangVersion>latest</LangVersion>
-    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <Authors>Regira bv</Authors>
-    <RootNamespace>Regira.Web.Swagger</RootNamespace>
-    <PackageId>Regira.Web.Swagger</PackageId>
-    <AssemblyName>Regira.Web.Swagger</AssemblyName>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.6.3</Version>
-    <Description>Swagger/OpenAPI documentation extensions using Swashbuckle for Regira.</Description>
-    <PackageTags>regira;web;swagger;openapi;swashbuckle</PackageTags>
+	<TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
+	<ImplicitUsings>enable</ImplicitUsings>
+	<Nullable>enable</Nullable>
+	<LangVersion>latest</LangVersion>
+	<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+	<Authors>Regira bv</Authors>
+	<RootNamespace>Regira.Web.Swagger</RootNamespace>
+	<PackageId>Regira.Web.Swagger</PackageId>
+	<AssemblyName>Regira.Web.Swagger</AssemblyName>
+	<GenerateDocumentationFile>true</GenerateDocumentationFile>
+	<NoWarn>1701;1702;1591</NoWarn>
+	<Version>6.6.3</Version>
+	<Description>Swagger/OpenAPI documentation extensions using Swashbuckle for Regira.</Description>
+	<PackageTags>regira;web;swagger;openapi;swashbuckle</PackageTags>
   </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
+  <ItemGroup Condition="$(TargetFramework) == 'net8.0'">
+	<PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework) == 'net10.0'">
-    <!-- Swashbuckle 10.2.3 floors Microsoft.OpenApi at 2.7.5 and this project uses only 2.x APIs. Pin the
-         same 2.x as Regira.Security.Authentication.Web so an app referencing both packages resolves one
-         version instead of a 2.x/3.x conflict: AspNetCore.OpenApi 10.0.10's XmlCommentGenerator emits
-         assignments to IOpenApiMediaType.Example, which is read-only in Microsoft.OpenApi 3.x (CS0200). -->
-    <PackageReference Include="Microsoft.OpenApi" Version="2.13.0" />
+	  <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
+  </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework) == 'net11.0'">
+	<PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Common.Web\Common.Web.csproj" />
+	<ProjectReference Include="..\Common.Web\Common.Web.csproj" />
   </ItemGroup>
 </Project>
