@@ -227,7 +227,7 @@ public class CreationTests
             var xml = new StringBuilder();
             xml.AppendLine("<Project Sdk='Microsoft.NET.Sdk'>");
             xml.AppendLine("  <PropertyGroup>");
-            xml.AppendLine("    <TargetFramework>net10.0</TargetFramework>");
+            xml.AppendLine("    <TargetFramework>net11.0</TargetFramework>");
             xml.AppendLine("  </PropertyGroup>");
             xml.AppendLine("  <ItemGroup>");
             foreach (var dependency in dependencies)

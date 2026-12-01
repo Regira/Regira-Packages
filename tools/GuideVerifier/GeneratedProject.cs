@@ -144,7 +144,7 @@ public static class GeneratedProject
             <Project Sdk="Microsoft.NET.Sdk">
 
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
                 <Nullable>disable</Nullable>
                 <ImplicitUsings>disable</ImplicitUsings>
                 <!-- Compile-only: we never run this assembly, we only care whether the snippets bind. -->
