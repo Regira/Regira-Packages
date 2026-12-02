@@ -24,13 +24,13 @@ public async Task<List<Customer>> ImportCustomers(IFormFile file)
 
 `CustomerImportDto`:
 ```csharp
-using CsvHelper.Configuration.Attributes;   // [Name] — CsvHelper, a dependency of Regira.Office.Csv.CsvHelper
+using CsvHelper;   // [CsvColumn] — CsvHelper, a dependency of Regira.Office.Csv.CsvHelper
 
 public class CustomerImportDto
 {
-    [Name("Name")]  public string? Name  { get; set; }
-    [Name("Email")] public string? Email { get; set; }
-    [Name("Phone")] public string? Phone { get; set; }
+    [CsvColumn("Name")]                       public string? Name  { get; set; }
+    [CsvColumn("E-mail", ["Email"])]          public string? Email { get; set; }
+    [CsvColumn("Phone", Optional = true)]     public string? Phone { get; set; }
 }
 ```
 

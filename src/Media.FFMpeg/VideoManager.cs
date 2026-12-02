@@ -25,10 +25,11 @@ public class VideoManager : ICompressService, IVideoService
         {
             var mediaInfo = await FFProbe.AnalyseAsync(inputPath);
             var videoStream = mediaInfo.PrimaryVideoStream!;
+            var (width, height) = GetDimensions(videoStream);
             return new VideoSettings
             {
-                FrameRate = (int)videoStream.FrameRate,
-                Size = new Size2D(videoStream.Width, videoStream.Height)
+                FrameRate = (int)videoStream.RealFrameRate,
+                Size = new Size2D(width, height)
             };
         }
         finally
@@ -50,11 +51,16 @@ public class VideoManager : ICompressService, IVideoService
             var mediaInfo = await FFProbe.AnalyseAsync(inputPath);
 
             // a setting left null comes from the source: half its size, and its own frame rate
-            var size = options?.Size ?? new Size2D(mediaInfo.PrimaryVideoStream!.Width * .5f, mediaInfo.PrimaryVideoStream.Height * .5f);
+            var size = options?.Size;
+            if (size == null)
+            {
+                var (width, height) = GetDimensions(mediaInfo.PrimaryVideoStream!);
+                size = new Size2D(width * .5f, height * .5f);
+            }
             var frameRate = options?.FrameRate;
 
             var ms = new MemoryStream();
-            await CreateCompressArguments(inputPath, new StreamPipeSink(ms), size, frameRate)
+            await CreateCompressArguments(inputPath, new StreamPipeSink(ms), size.Value, frameRate)
                 .ProcessAsynchronously();
 
             ms.Seek(0, SeekOrigin.Begin);
@@ -86,7 +92,11 @@ public class VideoManager : ICompressService, IVideoService
                     .WithFastStart();
                 if (frameRate.HasValue)
                 {
-                    o.WithFramerate(frameRate.Value);
+                    o.WithFrameRate(frameRate.Value);
                 }
             });
+
+    internal static (int Width, int Height) GetDimensions(VideoStream videoStream)
+        => (videoStream.Width ?? throw new InvalidOperationException("ffprobe reports no width for the video stream"),
+            videoStream.Height ?? throw new InvalidOperationException("ffprobe reports no height for the video stream"));
 }

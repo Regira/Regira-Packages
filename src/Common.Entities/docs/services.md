@@ -547,9 +547,10 @@ public abstract class EntityPrimerBase<T> : IEntityPrimer<T>
 - Receive an `IEntityChange<TEntity>`: `Kind` (`Added`/`Modified`/`Deleted` — a soft delete is `Modified`),
   `Entity` (the committed row, generated keys filled in), `Original` (the row as stored before the save) and
   `ChangedProperties`, with the `HasChanged(x => x.Status)` and `ChangedTo(x => x.Status, value)` helpers. Values
-  are detached snapshots without navigations
+  are detached snapshots without navigations, each with its own copy of every complex and primitive collection
 - The stored values are read during the save: the stored rows of its updates and deletes, whatever the entries
-  hold, one query per entity type (a row at a time for a composite, converted or owned key) — only for entity types a
+  hold, one query per entity type (a row at a time for a composite, converted or owned key, an optional complex
+  property or a complex collection; the stored complex collections take one more query per type) — only for entity types a
   reactor is registered for. `ExecuteUpdate` /
   `ExecuteDelete` bypass the change tracker, so no reactor sees them
 - Run in process, inside the call that commits, which returns once they have run: `SaveChanges()` for a save that
@@ -886,7 +887,8 @@ services.UseEntities<ShopDbContext>(o => o.UseDefaults())
 ### Replacing the repository app-wide
 
 `options.UseRepository(...)` swaps the default `EntityRepository` for your own generic repository in every
-`For<>()` that does not name one itself (`e.HasRepository<T>()` and `e.UseEntityService<T>()` still win).
+`For<>()` that does not name one itself (`e.HasRepository<T>()` and `e.UseEntityService<T>()` still win;
+`e.AddDefaultService()` registers your repository as well).
 Pass the classes unbound; each is matched to a `For<>()` by its number of type parameters, the same as the
 `EntityRepository` it derives from — `AppRepository<TEntity>` serves `For<TEntity>()`, `AppRepository<TEntity, TKey>`
 serves `For<TEntity, TKey>()`, and so on up to the five-parameter complex shape.

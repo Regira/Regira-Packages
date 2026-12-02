@@ -43,7 +43,8 @@ public class SnapshotService(IImageService imageService, IProcessHelper? process
             if (!size.HasValue || size.Value.Width == 0 || size.Value.Height == 0)
             {
                 var mediaInfo = await FFProbe.AnalyseAsync(inputPath);
-                size = new ImageSize(mediaInfo.PrimaryVideoStream!.Width, mediaInfo.PrimaryVideoStream!.Height);
+                var (width, height) = VideoManager.GetDimensions(mediaInfo.PrimaryVideoStream!);
+                size = new ImageSize(width, height);
             }
 
             // ffmpeg reads the position in seconds; without one it takes the first frame. Before -i it seeks the input

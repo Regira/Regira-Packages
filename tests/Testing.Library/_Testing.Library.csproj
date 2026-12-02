@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-	<TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+	<TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
 	<ImplicitUsings>enable</ImplicitUsings>
 	<Nullable>enable</Nullable>
 	<LangVersion>latest</LangVersion>
@@ -11,12 +11,15 @@
 
 	<Description>Shared test fixtures and helpers for Regira unit and integration tests.</Description>
 	<PackageTags>regira;testing;library</PackageTags>
-</PropertyGroup>
+  </PropertyGroup>
   <ItemGroup Condition="$(TargetFramework) == 'net8.0'">
 	<PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.23" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework) == 'net10.0'">
 	<PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
+  </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework) == 'net11.0'">
+	<PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.0" />
   </ItemGroup>
   <ItemGroup>
 	<ProjectReference Include="..\..\src\Common.Entities\Common.Entities.csproj" />
