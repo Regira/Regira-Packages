@@ -17,8 +17,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Cronos" Version="0.13.0" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="$(DotNetPackagesVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="$(DotNetPackagesVersion)" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common.System\Common.System.csproj" />

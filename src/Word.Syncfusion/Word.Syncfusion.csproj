@@ -11,13 +11,19 @@
     <AssemblyName>Regira.Office.Word.Syncfusion</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.6.3</Version>
+    <Version>6.7.0</Version>
     <Description>Word document processing using Syncfusion DocIO for Regira Office.</Description>
     <PackageTags>regira;office;word;syncfusion;docio;docx</PackageTags>
   </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.2.15" />
+  <!-- From 35.2, Syncfusion.Compression.Net.Core depends on System.Security.Cryptography.Xml 11.x on every target,
+       which ships no net8.0 asset, so net8.0 stays on 35.1 (Cryptography.Xml 10.x). -->
+  <ItemGroup Condition="$(TargetFramework) == 'net8.0'">
+    <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.1.46" />
     <!-- SkiaSharp-based renderer: required for PDF conversion and page rasterization -->
+    <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.1.46" />
+  </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework) != 'net8.0'">
+    <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.2.15" />
     <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.2.15" />
   </ItemGroup>
   <ItemGroup>

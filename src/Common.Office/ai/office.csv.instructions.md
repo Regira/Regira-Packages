@@ -53,7 +53,7 @@ Task<IMemoryFile> WriteFile(IEnumerable<T> items,  CsvOptions? options = null, C
 
 | Property | Type | Default | Description |
 |---|---|---|---|
-| `IgnoreBadData` | `bool` | `false` | Read a field with a stray quote as it stands instead of throwing `BadDataException` |
+| `IgnoreBadData` | `bool` | `false` | Read a field with a stray quote as well as it can instead of throwing `CsvFormatException` |
 | `PreserveWhitespace` | `bool` | `false` | Keep leading/trailing whitespace in cell values |
 
 Both are public fields, read only from the options passed to the `CsvManager` constructor
@@ -65,9 +65,13 @@ Both are public fields, read only from the options passed to the `CsvManager` co
 ## Notes
 
 - First row is always treated as the header.
-- Non-generic `CsvManager` reads each row into `Dictionary<string, object>`.
-- For typed `CsvManager<T>`, column names must match property names (or use CsvHelper `[Name]` attributes on the POCO).
-- A typed read throws at the first field it cannot convert (CsvHelper's `TypeConverterException`) and returns no rows. To report bad lines one by one, read with the non-generic `CsvManager`, whose values are all strings, and convert and validate each row yourself.
+- `Delimiter` is one character; a longer one throws `NotSupportedException`.
+- Non-generic `CsvManager` reads each row into a `Dictionary<string, object>` of strings; `CsvManager<dynamic>` reads each row as an `ExpandoObject`.
+- Typed `CsvManager<T>` maps `T` in one of two ways:
+  - **A class with a parameterless constructor** is mapped by its public properties of a simple type (string, numbers, `bool`, enums, dates and times, `Guid`, `Uri`, and their nullables). A header matches a property's name exactly, else ignoring case and surrounding whitespace. CsvHelper's attributes (`using CsvHelper;`) adjust it: `[CsvColumn("Name", ["Other name"])]` names the column, `[CsvColumn(Optional = true)]` lets it be missing, `[CsvIgnore]` skips the property and `[CsvFormat("yyyy-MM-dd")]` sets the format a value is written in and read with. Values are read and written with `Culture`, a date without `[CsvFormat]` in the culture's general pattern.
+  - **A `[CsvRecord] partial` type** is mapped by the code CsvHelper's source generator writes, with all of CsvHelper's attributes and its own formatting (dates in ISO 8601). The generator runs only in a project that references the `CsvHelper` package directly; through `Regira.Office.Csv.CsvHelper` alone, the type is mapped as a plain class.
+- A typed read throws before the first row when the header lacks a required column (`KeyNotFoundException`, naming every missing column), and at the first field it cannot convert (`CsvHelper.CsvFormatException`, with `Member` and `FieldIndex`), and returns no rows. To report bad lines one by one, read with the non-generic `CsvManager`, whose values are all strings, and convert and validate each row yourself.
+- A field with a stray quote throws `CsvFormatException` unless `IgnoreBadData` is set.
 - `WriteFile` returns `IMemoryFile` with `ContentType = "text/csv"`.
 
 ---

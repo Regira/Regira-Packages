@@ -11,14 +11,22 @@
     <AssemblyName>Regira.DAL.SqlServer</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.6.3</Version>
+    <Version>6.7.0</Version>
     <Description>SQL Server backup and restore for Regira using native BACKUP DATABASE / RESTORE DATABASE.</Description>
     <PackageTags>regira;dal;sqlserver;mssql;backup;restore</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Dapper" Version="2.1.100" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="$(DotNetPackagesVersion)" />
+  </ItemGroup>
+  <!-- Microsoft.Data.SqlClient 8 ships no net8.0 asset, so net8.0 stays on 7.1.x. Its net8.0 build depends on
+       System.Security.Cryptography.Pkcs 8.0.2; the pin lifts that to the patched 10.x line. -->
+  <ItemGroup Condition="$(TargetFramework) == 'net8.0'">
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="$(DotNetPackagesVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework) != 'net8.0'">
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common\Common.csproj" />

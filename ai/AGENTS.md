@@ -150,7 +150,7 @@ knowledge and is not re-explained here — own it before the first build, includ
 
 Keep setup aligned with the selected `projectTemplate`. This file must remain enough for the normal one-file consumer flow even when no extracted local guides exist yet.
 
-- Use the latest stable .NET framework and latest C# features unless the consumer project already targets something else. The LTS version is **.NET 10**.
+- Target **.NET 10**, the LTS, and the latest C# features unless the consumer project already targets something else. Regira also ships `net11.0` builds: an app on .NET 11 adds every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package, and its EF Core provider, with major 11.
 - When adding a NuGet package, install the latest stable version rather than pinning an older one — outdated versions may carry known vulnerabilities (e.g. avoid `Microsoft.EntityFrameworkCore.Sqlite` 10.0.0; use the latest patched release). After restoring, run `dotnet list package --vulnerable --include-transitive` and upgrade any flagged package to a patched version. The one exception is a dependency whose newer majors need a commercial licence the app has no key for: MediatR 13 and later do, so such an app pins MediatR 12.5.0, the last Apache-2.0 release.
 - Keep `Program.cs` thin and move service registration or middleware setup into extension methods.
 - Prefer `Microsoft.Extensions.DependencyInjection` and depend on abstractions instead of concrete implementations.

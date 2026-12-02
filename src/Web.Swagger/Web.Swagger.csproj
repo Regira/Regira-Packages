@@ -11,15 +11,20 @@
 	<AssemblyName>Regira.Web.Swagger</AssemblyName>
 	<GenerateDocumentationFile>true</GenerateDocumentationFile>
 	<NoWarn>1701;1702;1591</NoWarn>
-	<Version>6.6.3</Version>
+	<Version>6.7.0</Version>
 	<Description>Swagger/OpenAPI documentation extensions using Swashbuckle for Regira.</Description>
 	<PackageTags>regira;web;swagger;openapi;swashbuckle</PackageTags>
   </PropertyGroup>
   <ItemGroup Condition="$(TargetFramework) == 'net8.0'">
 	<PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
   </ItemGroup>
+  <!-- Swashbuckle 11 needs Microsoft.OpenApi 3.x, and Microsoft.AspNetCore.OpenApi 10.x allows only [2.13.0, 3.0.0)
+       (its XmlCommentGenerator assigns IOpenApiMediaType.Example, read-only in 3.x: CS0200). net10.0 stays on
+       Swashbuckle 10 and pins the same 2.x as Regira.Security.Authentication.Web, so an app referencing both
+       resolves one version. -->
   <ItemGroup Condition="$(TargetFramework) == 'net10.0'">
-	  <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
+	<PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
+	<PackageReference Include="Microsoft.OpenApi" Version="2.13.1" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework) == 'net11.0'">
 	<PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />

@@ -48,7 +48,7 @@ These rules apply to all templates.
 
 ### Framework & language
 
-- **TFM:** `net10.0` — do not change unless explicitly asked.
+- **TFM:** `net10.0` — do not change unless explicitly asked. Regira also builds for `net11.0`. An app on it takes major 11 for every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package and its EF Core provider, which rules out MySQL until a stable EF Core 11 provider ships. Its x64 hosts need an x86-64-v2 CPU.
 - **Solution file:** on .NET 10, `dotnet new sln` emits the XML **`.slnx`** format — target `MyProject.slnx` in `dotnet build` / `dotnet sln` commands; do not assume a `.sln` exists.
 - **C# 14** — use modern features (primary constructors, collection expressions `[..]`, raw string literals `"""`, file-scoped namespaces) where appropriate.
 - `<ImplicitUsings>enable</ImplicitUsings>` and `<Nullable>enable</Nullable>` are always on.
@@ -60,7 +60,7 @@ These rules apply to all templates.
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -71,7 +71,7 @@ These rules apply to all templates.
 ```xml
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -228,7 +228,7 @@ dotnet add package Microsoft.AspNetCore.OpenApi --version "10.*"   # the TFM's m
 dotnet add package Scalar.AspNetCore --version "2.*"   # the known-good major; unversioned it takes 3.x
 ```
 
-> **⚠️ On the native `Microsoft.AspNetCore.OpenApi`/Scalar path, `Microsoft.OpenApi` must stay on 2.x** _(while on .NET 10 — remove once the OpenAPI source generator supports 3.x)_. (A `Regira.Web.Swagger` setup stays on 2.x too: it and `Regira.Security.Authentication.Web` reference `Microsoft.OpenApi` 2.13.0.)
+> **⚠️ On the native `Microsoft.AspNetCore.OpenApi`/Scalar path, `Microsoft.OpenApi` must stay on 2.x** _(while on .NET 10 — remove once the OpenAPI source generator supports 3.x)_. (A `Regira.Web.Swagger` setup stays on 2.x too: on `net10.0` it and `Regira.Security.Authentication.Web` reference `Microsoft.OpenApi` 2.13.1.) On `net11.0`, `Microsoft.AspNetCore.OpenApi` 11.x brings 3.x, and so do the `net11.0` builds of both Regira packages.
 > Leave it **transitive**: from **10.0.11** on, `Microsoft.AspNetCore.OpenApi` declares the 2.x range its generator
 > is compatible with, already past the 2.x security advisory (10.0.12 → `[2.12.0, 3.0.0)`), so no direct reference
 > is needed; 10.0.10 and earlier pull the vulnerable 2.0.0 — raise that pin instead. Never
@@ -348,7 +348,7 @@ dotnet add package Regira.Security.Authentication.Web
 ```
 
 > `Regira.Security.Authentication.Web` references `Microsoft.AspNetCore.OpenApi` and thereby **floors** it
-> (and, through it, `Microsoft.OpenApi`) — it floors them at `10.0.13` and `2.13.0`. Pinning either
+> (and, through it, `Microsoft.OpenApi`) — it floors them at `10.0.15` and `2.13.1` on `net10.0`, and at `11.0.0` and `3.11.0` on `net11.0`. Pinning either
 > lower than the resolved version fails restore with **NU1605 (package downgrade)** — resolve
 > `Microsoft.AspNetCore.OpenApi` to the latest stable patch and leave `Microsoft.OpenApi` transitive.
 >
@@ -503,7 +503,7 @@ Standalone console application for a task, script, or batch job — with structu
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>

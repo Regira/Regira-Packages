@@ -1,0 +1,97 @@
+# .NET 11 upgrade — verification report
+
+As of 2026-12-02, on branch `net11`, after commits `f3b1573` ("make it build") and `5ad9373` ("Packages upgrade").
+It covers what was checked, what was fixed or upgraded, what was deliberately left alone, and what is still open.
+The plan this follows is [dotnet-11.md](dotnet-11.md).
+
+## Result
+
+- The solution builds on `net8.0`, `net10.0` and `net11.0`, with 0 errors.
+- All tests pass except `DAL.MongoDB.Testing`, whose 14 failures are environmental (see *Tests*).
+- GuideVerifier compiles every guide snippet: 20 groups, 340 snippets.
+- Every package is at **6.7.0**, and `CHANGELOG.md` → *Unreleased* has one bullet per change.
+
+## Fixed
+
+| Problem | Fix |
+|---|---|
+| `net8.0` did not build: CS0411 in `PDF.Spire` (`PrinterManager`) and `Printing.GDI` (`PrintService`). `System.Drawing.Common` 11 ships no `net8.0` asset, so `net8.0` fell back to its `netstandard2.0` build. The same fallback warned every `net8.0` consumer that the package does not support `net8.0`. | New `$(DotNetPackagesVersion)` in `Directory.Build.props`: 11.0.0 on `net11.0`, 10.0.15 everywhere else. 22 projects reference `Microsoft.Extensions.*` and `System.*` through it. This departs from the proposal, which kept 10.0.15 on every target: 11.x on `net11.0` keeps those packages in step with EF Core 11 and ASP.NET Core 11, which require them. |
+| `Microsoft.Data.SqlClient` 8 has no `net8.0` asset. | `net8.0` stays on 7.1.2, with `System.Security.Cryptography.Pkcs` lifted to the 10.x line. |
+| Syncfusion 35.2.15 depends on `System.Security.Cryptography.Xml` 11, which does not support `net8.0`. | `net8.0` stays on 35.1.46. |
+| Npgsql 11 on `net10.0` would run the EF Core 10 provider on a major it was not built against. | Npgsql 10.0.4 on `net8.0`/`net10.0`, 11.0.0 on `net11.0`. |
+| `Web.Swagger` on `net10.0` failed with CS0200: Swashbuckle 11 needs `Microsoft.OpenApi` 3.x, but `Microsoft.AspNetCore.OpenApi` 10 accepts only `[2.13.0, 3.0.0)`. | Swashbuckle 10.3.1 with `Microsoft.OpenApi` 2.13.1 on `net10.0`; 11.0.1 on `net11.0`. |
+| `PDF.PockyBum522` had no .NET 11 target. | `net11.0-windows` added. |
+| NU1510 warnings on the `System.Text.RegularExpressions` 4.3.1 security pin in `Excel.EPPlus` and `Web.HTML.RazorLight`. | `NoWarn="NU1510"` on that reference, with the reason. The pin still matters for consumers on an SDK that does not prune. |
+| GuideVerifier's `security` group failed with NU1605. Its generated project targeted `net11.0` while the group pins `Microsoft.AspNetCore.OpenApi` 10.0.15. | The snippet project targets `net10.0`, the framework the guides teach; the tool itself stays on `net11.0`. |
+
+## Major upgrades that needed code
+
+### CsvHelper 33.1.0 → 34.1.0 (`Regira.Office.Csv.CsvHelper`)
+
+CsvHelper 34 is a rewrite: source-generated mappers, `CsvReaderOptions`/`CsvWriterOptions`, and no `CsvConfiguration`, `ClassMap` or reflection mapping. Its licence is unchanged (MS-PL or Apache-2.0).
+
+- **`CsvManager<T>`**: a type with a generated mapper (`[CsvRecord] partial`) uses it.
+  - Any other class falls back to a new internal `ReflectionRecordMapper<T>`. It maps public simple-typed properties and honours `[CsvColumn]` (name, alternate names, `Optional`), `[CsvIgnore]` and `[CsvFormat]`.
+  - Parsing follows the culture; booleans accept true/1/yes/y.
+  - Header matching is exact first, then case-insensitive with whitespace trimmed.
+- **Dictionaries and `dynamic`**: these rows go through the new reader and writer APIs directly. `System.Interactive.Async` is no longer needed.
+- **Breaking changes for consumers** (marked ⚠️ in the CHANGELOG):
+  - `[Name]`/`[Ignore]`/`[Format]`/`[Optional]` → `[CsvColumn]`/`[CsvIgnore]`/`[CsvFormat]`.
+  - A type without a parameterless constructor, such as a positional record, needs `[CsvRecord] partial`.
+  - Exceptions are now `KeyNotFoundException` (missing column) and `CsvFormatException` (bad value or bad row).
+  - The delimiter must be a single character.
+  - The protected `GetConfiguration` is replaced by `GetReaderOptions`/`GetWriterOptions`.
+- **Gotcha**: the generator is an analyzer and does not flow through a package reference. A consumer must reference CsvHelper directly to get generated mappers. The guides say so, and `ai/learnings.md` has the detection pitfall.
+- **Tests**: 11 new tests in `tests/Office.Csv.Testing/CsvMappingTests.cs`. They cover the generated round trip, the plain-class attributes, alternate and optional columns, both exception types, nl-BE with `;`, bad data, whitespace, and typed dictionaries.
+- **Docs**: `office.csv.instructions.md`, `office.csv.examples.md` and `docs/csv/README.md` (a new *Typed rows* section).
+
+### FFMpegCore 5.5.0 → 6.0.0 (`Regira.Media.FFMpeg`)
+
+- `FrameRate` → `RealFrameRate` (ffprobe's `r_frame_rate`).
+- `WithFramerate` → `WithFrameRate`.
+- `Width`/`Height` are now `int?`. A new `VideoManager.GetDimensions` throws `InvalidOperationException` when a dimension is missing.
+
+## Other upgrades
+
+- **Already done in `5ad9373`** and checked here:
+  - Majors: MiniExcel 2.0.1, MailKit 5.0.0, MySqlConnector 3.0.0.
+  - Minors and patches: QRCoder, MongoDB.Driver, Dapper, SkiaSharp, libphonenumber, Azure.Storage.Blobs, SSH.NET, OpenCvSharp, PuppeteerSharp, SelectPdf, Quartz, GeoIP2, EF Core / JwtBearer / OpenIdConnect 11.0.0 on `net11.0`.
+- **Added in this pass**: BCrypt.Net-Next 4.2.1, Microsoft.Playwright 1.65.2, and `Microsoft.OpenApi` 2.13.1 on `net10.0` (`Security.Authentication.Web`, `Web.Swagger`).
+
+## Deliberately not upgraded
+
+| Package | Stays on | Why |
+|---|---|---|
+| AutoMapper | `[14.0.0, 17.0.0)` | 15+ is RPL / commercial. The NU1903 advisory is accepted and documented in the csproj. |
+| EPPlus | 4.5.3.3 | 5+ is commercial. |
+| NPOI | 2.7.2 | 2.8+ comes with a maintenance-fee EULA. |
+| SixLabors.ImageSharp | 3.1.12 | 3.2+ and 4 require a licence key. |
+| `Microsoft.OpenApi` 3.x on `net10.0` | 2.13.1 | `Microsoft.AspNetCore.OpenApi` 10 caps it below 3.0. |
+| FreeSpire.Doc | 14.4.0 | 14.11 breaks the API (`ChildObjects`, ambiguous overloads, CS1061/CS0121). Upgrading needs a `Word.Spire` port. |
+| FreeSpire.PDF | 8.6.0 | 12.x clashes with SkiaSharp 3, and the free-edition page caps would need to be measured again. |
+
+## Still open
+
+- **`ZipArchive` CRC test (proposal step 5).** Not written. The test projects target `net10.0` only, so a test that "throws on `net11.0` only" needs a `net11.0` leg in the IO test project. The behaviour change is noted in the CHANGELOG; the IO guide does not mention it yet.
+- **C# 15 internal pilot (proposal step 6, decision 5).** Not started; it is optional and private.
+- **EF Core 11 reactor tests with complex and JSON complex-collection properties (proposal step 3).** Not added. The existing Entities suites pass on all three targets.
+- **SkiaSharp 4.158 obsolete warnings (CS0618)** in `Drawing.SkiaSharp`. Left as they are.
+- **Before publishing (proposal step 9):** check `MySql.EntityFrameworkCore` and Pomelo again for an 11.x release, and update the provider row in `entities.setup.md` if one is out.
+
+## Tests
+
+| Suite | Result |
+|---|---|
+| All suites except those below | Pass |
+| `Entities.Testing`, `Web.Security.Testing` | Pass on `net8.0`, `net10.0` and `net11.0` |
+| `Office.Csv.Testing` | Pass, including the 11 new mapping tests |
+| `DAL.MongoDB.Testing` | 14 failures, all environmental: no MongoDB on `localhost:27017` |
+| `Media.Testing` | 5 ffmpeg end-to-end tests skipped because ffmpeg is not installed. So `RealFrameRate` and the nullable `Width`/`Height` handling have not run against real ffprobe output. |
+| Docker, API-key and service tests | Skipped as usual |
+| GuideVerifier | 20 groups, 340 snippets, all compile |
+
+## Housekeeping
+
+- `5ad9373` moved `Entities.Mediator.Testing` from MediatR 14.3.0 to 15.0.0. MediatR has been commercially licensed since 13, so the licence position is the same as before, and only a test project is affected. The `Regira.Entities.Mediator` package itself references no MediatR.
+- The csproj edits in `5ad9373` include whitespace and BOM changes (tabs and spaces mixed in some `ItemGroup`s). This is harmless, but the diff is noisier than it needs to be.
+- The proposal's *Status* line still reads "proposal, not scheduled".
