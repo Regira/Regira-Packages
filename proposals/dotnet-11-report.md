@@ -105,7 +105,7 @@ The TPT test with a table-split complex property confirms that 10 detached updat
 | `Entities.Testing`, `Web.Security.Testing` | Pass on `net8.0`, `net10.0` and `net11.0` |
 | `Office.Csv.Testing` | Pass, including the 11 new mapping tests |
 | `DAL.MongoDB.Testing` | 14 failures, all environmental: no MongoDB on `localhost:27017` |
-| `Media.Testing` | 5 ffmpeg end-to-end tests skipped because ffmpeg is not installed. So `RealFrameRate` and the nullable `Width`/`Height` handling have not run against real ffprobe output. |
+| `Media.Testing` | Pass, 19 of 19, with ffmpeg 9.0.2 (Gyan essentials build) on PATH. The 5 end-to-end tests compress and snapshot a real video; the compress tests read the result back through `GetInfo`, so `RealFrameRate` (30 fps) and the nullable `Width`/`Height` (160×120) ran against real ffprobe output. Without ffmpeg on PATH, these 5 skip. |
 | Docker, API-key and service tests | Skipped as usual |
 | GuideVerifier | 20 groups, 340 snippets, all compile |
 
