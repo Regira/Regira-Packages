@@ -21,6 +21,7 @@ The plan this follows is [dotnet-11.md](dotnet-11.md).
 | Npgsql 11 on `net10.0` would run the EF Core 10 provider on a major it was not built against. | Npgsql 10.0.4 on `net8.0`/`net10.0`, 11.0.0 on `net11.0`. |
 | `Web.Swagger` on `net10.0` failed with CS0200: Swashbuckle 11 needs `Microsoft.OpenApi` 3.x, but `Microsoft.AspNetCore.OpenApi` 10 accepts only `[2.13.0, 3.0.0)`. | Swashbuckle 10.3.1 with `Microsoft.OpenApi` 2.13.1 on `net10.0`; 11.0.1 on `net11.0`. |
 | `PDF.PockyBum522` had no .NET 11 target. | `net11.0-windows` added. |
+| SkiaSharp 4.158's CS0618 obsolete warnings in `Drawing.SkiaSharp`: seven `DrawBitmap` calls without sampling options and one `DrawText` without alignment. | The calls pass `SKSamplingOptions.Default` and `SKTextAlign.Left`. A scratch comparison showed these draw the same pixels as the old overloads, rotated, scaled and cropped; every other sampling option differs. `Drawing.SkiaSharp` builds with 0 warnings, and `Drawing.Testing` passes (158). |
 | NU1510 warnings on the `System.Text.RegularExpressions` 4.3.1 security pin in `Excel.EPPlus` and `Web.HTML.RazorLight`. | `NoWarn="NU1510"` on that reference, with the reason. The pin still matters for consumers on an SDK that does not prune. |
 | GuideVerifier's `security` group failed with NU1605. Its generated project targeted `net11.0` while the group pins `Microsoft.AspNetCore.OpenApi` 10.0.15. | The snippet project targets `net10.0`, the framework the guides teach; the tool itself stays on `net11.0`. |
 
@@ -94,7 +95,6 @@ The TPT test with a table-split complex property confirms that 10 detached updat
 
 ## Still open
 
-- **SkiaSharp 4.158 obsolete warnings (CS0618)** in `Drawing.SkiaSharp`. Left as they are.
 - **Before publishing (proposal step 9):** check `MySql.EntityFrameworkCore` and Pomelo again for an 11.x release, and update the provider row in `entities.setup.md` if one is out.
 
 ## Tests
