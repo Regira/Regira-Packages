@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
@@ -11,7 +11,7 @@
     <AssemblyName>Regira.IO.Storage.SSH</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.6.3</Version>
+    <Version>6.7.0</Version>
     <Description>SFTP/SSH-based file storage implementation for Regira IO using SSH.NET.</Description>
     <PackageTags>regira;io;storage;ssh;sftp</PackageTags>
   </PropertyGroup>
@@ -19,7 +19,7 @@
     <ProjectReference Include="..\Common.IO.Storage\Common.IO.Storage.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
   <ItemGroup>
     <!-- Upgraded for vulnerabilities -->

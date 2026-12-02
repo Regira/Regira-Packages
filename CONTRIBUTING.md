@@ -15,6 +15,9 @@ By submitting a pull request you agree that your contribution is licensed under 
 
 ## Building
 
+Building needs the .NET 11 SDK (`global.json` asks for 11.0.100 or a later feature band). The C# 15 `closed` class in
+`Regira.Office` does not compile on an older compiler, whichever target is built.
+
 ```sh
 dotnet build Regira-Packages.slnx
 dotnet test Regira-Packages.slnx --no-build

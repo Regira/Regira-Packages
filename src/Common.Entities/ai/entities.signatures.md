@@ -1699,7 +1699,7 @@ public interface IEntityChange
     EntityChangeKind Kind { get; }
     object Entity { get; }                                // as committed; Deleted: as it was stored
     object? Original { get; }                             // as stored before the save; null for Added
-    IReadOnlyCollection<string> ChangedProperties { get; }  // Modified only; complex members as "Address.City"
+    IReadOnlyCollection<string> ChangedProperties { get; }  // Modified only; complex members as "Address.City", a complex collection as "Labels"
 }
 public interface IEntityChange<out TEntity> : IEntityChange
 {

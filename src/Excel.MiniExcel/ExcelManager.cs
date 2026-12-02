@@ -11,7 +11,6 @@ namespace Regira.Office.Excel.MiniExcel;
 
 public class ExcelManager(ExcelManager.Options? options = null) : IExcelService
 {
-    private readonly Options _options = options ?? new Options();
     public class Options
     {
         /// <summary>Ignored: MiniExcel writes a date in Excel's built-in date format.</summary>
