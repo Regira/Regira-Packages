@@ -72,7 +72,7 @@ CsvHelper 34 is a rewrite: source-generated mappers, `CsvReaderOptions`/`CsvWrit
 
 ## Still open
 
-- **`ZipArchive` CRC test (proposal step 5).** Not written. The test projects target `net10.0` only, so a test that "throws on `net11.0` only" needs a `net11.0` leg in the IO test project. The behaviour change is noted in the CHANGELOG; the IO guide does not mention it yet.
+- **`ZipArchive` CRC test (proposal step 5): done.** `tests/IO.Testing/Compression/ZipCrcTests.cs` damages one byte of an uncompressed entry. On `net11.0`, `ZipUtility.Unzip`, `ExtractFiles` and `ZipFileService.GetBytes` all throw `InvalidDataException`. The `#else` branch, which expects the damaged bytes back, passed in a one-off `net10.0` run; `IO.Testing` itself targets `net11.0` only. The IO guide and README describe the per-target behaviour.
 - **C# 15 internal pilot (proposal step 6, decision 5).** Not started; it is optional and private.
 - **EF Core 11 reactor tests with complex and JSON complex-collection properties (proposal step 3).** Not added. The existing Entities suites pass on all three targets.
 - **SkiaSharp 4.158 obsolete warnings (CS0618)** in `Drawing.SkiaSharp`. Left as they are.
