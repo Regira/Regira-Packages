@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using System.Linq.Expressions;
+using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Regira.Entities.EFcore.Reactors;
 
@@ -12,12 +14,15 @@ namespace Regira.Entities.EFcore.Reactors;
 /// complex collection out, so <see cref="StoredRowReader"/>'s values carry none; this reads them in one keyed query per
 /// entity type, past query filters and tracking nothing. An owned or shared-type entity and a collection without a CLR
 /// property are not read: their stored rows report the collection as the entry's originals hold it.
+/// The keys reach the query as captured values, which EF turns into parameters, so a save compiles no new query: one
+/// shape per entity type for a single key, and one per padded batch size for a composite key.
 /// </summary>
 internal static class StoredCollectionReader
 {
-    // a single key goes into one IN list; a composite key into an OR of equalities, kept short
+    // a single key goes into one IN list; a composite key into an OR of equalities, kept short and padded to a power of
+    // two (1, 2, 4, … 32) so a few query shapes serve every batch
     private const int SingleKeyBatchSize = 500;
-    private const int CompositeKeyBatchSize = 50;
+    private const int CompositeKeyBatchSize = 32;
 
     private delegate Task<List<object?[]>> Runner(DbContext dbContext, EntityEntry[] entries, IProperty[] keyProperties,
         IComplexProperty[] collections, bool async, CancellationToken token);
@@ -88,6 +93,8 @@ internal static class StoredCollectionReader
     }
 
     // e => keys.Contains(EF.Property<TKey>(e, "Id")), or for a composite key (e.A == a1 && e.B == b1) || ...
+    // Each value is read from a StrongBox, as a lambda reads a captured variable: EF parameterizes it, where a constant
+    // would be part of the query's cache key and compile a new query for every set of keys.
     private static Expression<Func<TEntity, bool>> Predicate<TEntity>(ParameterExpression entity, IProperty[] keyProperties, EntityEntry[] entries)
     {
         if (keyProperties.Length == 1)
@@ -98,16 +105,25 @@ internal static class StoredCollectionReader
             {
                 keys.SetValue(entries[i].CurrentValues[key], i);
             }
-            var contains = Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), [key.ClrType], Expression.Constant(keys), KeyOf(entity, key));
+            var contains = Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), [key.ClrType], Captured(keys, keys.GetType()), KeyOf(entity, key));
             return Expression.Lambda<Func<TEntity, bool>>(contains, entity);
         }
 
-        var any = entries
+        // repeat the last entry up to the padded size: a repeated condition matches the same row once
+        var padded = entries.Concat(Enumerable.Repeat(entries[^1], (int)BitOperations.RoundUpToPowerOf2((uint)entries.Length) - entries.Length));
+        var any = padded
             .Select(entry => keyProperties
-                .Select(p => (Expression)Expression.Equal(KeyOf(entity, p), Expression.Constant(entry.CurrentValues[p], p.ClrType)))
+                .Select(p => (Expression)Expression.Equal(KeyOf(entity, p), Captured(entry.CurrentValues[p], p.ClrType)))
                 .Aggregate(Expression.AndAlso))
             .Aggregate(Expression.OrElse);
         return Expression.Lambda<Func<TEntity, bool>>(any, entity);
+    }
+
+    private static Expression Captured(object? value, Type type)
+    {
+        var boxType = typeof(StrongBox<>).MakeGenericType(type);
+        var box = Activator.CreateInstance(boxType, value)!;
+        return Expression.Field(Expression.Constant(box, boxType), nameof(StrongBox<object>.Value));
     }
 
     private static Expression KeyOf(ParameterExpression entity, IProperty key)

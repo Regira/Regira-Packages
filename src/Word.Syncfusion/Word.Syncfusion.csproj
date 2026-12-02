@@ -15,14 +15,16 @@
     <Description>Word document processing using Syncfusion DocIO for Regira Office.</Description>
     <PackageTags>regira;office;word;syncfusion;docio;docx</PackageTags>
   </PropertyGroup>
-  <!-- From 35.2, Syncfusion.Compression.Net.Core depends on System.Security.Cryptography.Xml 11.x on every target,
-       which ships no net8.0 asset, so net8.0 stays on 35.1 (Cryptography.Xml 10.x). -->
-  <ItemGroup Condition="$(TargetFramework) == 'net8.0'">
+  <!-- From 35.2, Syncfusion.Compression.Net.Core depends on System.Security.Cryptography.Xml 11.x (and through it
+       .Pkcs and Formats.Asn1 11.x) on every target. net8.0 gets no asset from those, and a net10.0 app that pins
+       Cryptography.Pkcs to 10.x, as the entities setup guide does, fails restore with NU1605. So only net11.0 takes
+       35.2; net8.0 and net10.0 stay on 35.1 (Cryptography.Xml 10.x). -->
+  <ItemGroup Condition="$(TargetFramework) != 'net11.0'">
     <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.1.46" />
     <!-- SkiaSharp-based renderer: required for PDF conversion and page rasterization -->
     <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.1.46" />
   </ItemGroup>
-  <ItemGroup Condition="$(TargetFramework) != 'net8.0'">
+  <ItemGroup Condition="$(TargetFramework) == 'net11.0'">
     <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.2.15" />
     <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.2.15" />
   </ItemGroup>

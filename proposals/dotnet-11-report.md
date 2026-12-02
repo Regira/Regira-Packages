@@ -17,7 +17,7 @@ The plan this follows is [dotnet-11.md](dotnet-11.md).
 |---|---|
 | `net8.0` did not build: CS0411 in `PDF.Spire` (`PrinterManager`) and `Printing.GDI` (`PrintService`). `System.Drawing.Common` 11 ships no `net8.0` asset, so `net8.0` fell back to its `netstandard2.0` build. The same fallback warned every `net8.0` consumer that the package does not support `net8.0`. | New `$(DotNetPackagesVersion)` in `Directory.Build.props`: 11.0.0 on `net11.0`, 10.0.15 everywhere else. 22 projects reference `Microsoft.Extensions.*` and `System.*` through it. This departs from the proposal, which kept 10.0.15 on every target: 11.x on `net11.0` keeps those packages in step with EF Core 11 and ASP.NET Core 11, which require them. |
 | `Microsoft.Data.SqlClient` 8 has no `net8.0` asset. | `net8.0` stays on 7.1.2, with `System.Security.Cryptography.Pkcs` lifted to the 10.x line. |
-| Syncfusion 35.2.15 depends on `System.Security.Cryptography.Xml` 11, which does not support `net8.0`. | `net8.0` stays on 35.1.46. |
+| Syncfusion 35.2.15 depends on `System.Security.Cryptography.Xml` 11, and through it `.Pkcs` and `System.Formats.Asn1` 11, on every target. `net8.0` gets no asset from those, and the final review reproduced NU1605 in a `net10.0` app that pins `System.Security.Cryptography.Pkcs` 10.0.15, as `entities.setup.md` shows. | `net11.0` alone takes 35.2.15; `net8.0` and `net10.0` stay on 35.1.46. |
 | Npgsql 11 on `net10.0` would run the EF Core 10 provider on a major it was not built against. | Npgsql 10.0.4 on `net8.0`/`net10.0`, 11.0.0 on `net11.0`. |
 | `Web.Swagger` on `net10.0` failed with CS0200: Swashbuckle 11 needs `Microsoft.OpenApi` 3.x, but `Microsoft.AspNetCore.OpenApi` 10 accepts only `[2.13.0, 3.0.0)`. | Swashbuckle 10.3.1 with `Microsoft.OpenApi` 2.13.1 on `net10.0`; 11.0.1 on `net11.0`. |
 | `PDF.PockyBum522` had no .NET 11 target. | `net11.0-windows` added. |
@@ -77,7 +77,7 @@ CsvHelper 34 is a rewrite: source-generated mappers, `CsvReaderOptions`/`CsvWrit
 
 The tests found a bug in `Regira.Entities.EFcore`; the first two parts were already present on `net10.0`:
 
-- **Complex collections:** `GetDatabaseValues()` returns `null` for a complex collection, so `Original`, and `Entity` on an update, had no items. A new `StoredCollectionReader` reads them in one keyed query per entity type.
+- **Complex collections:** `GetDatabaseValues()` returns `null` for a complex collection, so `Original`, and `Entity` on an update, had no items. A new `StoredCollectionReader` reads them in one keyed query per entity type. The final review found that its first version wrote the keys into the query as constants, so EF compiled a new query on every save; the keys are now parameters, and a composite key's batch is padded to a power of two, so a few query shapes serve every save. Tests count EF's query compilations (`CoreEventId.QueryCompilationStarting`) for a single and a composite key; both counted 2 against the first version and count 0 now.
 - **JSON complex properties:** `PropertyValues.ToObject()` leaves the members empty. `ComplexSnapshot` writes them onto the snapshot.
 - **Optional complex properties (`net11.0` only):** one set from `null` stayed `null` in `Entity`. A written optional complex property, or a written collection, is now taken whole from the current values and reported by its own name in `ChangedProperties`.
 

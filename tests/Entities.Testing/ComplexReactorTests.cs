@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Regira.Entities.DependencyInjection.Extensions;
+using Regira.Entities.DependencyInjection.Reactors;
 using Regira.Entities.DependencyInjection.ServiceCollections;
 using Regira.Entities.Models.Abstractions;
 using Regira.Entities.Reactors.Abstractions;
@@ -53,6 +54,24 @@ public class ComplexReactorTests
         [MaxLength(32)] public string? Text { get; set; }
     }
 
+    /// <summary>A composite key and a complex collection: the stored collections are read with an OR of key equalities.</summary>
+    public class Route
+    {
+        [MaxLength(8)] public string Region { get; set; } = null!;
+        public int Number { get; set; }
+        [MaxLength(64)] public string? Title { get; set; }
+        public List<Label> Labels { get; set; } = [];
+    }
+
+    public class RouteReactor(ReactionLog log) : EntityReactorBase<Route>
+    {
+        public override Task React(IEntityChange<Route> change, CancellationToken token = default)
+        {
+            log.Changes.Add(change);
+            return Task.CompletedTask;
+        }
+    }
+
 #if NET11_0_OR_GREATER
     public abstract class Shipment : IEntityWithSerial
     {
@@ -77,6 +96,7 @@ public class ComplexReactorTests
     public class ParcelContext(DbContextOptions<ParcelContext> options) : DbContext(options)
     {
         public DbSet<Parcel> Parcels => Set<Parcel>();
+        public DbSet<Route> Routes => Set<Route>();
 #if NET11_0_OR_GREATER
         public DbSet<Shipment> Shipments => Set<Shipment>();
 #endif
@@ -88,6 +108,10 @@ public class ComplexReactorTests
             parcel.ComplexProperty(x => x.Recipient);
             parcel.ComplexProperty(x => x.Customs, b => b.ToJson());
             parcel.ComplexCollection(x => x.Labels, b => b.ToJson());
+
+            var route = modelBuilder.Entity<Route>();
+            route.HasKey(x => new { x.Region, x.Number });
+            route.ComplexCollection(x => x.Labels, b => b.ToJson());
 
 #if NET11_0_OR_GREATER
             modelBuilder.Entity<Shipment>().UseTptMappingStrategy();
@@ -128,6 +152,10 @@ public class ComplexReactorTests
     private ServiceProvider _sp = null!;
     private ReactionLog _log = null!;
     private CommandLog _commands = null!;
+    private readonly List<string> _compilations = [];
+    // EF's own services, query cache included, for this test alone: the shared cache serves the fixtures running in
+    // parallel and may evict a query between two saves, which a test counting compilations would take for a new query
+    private ServiceProvider _efServices = null!;
 
     [SetUp]
     public void Setup()
@@ -136,12 +164,14 @@ public class ComplexReactorTests
         _connection.Open();
         _log = new ReactionLog();
         _commands = new CommandLog();
+        _compilations.Clear();
     }
 
     [TearDown]
     public void TearDown()
     {
         _sp?.Dispose();
+        _efServices?.Dispose();
         _connection.Close();
     }
 
@@ -150,7 +180,9 @@ public class ComplexReactorTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(_log);
-        services.AddDbContext<ParcelContext>(db => db.UseSqlite(_connection).AddInterceptors(_commands));
+        _efServices = new ServiceCollection().AddEntityFrameworkSqlite().BuildServiceProvider();
+        services.AddDbContext<ParcelContext>(db => db.UseSqlite(_connection).UseInternalServiceProvider(_efServices).AddInterceptors(_commands)
+            .LogTo(message => { lock (_compilations) { _compilations.Add(message); } }, [CoreEventId.QueryCompilationStarting]));
         configure(services.UseEntities<ParcelContext>(o => o.UseDefaults()));
         _sp = services.BuildServiceProvider();
 
@@ -394,6 +426,104 @@ public class ComplexReactorTests
             Assert.That(changes.All(c => Texts(c.Original!.Labels).SequenceEqual(["Fragile"])), Is.True);
             Assert.That(changes.Select(c => Texts(c.Entity.Labels).Single()), Is.EqualTo(ids.Select(id => $"Label {id}")));
             Assert.That(changes.All(c => c.HasChanged(x => x.Title) && c.HasChanged(x => x.Labels) && !c.HasChanged(x => x.Customs)), Is.True);
+        });
+    }
+
+    // ── the stored collections are read with parameters, not a new query per save ──
+
+    private async Task UpdateParcel(int id, string label)
+    {
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var incoming = NewParcel();
+        incoming.Id = id;
+        incoming.Labels = [new Label { Text = label }];
+        db.Update(incoming);
+        await db.SaveChangesAsync();
+    }
+
+    [Test]
+    public async Task Saves_With_Other_Keys_Compile_No_New_Query()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var ids = new[] { await SeedParcel("A"), await SeedParcel("B"), await SeedParcel("C") };
+
+        await UpdateParcel(ids[0], "First");
+        _compilations.Clear();
+        await UpdateParcel(ids[1], "Second");
+        await UpdateParcel(ids[2], "Third");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_compilations, Is.Empty, "the keys are parameters: the first save's query serves the others");
+            Assert.That(_log.Changes.OfType<IEntityChange<Parcel>>().Select(c => Texts(c.Original!.Labels).Single()),
+                Is.EqualTo(new[] { "Fragile", "Fragile", "Fragile" }));
+        });
+    }
+
+    private void BuildRoutes() => Build(s => s.AddReactor<RouteReactor>());
+
+    private async Task SeedRoutes(params Route[] routes)
+    {
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        db.Routes.AddRange(routes);
+        await db.SaveChangesAsync();
+        _log.Changes.Clear();
+        _commands.Commands.Clear();
+    }
+
+    private static Route NewRoute(string region, int number) => new() { Region = region, Number = number, Title = $"{region}{number}", Labels = [new Label { Text = $"Stored {region}{number}" }] };
+
+    private async Task UpdateRoutes(params Route[] routes)
+    {
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        foreach (var route in routes)
+        {
+            route.Labels = [new Label { Text = $"New {route.Region}{route.Number}" }];
+            db.Update(route);
+        }
+        await db.SaveChangesAsync();
+    }
+
+    [Test]
+    public async Task A_Composite_Key_Batch_Reports_Each_Stored_Complex_Collection()
+    {
+        BuildRoutes();
+        // the same number in two regions: only the whole key tells the rows apart
+        await SeedRoutes(NewRoute("N", 1), NewRoute("S", 1), NewRoute("N", 2), NewRoute("S", 2), NewRoute("E", 1));
+
+        // three entries, padded to a batch of four
+        await UpdateRoutes(NewRoute("N", 1), NewRoute("S", 1), NewRoute("S", 2));
+
+        var changes = _log.Changes.OfType<IEntityChange<Route>>().OrderBy(c => c.Entity.Region).ThenBy(c => c.Entity.Number).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(changes.Select(c => Texts(c.Original!.Labels).Single()), Is.EqualTo(new[] { "Stored N1", "Stored S1", "Stored S2" }));
+            Assert.That(changes.Select(c => Texts(c.Entity.Labels).Single()), Is.EqualTo(new[] { "New N1", "New S1", "New S2" }));
+            Assert.That(changes.All(c => c.HasChanged(x => x.Labels)), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task Composite_Key_Saves_With_Other_Keys_Compile_No_New_Query()
+    {
+        BuildRoutes();
+        await SeedRoutes(NewRoute("N", 1), NewRoute("S", 1), NewRoute("N", 2), NewRoute("S", 2), NewRoute("E", 1), NewRoute("E", 2));
+
+        await UpdateRoutes(NewRoute("N", 1));
+        await UpdateRoutes(NewRoute("N", 2), NewRoute("S", 2), NewRoute("E", 2));
+        _log.Changes.Clear();
+        _compilations.Clear();
+        await UpdateRoutes(NewRoute("S", 1));
+        await UpdateRoutes(NewRoute("E", 1), NewRoute("N", 1), NewRoute("S", 1));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_compilations, Is.Empty, "a batch of one and a batch padded to four reuse their queries");
+            Assert.That(_log.Changes.OfType<IEntityChange<Route>>().Select(c => Texts(c.Original!.Labels).Single()),
+                Is.EquivalentTo(new[] { "Stored S1", "Stored E1", "New N1", "New S1" }));
         });
     }
 
