@@ -837,7 +837,7 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
   — the row as stored before the save, `null` for `Added`. Both are detached snapshots of the scalar and complex
   properties, including optional complex properties, complex value types, complex properties mapped to JSON and
   complex collections, a collection inside a complex property included (EF Core 10 and later). Each snapshot holds
-  its own copy of every complex collection, so `Entity`, `Original` and the tracked entity share none. Navigations are
+  its own copy of every complex and primitive collection, so `Entity`, `Original` and the tracked entity share none. Navigations are
   not loaded (re-read through a service for them), and changing a snapshot persists nothing.
 - `change.HasChanged(x => x.Status)` / `ChangedProperties` — `Modified` rows only; `Added` and `Deleted` report
   none. A complex member is reported as its path (`Address.City`). A complex collection whose items changed is

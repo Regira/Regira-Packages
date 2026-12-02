@@ -32,6 +32,8 @@ public class ComplexReactorTests
         public Customs Customs { get; set; } = new();
         public Stamp Stamp { get; set; }
         public List<Label> Labels { get; set; } = [];
+        /// <summary>A primitive collection: a member a snapshot must copy, though it is no complex value.</summary>
+        public List<string> Keywords { get; set; } = [];
     }
 
     /// <summary>A complex value type stored as JSON: built as a copy, so its members are written back as a whole.</summary>
@@ -62,6 +64,7 @@ public class ComplexReactorTests
     public class Label
     {
         [MaxLength(32)] public string? Text { get; set; }
+        public List<string> Tags { get; set; } = [];
     }
 
     /// <summary>A composite key and a complex collection: the stored collections are read with an OR of key equalities.</summary>
@@ -224,7 +227,8 @@ public class ComplexReactorTests
             Size = new Dimensions { Weight = 2 },
             Customs = new Customs { Code = "4901", Value = 25m, Notes = [new Label { Text = "Declared" }] },
             Stamp = new Stamp { Office = "BRU", Year = 2026 },
-            Labels = [new Label { Text = "Fragile" }],
+            Labels = [new Label { Text = "Fragile", Tags = ["glass"] }],
+            Keywords = ["books"],
         };
 
     private async Task<int> SeedParcel(string title = "Books")
@@ -534,6 +538,11 @@ public class ComplexReactorTests
             Assert.That(written.Entity.Labels, Is.Not.SameAs(parcel.Labels), "a written collection is a copy of the tracked one");
             Assert.That(written.Entity.Labels[0], Is.Not.SameAs(parcel.Labels[0]));
             Assert.That(Texts(written.Entity.Labels), Is.EqualTo(new[] { "Fragile", "Second" }));
+            // a member that is no complex value, on the entity and inside an item
+            Assert.That(unchanged.Entity.Keywords, Is.EqualTo(new[] { "books" }).And.Not.SameAs(unchanged.Original.Keywords));
+            Assert.That(unchanged.Entity.Keywords, Is.Not.SameAs(parcel.Keywords));
+            Assert.That(unchanged.Entity.Labels[0].Tags, Is.EqualTo(new[] { "glass" }).And.Not.SameAs(unchanged.Original.Labels[0].Tags));
+            Assert.That(written.Entity.Labels[0].Tags, Is.EqualTo(new[] { "glass" }).And.Not.SameAs(parcel.Labels[0].Tags));
         });
     }
 

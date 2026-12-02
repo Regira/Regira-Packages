@@ -10,11 +10,12 @@ namespace Regira.Entities.EFcore.Reactors;
 /// leaves out: the members of a complex property mapped to JSON, which it creates empty, a complex value type, which it
 /// builds empty, and the stored complex collections that <c>GetDatabaseValues</c> does not read
 /// (<c>StoredCollectionReader</c>, EF Core 10 and later). Every complex collection in the result is a copy of its own,
-/// items included: a snapshot shares no collection with another snapshot or with the tracked entity.
+/// items included, and every member holds the snapshot its value comparer takes (a copy of a primitive collection, a
+/// <c>List&lt;string&gt;</c> say): a snapshot shares no mutable value with another snapshot or with the tracked entity.
 /// </summary>
 internal static class ComplexSnapshot
 {
-    private static readonly Func<object, object> MemberwiseClone = typeof(object)
+    private static readonly Func<object, object> CloneMembers = typeof(object)
         .GetMethod(nameof(MemberwiseClone), BindingFlags.NonPublic | BindingFlags.Instance)!
         .CreateDelegate<Func<object, object>>();
 
@@ -40,16 +41,14 @@ internal static class ComplexSnapshot
         return entity;
     }
 
-    // writes the members of the complex values in container, and copies its complex collections; a complex value type
-    // is filled as a boxed copy and written back as a whole
+    // writes the members of container as snapshots, and copies its complex collections; a complex value type is filled
+    // as a boxed copy and written back as a whole. ToObject() sets an entity's own members, but may hand over the very
+    // instance the values hold, so they are snapshotted too.
     private static void Fill(object container, ITypeBase type, PropertyValues values)
     {
-        if (type is IComplexType)
+        foreach (var property in type.GetProperties())
         {
-            foreach (var property in type.GetProperties())
-            {
-                Set(property, container, values[property]);
-            }
+            Set(property, container, Snapshot(property, values[property]));
         }
         foreach (var complexProperty in type.GetComplexProperties())
         {
@@ -104,7 +103,14 @@ internal static class ComplexSnapshot
             return null;
         }
         // a value type arrives boxed, which is a copy already
-        var copy = item.GetType().IsValueType ? item : MemberwiseClone(item);
+        var copy = item.GetType().IsValueType ? item : CloneMembers(item);
+        foreach (var property in type.GetProperties())
+        {
+            if (Get(property, copy) is { } value)
+            {
+                Set(property, copy, Snapshot(property, value));
+            }
+        }
         foreach (var complexProperty in type.GetComplexProperties())
         {
             if (Get(complexProperty, copy) is { } value)
@@ -136,6 +142,11 @@ internal static class ComplexSnapshot
         }
         return Get(complexProperty, parent);
     }
+
+    // the copy EF's change tracking takes of a value: the value itself for an immutable one, a new list for a primitive
+    // collection
+    private static object? Snapshot(IProperty property, object? value)
+        => value == null ? null : property.GetValueComparer().Snapshot(value);
 
     public static object? Get(IPropertyBase property, object container)
         => property.PropertyInfo?.GetValue(container) ?? property.FieldInfo?.GetValue(container);
