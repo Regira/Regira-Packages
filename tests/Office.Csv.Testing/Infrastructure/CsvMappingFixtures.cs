@@ -13,6 +13,18 @@ public partial class GeneratedProduct
     public string? Notes { get; set; }
 }
 
+/// <summary>A plain class with a property of a class type, which is no column.</summary>
+public class Delivery
+{
+    public string Code { get; set; } = "";
+    public Address? Address { get; set; }
+}
+
+public class Address
+{
+    public string? Street { get; set; }
+}
+
 /// <summary>A plain class: mapped by its public properties, with CsvHelper's attributes read by reflection.</summary>
 public class Product
 {

@@ -68,6 +68,45 @@ public class CsvMappingTests
     }
 
     [Test]
+    public async Task Plain_Class_Throws_For_A_Missing_Required_Column_In_A_Header_Without_Rows()
+    {
+        var ex = await Assert.ThrowsAsync<KeyNotFoundException>(() => new CsvManager<Product>().Read("Product Name"));
+        Assert.That(ex!.Message, Does.Contain("'Price'").And.Contain("'Released'"));
+    }
+
+    [Test]
+    public async Task Plain_Class_Reads_No_Rows_From_A_Complete_Header_Or_An_Empty_Text()
+    {
+        Assert.That(await new CsvManager<Product>().Read("Product Name,Price,Released"), Is.Empty);
+        Assert.That(await new CsvManager<Product>().Read(""), Is.Empty);
+    }
+
+    [Test]
+    public async Task Plain_Class_Reads_A_Short_Row_As_Empty_Fields()
+    {
+        // a missing string field reads "", a missing nullable one null; a missing required value does not parse
+        var products = await new CsvManager<Product>().Read("Product Name,Price,Released,Stock\nTable,5,2026-01-31");
+        Assert.That(products[0].Stock, Is.Null);
+
+        var titles = await new CsvManager<Product>().Read("Price,Released,Product Name\n5,2026-01-31");
+        Assert.That(titles[0].Title, Is.EqualTo(""));
+
+        var ex = await Assert.ThrowsAsync<CsvFormatException>(() => new CsvManager<Product>().Read("Product Name,Price,Released\nTable"));
+        Assert.That(ex!.Member, Is.EqualTo(nameof(Product.Price)));
+    }
+
+    [Test]
+    public async Task Plain_Class_Skips_A_Property_Of_A_Class_Type()
+    {
+        var csvMgr = new CsvManager<Delivery>();
+        var csv = await csvMgr.Write([new Delivery { Code = "A1", Address = new Address { Street = "Main" } }]);
+        Assert.That(csv, Does.StartWith("Code").And.Not.Contain("Main"));
+
+        var deliveries = await csvMgr.Read("Code,Street\nA1,Main");
+        Assert.That(deliveries[0].Address, Is.Null);
+    }
+
+    [Test]
     public async Task Plain_Class_Throws_A_Format_Exception_For_A_Value_That_Does_Not_Parse()
     {
         var ex = await Assert.ThrowsAsync<CsvFormatException>(() => new CsvManager<Product>().Read("Product Name,Price,Released\nTable,cheap,2026-01-31"));

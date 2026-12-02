@@ -19,14 +19,13 @@
     <PackageReference Include="Dapper" Version="2.1.100" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="$(DotNetPackagesVersion)" />
   </ItemGroup>
-  <!-- Microsoft.Data.SqlClient 8 ships no net8.0 asset, so net8.0 stays on 7.1.x. Its net8.0 build depends on
-       System.Security.Cryptography.Pkcs 8.0.2; the pin lifts that to the patched 10.x line. -->
-  <ItemGroup Condition="$(TargetFramework) == 'net8.0'">
+  <!-- Microsoft.Data.SqlClient stays on 7.x on every target: 8 ships no net8.0 asset, and on net10.0 and net11.0 it
+       would lift the SqlClient under EF Core's SQL Server provider (built on 6.x for EF Core 10, 7.x for EF Core 11)
+       by a major. SqlClient 7.1.2 depends on System.Security.Cryptography.Pkcs 8.0.2 (net8.0) or 9.0.21 (net9.0 and
+       later); the pin lifts that to the patched line of the target's .NET major. -->
+  <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="$(DotNetPackagesVersion)" />
-  </ItemGroup>
-  <ItemGroup Condition="$(TargetFramework) != 'net8.0'">
-    <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common\Common.csproj" />

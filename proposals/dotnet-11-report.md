@@ -16,7 +16,7 @@ The plan this follows is [dotnet-11.md](dotnet-11.md).
 | Problem | Fix |
 |---|---|
 | `net8.0` did not build: CS0411 in `PDF.Spire` (`PrinterManager`) and `Printing.GDI` (`PrintService`). `System.Drawing.Common` 11 ships no `net8.0` asset, so `net8.0` fell back to its `netstandard2.0` build. The same fallback warned every `net8.0` consumer that the package does not support `net8.0`. | New `$(DotNetPackagesVersion)` in `Directory.Build.props`: 11.0.0 on `net11.0`, 10.0.15 everywhere else. 22 projects reference `Microsoft.Extensions.*` and `System.*` through it. This departs from the proposal, which kept 10.0.15 on every target: 11.x on `net11.0` keeps those packages in step with EF Core 11 and ASP.NET Core 11, which require them. |
-| `Microsoft.Data.SqlClient` 8 has no `net8.0` asset. | `net8.0` stays on 7.1.2, with `System.Security.Cryptography.Pkcs` lifted to the 10.x line. |
+| `Microsoft.Data.SqlClient` 8 has no `net8.0` asset, and on `net10.0`/`net11.0` it lifts the SqlClient under EF Core's SQL Server provider (6.x for EF Core 10, 7.x for EF Core 11) by a major, which the final review flagged against the reasoning that kept Npgsql on 10.x. | 7.1.2 on every target, with `System.Security.Cryptography.Pkcs` pinned to the target's patched line. |
 | Syncfusion 35.2.15 depends on `System.Security.Cryptography.Xml` 11, and through it `.Pkcs` and `System.Formats.Asn1` 11, on every target. `net8.0` gets no asset from those, and the final review reproduced NU1605 in a `net10.0` app that pins `System.Security.Cryptography.Pkcs` 10.0.15, as `entities.setup.md` shows. | `net11.0` alone takes 35.2.15; `net8.0` and `net10.0` stay on 35.1.46. |
 | Npgsql 11 on `net10.0` would run the EF Core 10 provider on a major it was not built against. | Npgsql 10.0.4 on `net8.0`/`net10.0`, 11.0.0 on `net11.0`. |
 | `Web.Swagger` on `net10.0` failed with CS0200: Swashbuckle 11 needs `Microsoft.OpenApi` 3.x, but `Microsoft.AspNetCore.OpenApi` 10 accepts only `[2.13.0, 3.0.0)`. | Swashbuckle 10.3.1 with `Microsoft.OpenApi` 2.13.1 on `net10.0`; 11.0.1 on `net11.0`. |
@@ -93,6 +93,23 @@ The TPT test with a table-split complex property confirms that 10 detached updat
 
 `tests/IO.Testing/Compression/ZipCrcTests.cs` damages one byte of an uncompressed entry. On `net11.0`, `ZipUtility.Unzip`, `ExtractFiles` and `ZipFileService.GetBytes` all throw `InvalidDataException`. The `#else` branch, which expects the damaged bytes back, passed in a one-off `net10.0` run; `IO.Testing` itself targets `net11.0` only. The IO guide and README describe the per-target behaviour.
 
+## Final review
+
+A separate review session checked the whole PR. Its two blocking findings and eight further points are all addressed:
+
+| Finding | Resolution |
+|---|---|
+| B1: `Word.Syncfusion` 35.2.15 on `net10.0` pulled `System.Security.Cryptography.*` 11 into .NET 10 apps (NU1605 beside a Pkcs 10.x pin) | `net11.0` alone takes 35.2.15 (see *Fixed*) |
+| B2: `StoredCollectionReader` compiled a new EF query on every save | Keys as parameters (see *EF Core 11 reactor tests*) |
+| `entities.setup.md`'s Pkcs row was stale: MailKit 5 brings no Pkcs | Rewritten: EF Core SqlServer 10.0.15 and 11.x bring Pkcs 10.0.13 themselves, so a pin is needed only on 10.0.14 and earlier; beside `Regira.DAL.SqlServer` add none |
+| SqlClient 8 lifted the SqlClient under EF Core's SQL Server provider by a major | `DAL.SqlServer` stays on SqlClient 7.1.2 on every target (see *Fixed*) |
+| `Entity` and `Original` shared a complex collection's list | Each snapshot copies every complex collection, items included, so neither shares one with the other or with the tracked entity |
+| A collection inside a JSON complex property, and a struct mapped to JSON, arrived incomplete | `StoredCollectionReader` reads collections inside complex properties of a class type, and the snapshot fills a struct as a boxed copy and writes it back. Five new tests cover the shapes and the copies |
+| The CSV guide said a missing column throws before the first row, but a header-only file returned `[]` | The header is now checked without rows too; tests pin it |
+| A short CSV row and a nested class property changed behaviour without a ⚠️ | ⚠️ notes in the CHANGELOG and both CSV guides, with tests for each |
+| No `global.json` asked for the .NET 11 SDK | `global.json` asks for 11.0.100 (latest feature band), and `CONTRIBUTING.md` says why |
+| The collection reader ran on SQLite only | `ProviderReactorTests` reads stored complex collections, nested ones and a composite key on SQLite, PostgreSQL (Npgsql 11) and SQL Server, in Testcontainers |
+
 ## Still open
 
 - **Before publishing (proposal step 9):** check `MySql.EntityFrameworkCore` and Pomelo again for an 11.x release, and update the provider row in `entities.setup.md` if one is out.
@@ -103,7 +120,8 @@ The TPT test with a table-split complex property confirms that 10 detached updat
 |---|---|
 | All suites except those below | Pass |
 | `Entities.Testing`, `Web.Security.Testing` | Pass on `net8.0`, `net10.0` and `net11.0` |
-| `Office.Csv.Testing` | Pass, including the 11 new mapping tests |
+| `Office.Csv.Testing` | Pass, including the 15 new mapping tests |
+| `Entities.Providers.Testing` | Pass on SQLite, PostgreSQL and SQL Server (Docker), 48 tests |
 | `DAL.MongoDB.Testing` | 14 failures, all environmental: no MongoDB on `localhost:27017` |
 | `Media.Testing` | Pass, 19 of 19, with ffmpeg 9.0.2 (Gyan essentials build) on PATH. The 5 end-to-end tests compress and snapshot a real video; the compress tests read the result back through `GetInfo`, so `RealFrameRate` (30 fps) and the nullable `Width`/`Height` (160×120) ran against real ffprobe output. Without ffmpeg on PATH, these 5 skip. |
 | Docker, API-key and service tests | Skipped as usual |

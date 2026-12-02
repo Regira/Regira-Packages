@@ -59,6 +59,11 @@ internal static class ReflectionRecordMapper<T>
             }
             records.Add(record);
         }
+        // a header without rows is checked too: a missing column is a fault of the file, not of its row count
+        if (map == null && csvReader.Headers is { Count: > 0 } headers)
+        {
+            MapHeader(headers);
+        }
         return records;
     }
 

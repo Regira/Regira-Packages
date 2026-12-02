@@ -95,9 +95,11 @@ pattern unless the property says otherwise. CsvHelper's attributes (`using CsvHe
 attributes and its own formatting (dates in ISO 8601). The generator runs only in a project that references the
 `CsvHelper` package directly; through `Regira.Office.Csv.CsvHelper` alone, the type is mapped as a plain class.
 
-A typed read throws before the first row when the header lacks a required column (`KeyNotFoundException`, naming every
-missing column), and at the first field it cannot convert (`CsvHelper.CsvFormatException`, with `Member` and
-`FieldIndex`), and returns no rows.
+A typed read throws when the header lacks a required column (`KeyNotFoundException`, naming every missing column), a
+header without rows included, and at the first field it cannot convert (`CsvHelper.CsvFormatException`, with `Member`
+and `FieldIndex`), and returns no rows. A short row reads its missing fields as empty: `""` for a string, `null` for a
+nullable, and a required value throws `CsvFormatException`. A property of a class type is no column: it is neither read
+nor written.
 
 ## Examples
 

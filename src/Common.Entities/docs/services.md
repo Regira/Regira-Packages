@@ -547,7 +547,7 @@ public abstract class EntityPrimerBase<T> : IEntityPrimer<T>
 - Receive an `IEntityChange<TEntity>`: `Kind` (`Added`/`Modified`/`Deleted` — a soft delete is `Modified`),
   `Entity` (the committed row, generated keys filled in), `Original` (the row as stored before the save) and
   `ChangedProperties`, with the `HasChanged(x => x.Status)` and `ChangedTo(x => x.Status, value)` helpers. Values
-  are detached snapshots without navigations
+  are detached snapshots without navigations, each with its own copy of every complex collection
 - The stored values are read during the save: the stored rows of its updates and deletes, whatever the entries
   hold, one query per entity type (a row at a time for a composite, converted or owned key, an optional complex
   property or a complex collection; the stored complex collections take one more query per type) — only for entity types a

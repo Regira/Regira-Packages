@@ -12,8 +12,10 @@ namespace Regira.Entities.EFcore.Reactors;
 /// <summary>
 /// Reads the stored complex collections of the entries a save updates or deletes. EF's <c>GetDatabaseValues</c> leaves a
 /// complex collection out, so <see cref="StoredRowReader"/>'s values carry none; this reads them in one keyed query per
-/// entity type, past query filters and tracking nothing. An owned or shared-type entity and a collection without a CLR
-/// property are not read: their stored rows report the collection as the entry's originals hold it.
+/// entity type, past query filters and tracking nothing: those on the entity, and those inside its complex properties of
+/// a class type (a JSON document's nested list, say). An owned or shared-type entity, a collection without a CLR
+/// property and one inside a complex value type are not read: their stored rows report the collection as the entry's
+/// originals hold it.
 /// The keys reach the query as captured values, which EF turns into parameters, so a save compiles no new query: one
 /// shape per entity type for a single key, and one per padded batch size for a composite key.
 /// </summary>
@@ -65,9 +67,34 @@ internal static class StoredCollectionReader
         return stored;
     }
 
-    /// <summary>The complex collections of an entity type that a snapshot can carry: those with a CLR property.</summary>
-    public static IComplexProperty[] CollectionsOf(IEntityType entityType)
-        => entityType.GetComplexProperties().Where(c => c.IsCollection && c.PropertyInfo != null).ToArray();
+    /// <summary>
+    /// The complex collections of an entity type that a snapshot can carry: those with a CLR property, on the entity or
+    /// inside its complex properties of a class type.
+    /// </summary>
+    private static IComplexProperty[] CollectionsOf(IEntityType entityType) => CollectionsIn(entityType).ToArray();
+
+    private static IEnumerable<IComplexProperty> CollectionsIn(ITypeBase type)
+    {
+        foreach (var complexProperty in type.GetComplexProperties().Where(c => c.PropertyInfo != null))
+        {
+            if (complexProperty.IsCollection)
+            {
+                yield return complexProperty;
+            }
+            else if (!complexProperty.ClrType.IsValueType)
+            {
+                foreach (var nested in CollectionsIn(complexProperty.ComplexType))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
+    // e.Labels, or e.Customs.Notes for a collection inside a complex property
+    private static Expression PathOf(ParameterExpression entity, IComplexProperty complexProperty)
+        => Expression.Property(complexProperty.DeclaringType is IComplexType complexType ? PathOf(entity, complexType.ComplexProperty) : entity,
+            complexProperty.PropertyInfo!);
 
     private static async Task<List<object?[]>> Run<TEntity>(DbContext dbContext, EntityEntry[] entries, IProperty[] keyProperties,
         IComplexProperty[] collections, bool async, CancellationToken token)
@@ -77,7 +104,7 @@ internal static class StoredCollectionReader
         var entity = Expression.Parameter(typeof(TEntity), "e");
         var projection = Expression.Lambda<Func<TEntity, object?[]>>(Expression.NewArrayInit(typeof(object),
             keyProperties.Select(p => (Expression)Expression.Convert(KeyOf(entity, p), typeof(object)))
-                .Concat(collections.Select(c => (Expression)Expression.Convert(Expression.Property(entity, c.PropertyInfo!), typeof(object))))), entity);
+                .Concat(collections.Select(c => (Expression)Expression.Convert(PathOf(entity, c), typeof(object))))), entity);
 
         var batchSize = keyProperties.Length == 1 ? SingleKeyBatchSize : CompositeKeyBatchSize;
         foreach (var batch in entries.Chunk(batchSize))

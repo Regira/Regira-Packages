@@ -80,6 +80,9 @@ internal sealed class CapturedChange(EntityEntry entry, EntityChangeKind kind, P
                 writtenComplex.Add(complexProperty.Metadata);
             }
             written.UnionWith(complexProperty.Properties.Where(p => p.IsModified).Select(p => p.Metadata));
+#if NET10_0_OR_GREATER
+            writtenComplex.UnionWith(complexProperty.ComplexCollections.Where(c => c.IsModified).Select(c => c.Metadata));
+#endif
             AddWritten(complexProperty.ComplexProperties, written, writtenComplex);
         }
     }
@@ -124,8 +127,8 @@ internal sealed class CapturedChange(EntityEntry entry, EntityChangeKind kind, P
         return EntityChangeFactory.Create(entityType, kind, entity, original, changed);
     }
 
-    private static object ToObject(PropertyValues values, IReadOnlyDictionary<IComplexProperty, object?>? collections)
-        => ComplexSnapshot.ToObject(values, collections);
+    private object ToObject(PropertyValues values, IReadOnlyDictionary<IComplexProperty, object?>? collections)
+        => ComplexSnapshot.ToObject(entry.Metadata, values, collections);
 
     /// <summary>
     /// What the member-by-member copy cannot carry: a written complex collection, and a written optional complex

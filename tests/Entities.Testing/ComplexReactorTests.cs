@@ -30,7 +30,15 @@ public class ComplexReactorTests
         public Dimensions Size { get; set; } = new();
         public Contact? Recipient { get; set; }
         public Customs Customs { get; set; } = new();
+        public Stamp Stamp { get; set; }
         public List<Label> Labels { get; set; } = [];
+    }
+
+    /// <summary>A complex value type stored as JSON: built as a copy, so its members are written back as a whole.</summary>
+    public struct Stamp
+    {
+        [MaxLength(8)] public string? Office { get; set; }
+        public int Year { get; set; }
     }
 
     public class Dimensions
@@ -47,6 +55,8 @@ public class ComplexReactorTests
     {
         [MaxLength(16)] public string? Code { get; set; }
         public decimal Value { get; set; }
+        /// <summary>A complex collection inside a complex property stored as JSON.</summary>
+        public List<Label> Notes { get; set; } = [];
     }
 
     public class Label
@@ -106,7 +116,12 @@ public class ComplexReactorTests
             var parcel = modelBuilder.Entity<Parcel>();
             parcel.ComplexProperty(x => x.Size);
             parcel.ComplexProperty(x => x.Recipient);
-            parcel.ComplexProperty(x => x.Customs, b => b.ToJson());
+            parcel.ComplexProperty(x => x.Customs, b =>
+            {
+                b.ToJson();
+                b.ComplexCollection(x => x.Notes);
+            });
+            parcel.ComplexProperty(x => x.Stamp, b => b.ToJson());
             parcel.ComplexCollection(x => x.Labels, b => b.ToJson());
 
             var route = modelBuilder.Entity<Route>();
@@ -207,7 +222,8 @@ public class ComplexReactorTests
         {
             Title = title,
             Size = new Dimensions { Weight = 2 },
-            Customs = new Customs { Code = "4901", Value = 25m },
+            Customs = new Customs { Code = "4901", Value = 25m, Notes = [new Label { Text = "Declared" }] },
+            Stamp = new Stamp { Office = "BRU", Year = 2026 },
             Labels = [new Label { Text = "Fragile" }],
         };
 
@@ -392,6 +408,132 @@ public class ComplexReactorTests
             Assert.That(change.Original!.Recipient?.Name, Is.EqualTo("Ann"));
             Assert.That(change.Entity.Recipient, Is.Null);
             Assert.That(change.HasChanged(x => x.Recipient), Is.True);
+        });
+    }
+
+    // ── a collection inside a JSON complex property, a JSON struct, and copies ──
+
+    [Test]
+    public async Task An_Insert_Reacts_With_A_Nested_Collection_And_A_Struct()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        db.Parcels.Add(NewParcel("Toys"));
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Texts(change.Entity.Customs.Notes), Is.EqualTo(new[] { "Declared" }));
+            Assert.That(change.Entity.Stamp.Office, Is.EqualTo("BRU"));
+            Assert.That(change.Entity.Stamp.Year, Is.EqualTo(2026));
+        });
+    }
+
+    [Test]
+    public async Task A_Tracked_Change_To_A_Nested_Collection_Reports_The_Stored_Items()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var parcel = await db.Parcels.SingleAsync(x => x.Id == id);
+        parcel.Customs.Notes.Add(new Label { Text = "Inspected" });
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Texts(change.Original!.Customs.Notes), Is.EqualTo(new[] { "Declared" }));
+            Assert.That(Texts(change.Entity.Customs.Notes), Is.EqualTo(new[] { "Declared", "Inspected" }));
+            Assert.That(change.HasChanged(x => x.Customs.Notes), Is.True);
+            Assert.That(change.HasChanged(x => x.Customs.Code), Is.False);
+            Assert.That(change.HasChanged(x => x.Labels), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task A_Detached_Update_Reports_The_Stored_Nested_Collection_And_Struct()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var incoming = NewParcel();
+        incoming.Id = id;
+        incoming.Customs.Notes = [new Label { Text = "Cleared" }];
+        incoming.Stamp = new Stamp { Office = "ANR", Year = 2027 };
+        db.Update(incoming);
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Texts(change.Original!.Customs.Notes), Is.EqualTo(new[] { "Declared" }), "the stored row, not what the detached entity holds");
+            Assert.That(Texts(change.Entity.Customs.Notes), Is.EqualTo(new[] { "Cleared" }));
+            Assert.That(change.Original.Stamp.Office, Is.EqualTo("BRU"));
+            Assert.That(change.Original.Stamp.Year, Is.EqualTo(2026));
+            Assert.That(change.Entity.Stamp.Office, Is.EqualTo("ANR"));
+            Assert.That(change.Entity.Stamp.Year, Is.EqualTo(2027));
+            Assert.That(change.HasChanged(x => x.Customs.Notes), Is.True);
+            Assert.That(change.HasChanged(x => x.Stamp.Year), Is.True);
+            Assert.That(change.HasChanged(x => x.Title), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task A_Tracked_Change_To_A_Struct_Member_Reports_Both_Values()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var parcel = await db.Parcels.SingleAsync(x => x.Id == id);
+        parcel.Stamp = parcel.Stamp with { Year = 2030 };
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(change.Original!.Stamp.Year, Is.EqualTo(2026));
+            Assert.That(change.Entity.Stamp.Year, Is.EqualTo(2030));
+            Assert.That(change.Entity.Stamp.Office, Is.EqualTo("BRU"));
+            Assert.That(change.HasChanged(x => x.Stamp.Year), Is.True);
+            Assert.That(change.HasChanged(x => x.Stamp.Office), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task Snapshots_Share_No_Collection_With_Each_Other_Or_The_Tracked_Entity()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var parcel = await db.Parcels.SingleAsync(x => x.Id == id);
+        parcel.Title = "Renamed";
+        await db.SaveChangesAsync();
+        var unchanged = _log.Single<Parcel>();
+        _log.Changes.Clear();
+
+        parcel.Labels.Add(new Label { Text = "Second" });
+        await db.SaveChangesAsync();
+        var written = _log.Single<Parcel>();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(unchanged.Entity.Labels, Is.Not.SameAs(unchanged.Original!.Labels), "a collection the save left alone");
+            Assert.That(unchanged.Entity.Customs.Notes, Is.Not.SameAs(unchanged.Original.Customs.Notes));
+            Assert.That(written.Entity.Labels, Is.Not.SameAs(parcel.Labels), "a written collection is a copy of the tracked one");
+            Assert.That(written.Entity.Labels[0], Is.Not.SameAs(parcel.Labels[0]));
+            Assert.That(Texts(written.Entity.Labels), Is.EqualTo(new[] { "Fragile", "Second" }));
         });
     }
 
