@@ -549,7 +549,8 @@ public abstract class EntityPrimerBase<T> : IEntityPrimer<T>
   `ChangedProperties`, with the `HasChanged(x => x.Status)` and `ChangedTo(x => x.Status, value)` helpers. Values
   are detached snapshots without navigations
 - The stored values are read during the save: the stored rows of its updates and deletes, whatever the entries
-  hold, one query per entity type (a row at a time for a composite, converted or owned key) — only for entity types a
+  hold, one query per entity type (a row at a time for a composite, converted or owned key, an optional complex
+  property or a complex collection; the stored complex collections take one more query per type) — only for entity types a
   reactor is registered for. `ExecuteUpdate` /
   `ExecuteDelete` bypass the change tracker, so no reactor sees them
 - Run in process, inside the call that commits, which returns once they have run: `SaveChanges()` for a save that

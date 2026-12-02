@@ -1,0 +1,489 @@
+#if NET10_0_OR_GREATER
+using System.ComponentModel.DataAnnotations;
+using System.Data.Common;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Regira.Entities.DependencyInjection.Extensions;
+using Regira.Entities.DependencyInjection.ServiceCollections;
+using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Reactors.Abstractions;
+
+namespace Entities.Testing;
+
+/// <summary>
+/// Reactors on the complex shapes EF Core 10 and later map: an optional complex property, a complex property stored as
+/// JSON and a complex collection stored as JSON, and, from EF Core 11, complex properties on a TPT hierarchy. The
+/// change capture walks EF's metadata for complex members, so these shapes reach it without code of their own. These
+/// tests pin that each one arrives with its stored originals, its committed values and its changed paths, for single
+/// and batch reactors, tracked and detached updates and deletes.
+/// </summary>
+[TestFixture]
+public class ComplexReactorTests
+{
+    public class Parcel : IEntityWithSerial
+    {
+        public int Id { get; set; }
+        [MaxLength(64)] public string? Title { get; set; }
+        public Dimensions Size { get; set; } = new();
+        public Contact? Recipient { get; set; }
+        public Customs Customs { get; set; } = new();
+        public List<Label> Labels { get; set; } = [];
+    }
+
+    public class Dimensions
+    {
+        public int Weight { get; set; }
+    }
+
+    public class Contact
+    {
+        [Required, MaxLength(64)] public string Name { get; set; } = null!;
+    }
+
+    public class Customs
+    {
+        [MaxLength(16)] public string? Code { get; set; }
+        public decimal Value { get; set; }
+    }
+
+    public class Label
+    {
+        [MaxLength(32)] public string? Text { get; set; }
+    }
+
+#if NET11_0_OR_GREATER
+    public abstract class Shipment : IEntityWithSerial
+    {
+        public int Id { get; set; }
+        [MaxLength(64)] public string? Title { get; set; }
+    }
+
+    /// <summary>A TPT type with a complex property alone, which the keyed batch read covers.</summary>
+    public class Crate : Shipment
+    {
+        public Dimensions Size { get; set; } = new();
+    }
+
+    /// <summary>A TPT type with a complex collection, read row by row.</summary>
+    public class Freight : Shipment
+    {
+        public Dimensions Pallet { get; set; } = new();
+        public List<Label> Labels { get; set; } = [];
+    }
+#endif
+
+    public class ParcelContext(DbContextOptions<ParcelContext> options) : DbContext(options)
+    {
+        public DbSet<Parcel> Parcels => Set<Parcel>();
+#if NET11_0_OR_GREATER
+        public DbSet<Shipment> Shipments => Set<Shipment>();
+#endif
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var parcel = modelBuilder.Entity<Parcel>();
+            parcel.ComplexProperty(x => x.Size);
+            parcel.ComplexProperty(x => x.Recipient);
+            parcel.ComplexProperty(x => x.Customs, b => b.ToJson());
+            parcel.ComplexCollection(x => x.Labels, b => b.ToJson());
+
+#if NET11_0_OR_GREATER
+            modelBuilder.Entity<Shipment>().UseTptMappingStrategy();
+            modelBuilder.Entity<Crate>().ComplexProperty(x => x.Size);
+            var freight = modelBuilder.Entity<Freight>();
+            freight.ComplexProperty(x => x.Pallet);
+            freight.ComplexCollection(x => x.Labels, b => b.ToJson());
+#endif
+        }
+    }
+
+    public sealed class ReactionLog
+    {
+        public List<IEntityChange> Changes { get; } = [];
+        public List<IReadOnlyList<IEntityChange>> Batches { get; } = [];
+        public IEntityChange<T> Single<T>() => Changes.OfType<IEntityChange<T>>().Single();
+    }
+
+    private sealed class CommandLog : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+        public int Selects => Commands.Count(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            Commands.Add(command.CommandText);
+            return result;
+        }
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private SqliteConnection _connection = null!;
+    private ServiceProvider _sp = null!;
+    private ReactionLog _log = null!;
+    private CommandLog _commands = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _connection = new SqliteConnection("Filename=:memory:");
+        _connection.Open();
+        _log = new ReactionLog();
+        _commands = new CommandLog();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _sp?.Dispose();
+        _connection.Close();
+    }
+
+    private void Build(Action<EntityServiceCollection<ParcelContext>> configure)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(_log);
+        services.AddDbContext<ParcelContext>(db => db.UseSqlite(_connection).AddInterceptors(_commands));
+        configure(services.UseEntities<ParcelContext>(o => o.UseDefaults()));
+        _sp = services.BuildServiceProvider();
+
+        using var scope = _sp.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ParcelContext>().Database.EnsureCreated();
+    }
+
+    private static Task Record(IEntityChange change, IServiceProvider services, CancellationToken token)
+    {
+        services.GetRequiredService<ReactionLog>().Changes.Add(change);
+        return Task.CompletedTask;
+    }
+
+    private static Task RecordBatch(IReadOnlyList<IEntityChange> changes, IServiceProvider services, CancellationToken token)
+    {
+        services.GetRequiredService<ReactionLog>().Batches.Add(changes);
+        return Task.CompletedTask;
+    }
+
+    private static Parcel NewParcel(string title = "Books")
+        => new()
+        {
+            Title = title,
+            Size = new Dimensions { Weight = 2 },
+            Customs = new Customs { Code = "4901", Value = 25m },
+            Labels = [new Label { Text = "Fragile" }],
+        };
+
+    private async Task<int> SeedParcel(string title = "Books")
+    {
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var parcel = NewParcel(title);
+        db.Parcels.Add(parcel);
+        await db.SaveChangesAsync();
+        _log.Changes.Clear();
+        _log.Batches.Clear();
+        _commands.Commands.Clear();
+        return parcel.Id;
+    }
+
+    private static string?[] Texts(IEnumerable<Label>? labels) => labels?.Select(l => l.Text).ToArray() ?? [];
+
+    // ── a complex collection stored as JSON ─────────────────────────────────────
+
+    [Test]
+    public async Task An_Insert_Reacts_With_Its_Complex_Collection()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        await SeedParcel();
+
+        // SeedParcel clears the log: insert again to see the reaction
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        db.Parcels.Add(NewParcel("Toys"));
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(change.Kind, Is.EqualTo(EntityChangeKind.Added));
+            Assert.That(Texts(change.Entity.Labels), Is.EqualTo(new[] { "Fragile" }));
+            Assert.That(change.Entity.Customs.Code, Is.EqualTo("4901"));
+        });
+    }
+
+    [Test]
+    public async Task A_Tracked_Change_To_A_Complex_Collection_Reports_The_Stored_Items()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var parcel = await db.Parcels.SingleAsync(x => x.Id == id);
+        parcel.Labels[0].Text = "Very fragile";
+        parcel.Labels.Add(new Label { Text = "This side up" });
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(change.Kind, Is.EqualTo(EntityChangeKind.Modified));
+            Assert.That(Texts(change.Original!.Labels), Is.EqualTo(new[] { "Fragile" }));
+            Assert.That(Texts(change.Entity.Labels), Is.EqualTo(new[] { "Very fragile", "This side up" }));
+            Assert.That(change.HasChanged(x => x.Labels), Is.True);
+            Assert.That(change.HasChanged(x => x.Title), Is.False);
+            Assert.That(change.HasChanged(x => x.Customs), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task A_Detached_Update_Reports_The_Stored_Complex_Collection()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var incoming = NewParcel();
+        incoming.Id = id;
+        incoming.Labels = [new Label { Text = "Keep dry" }];
+        db.Update(incoming);
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Texts(change.Original!.Labels), Is.EqualTo(new[] { "Fragile" }), "the stored row, not what the detached entity holds");
+            Assert.That(Texts(change.Entity.Labels), Is.EqualTo(new[] { "Keep dry" }));
+            Assert.That(change.HasChanged(x => x.Labels), Is.True);
+            Assert.That(change.HasChanged(x => x.Title), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task A_Stub_Delete_Reports_The_Stored_Complex_Collection()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        db.Remove(new Parcel { Id = id });
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(change.Kind, Is.EqualTo(EntityChangeKind.Deleted));
+            Assert.That(change.Entity.Title, Is.EqualTo("Books"));
+            Assert.That(Texts(change.Entity.Labels), Is.EqualTo(new[] { "Fragile" }));
+            Assert.That(change.Entity.Customs.Code, Is.EqualTo("4901"));
+        });
+    }
+
+    // ── a complex property stored as JSON, and an optional one ──────────────────
+
+    [Test]
+    public async Task A_Change_To_A_Json_Complex_Property_Is_Reported_As_A_Path()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var parcel = await db.Parcels.SingleAsync(x => x.Id == id);
+        parcel.Customs.Value = 40m;
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(change.Original!.Customs.Value, Is.EqualTo(25m));
+            Assert.That(change.Entity.Customs.Value, Is.EqualTo(40m));
+            Assert.That(change.HasChanged(x => x.Customs.Value), Is.True);
+            Assert.That(change.HasChanged(x => x.Customs.Code), Is.False);
+            Assert.That(change.HasChanged(x => x.Customs), Is.True);
+            Assert.That(change.HasChanged(x => x.Labels), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task An_Optional_Complex_Property_Set_From_Null_Is_Reported()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var parcel = await db.Parcels.SingleAsync(x => x.Id == id);
+        parcel.Recipient = new Contact { Name = "Ann" };
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(change.Original!.Recipient, Is.Null);
+            Assert.That(change.Entity.Recipient?.Name, Is.EqualTo("Ann"));
+            Assert.That(change.HasChanged(x => x.Recipient), Is.True);
+            Assert.That(change.HasChanged(x => x.Size), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task An_Optional_Complex_Property_Cleared_Is_Reported()
+    {
+        Build(s => s.For<Parcel>(e => e.React(Record)));
+        var id = await SeedParcel();
+        using (var seed = _sp.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<ParcelContext>();
+            (await db.Parcels.SingleAsync(x => x.Id == id)).Recipient = new Contact { Name = "Ann" };
+            await db.SaveChangesAsync();
+            _log.Changes.Clear();
+        }
+
+        using var scope = _sp.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var parcel = await context.Parcels.SingleAsync(x => x.Id == id);
+        parcel.Recipient = null;
+        await context.SaveChangesAsync();
+
+        var change = _log.Single<Parcel>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(change.Original!.Recipient?.Name, Is.EqualTo("Ann"));
+            Assert.That(change.Entity.Recipient, Is.Null);
+            Assert.That(change.HasChanged(x => x.Recipient), Is.True);
+        });
+    }
+
+    // ── batch reactors ──────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task A_Batch_Reactor_Gets_Each_Stored_Row_Of_A_Type_With_A_Complex_Collection()
+    {
+        Build(s => s.For<Parcel>(e => e.ReactMany(RecordBatch)));
+        var ids = new List<int>();
+        for (var i = 0; i < 5; i++)
+        {
+            ids.Add(await SeedParcel($"Parcel {i}"));
+        }
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        foreach (var id in ids)
+        {
+            var incoming = NewParcel("Renamed");
+            incoming.Id = id;
+            incoming.Labels = [new Label { Text = $"Label {id}" }];
+            db.Update(incoming);
+        }
+        await db.SaveChangesAsync();
+
+        var changes = _log.Batches.Single().OfType<IEntityChange<Parcel>>().OrderBy(c => c.Entity.Id).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(changes, Has.Length.EqualTo(5));
+            Assert.That(changes.Select(c => c.Original!.Title), Is.EqualTo(ids.Select((_, i) => $"Parcel {i}")));
+            Assert.That(changes.All(c => Texts(c.Original!.Labels).SequenceEqual(["Fragile"])), Is.True);
+            Assert.That(changes.Select(c => Texts(c.Entity.Labels).Single()), Is.EqualTo(ids.Select(id => $"Label {id}")));
+            Assert.That(changes.All(c => c.HasChanged(x => x.Title) && c.HasChanged(x => x.Labels) && !c.HasChanged(x => x.Customs)), Is.True);
+        });
+    }
+
+#if NET11_0_OR_GREATER
+    // ── complex properties on a TPT hierarchy (EF Core 11) ──────────────────────
+
+    private async Task<int[]> SeedShipments(params Shipment[] shipments)
+    {
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        db.Shipments.AddRange(shipments);
+        await db.SaveChangesAsync();
+        _log.Changes.Clear();
+        _log.Batches.Clear();
+        _commands.Commands.Clear();
+        return shipments.Select(s => s.Id).ToArray();
+    }
+
+    [Test]
+    public async Task A_Tpt_Type_Reports_Its_Complex_Property_And_Collection()
+    {
+        Build(s => s.For<Freight>(e => e.React(Record)));
+        var ids = await SeedShipments(new Freight { Title = "Steel", Pallet = new Dimensions { Weight = 800 }, Labels = [new Label { Text = "Heavy" }] });
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        var freight = await db.Set<Freight>().SingleAsync(x => x.Id == ids[0]);
+        freight.Pallet.Weight = 750;
+        freight.Labels.Add(new Label { Text = "Forklift only" });
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Freight>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(change.Original!.Pallet.Weight, Is.EqualTo(800));
+            Assert.That(change.Entity.Pallet.Weight, Is.EqualTo(750));
+            Assert.That(Texts(change.Original.Labels), Is.EqualTo(new[] { "Heavy" }));
+            Assert.That(Texts(change.Entity.Labels), Is.EqualTo(new[] { "Heavy", "Forklift only" }));
+            Assert.That(change.HasChanged(x => x.Pallet.Weight), Is.True);
+            Assert.That(change.HasChanged(x => x.Labels), Is.True);
+            Assert.That(change.HasChanged(x => x.Title), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task Detached_Updates_Of_A_Tpt_Type_With_A_Complex_Property_Read_Their_Rows_In_One_Query()
+    {
+        Build(s => s.For<Crate>(e => e.ReactMany(RecordBatch)));
+        var ids = await SeedShipments(Enumerable.Range(0, 10)
+            .Select(i => (Shipment)new Crate { Title = $"Crate {i}", Size = new Dimensions { Weight = i } }).ToArray());
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        foreach (var id in ids)
+        {
+            db.Update(new Crate { Id = id, Title = $"Crate {id}", Size = new Dimensions { Weight = 100 } });
+        }
+        _commands.Commands.Clear();
+        await db.SaveChangesAsync();
+
+        var changes = _log.Batches.Single().OfType<IEntityChange<Crate>>().OrderBy(c => c.Entity.Id).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(changes, Has.Length.EqualTo(10));
+            Assert.That(changes.Select(c => c.Original!.Size.Weight), Is.EqualTo(Enumerable.Range(0, 10)));
+            Assert.That(changes.All(c => c.Entity.Size.Weight == 100 && c.HasChanged(x => x.Size.Weight)), Is.True);
+            Assert.That(_commands.Selects, Is.EqualTo(1), "one keyed query reads the stored rows across both TPT tables");
+        });
+    }
+
+    [Test]
+    public async Task A_Stub_Delete_Of_A_Tpt_Type_Reports_Its_Stored_Complex_Values()
+    {
+        Build(s => s.For<Freight>(e => e.React(Record)));
+        var ids = await SeedShipments(new Freight { Title = "Steel", Pallet = new Dimensions { Weight = 800 }, Labels = [new Label { Text = "Heavy" }] });
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ParcelContext>();
+        db.Remove(new Freight { Id = ids[0] });
+        await db.SaveChangesAsync();
+
+        var change = _log.Single<Freight>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(change.Kind, Is.EqualTo(EntityChangeKind.Deleted));
+            Assert.That(change.Entity.Title, Is.EqualTo("Steel"));
+            Assert.That(change.Entity.Pallet.Weight, Is.EqualTo(800));
+            Assert.That(Texts(change.Entity.Labels), Is.EqualTo(new[] { "Heavy" }));
+        });
+    }
+#endif
+}
+#endif

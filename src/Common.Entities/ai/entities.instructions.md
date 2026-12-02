@@ -835,13 +835,17 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
   `change.ChangedTo(x => x.IsArchived, true)`.
 - `Entity` — the row as committed, store-generated keys filled in (for `Deleted`, as it was stored); `Original`
   — the row as stored before the save, `null` for `Added`. Both are detached snapshots of the scalar and complex
-  properties: navigations are not loaded (re-read through a service for them), and changing them persists nothing.
+  properties, including optional complex properties, complex properties mapped to JSON and complex collections
+  (EF Core 10 and later). Navigations are not loaded (re-read through a service for them), and changing a snapshot
+  persists nothing.
 - `change.HasChanged(x => x.Status)` / `ChangedProperties` — `Modified` rows only; `Added` and `Deleted` report
-  none. `change.ChangedTo(x => x.Status, value)` covers both an insert holding the value and an update that
+  none. A complex member is reported as its path (`Address.City`). A complex collection whose items changed is
+  reported by its own name (`Labels`), as is an optional complex property set from or to `null`. `change.ChangedTo(x => x.Status, value)` covers both an insert holding the value and an update that
   brought it there — the usual trigger for a pipeline.
 - The stored values are the database's on every write — a tracked edit, `Update()` of a detached entity, a stub
   `Attach(new Order { Id = id })` then edited, a stub `Remove(...)`: the save reads the stored rows of its updates and
-  deletes, one query per entity type (a row at a time for a composite, converted or owned key), and only for entity
+  deletes, one query per entity type (a row at a time for a composite, converted or owned key, an optional complex
+  property or a complex collection; the stored complex collections take one more query per type), and only for entity
   types a reactor is registered for. `ExecuteUpdate` /
   `ExecuteDelete` bypass the change tracker: no reactor (and no primer) sees them.
 

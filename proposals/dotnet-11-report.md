@@ -70,11 +70,22 @@ CsvHelper 34 is a rewrite: source-generated mappers, `CsvReaderOptions`/`CsvWrit
 | FreeSpire.Doc | 14.4.0 | 14.11 breaks the API (`ChildObjects`, ambiguous overloads, CS1061/CS0121). Upgrading needs a `Word.Spire` port. |
 | FreeSpire.PDF | 8.6.0 | 12.x clashes with SkiaSharp 3, and the free-edition page caps would need to be measured again. |
 
+## EF Core 11 reactor tests (proposal step 3)
+
+`tests/Entities.Testing/ComplexReactorTests.cs` covers an optional complex property, a complex property mapped to JSON and a JSON complex collection on `net10.0` and `net11.0`, plus complex properties on a TPT hierarchy on `net11.0`. Each shape is tested with single and batch reactors, through tracked and detached updates and deletes.
+
+The tests found a bug in `Regira.Entities.EFcore`; the first two parts were already present on `net10.0`:
+
+- **Complex collections:** `GetDatabaseValues()` returns `null` for a complex collection, so `Original`, and `Entity` on an update, had no items. A new `StoredCollectionReader` reads them in one keyed query per entity type.
+- **JSON complex properties:** `PropertyValues.ToObject()` leaves the members empty. `ComplexSnapshot` writes them onto the snapshot.
+- **Optional complex properties (`net11.0` only):** one set from `null` stayed `null` in `Entity`. A written optional complex property, or a written collection, is now taken whole from the current values and reported by its own name in `ChangedProperties`.
+
+The TPT test with a table-split complex property confirms that 10 detached updates read their stored rows in one query across both tables. The Entities, DI, Web, Mediator, Mapster and Providers suites pass (the Providers suite's Docker tests skipped); `Entities.Testing` passes on all three targets.
+
 ## Still open
 
 - **`ZipArchive` CRC test (proposal step 5): done.** `tests/IO.Testing/Compression/ZipCrcTests.cs` damages one byte of an uncompressed entry. On `net11.0`, `ZipUtility.Unzip`, `ExtractFiles` and `ZipFileService.GetBytes` all throw `InvalidDataException`. The `#else` branch, which expects the damaged bytes back, passed in a one-off `net10.0` run; `IO.Testing` itself targets `net11.0` only. The IO guide and README describe the per-target behaviour.
 - **C# 15 internal pilot (proposal step 6, decision 5).** Not started; it is optional and private.
-- **EF Core 11 reactor tests with complex and JSON complex-collection properties (proposal step 3).** Not added. The existing Entities suites pass on all three targets.
 - **SkiaSharp 4.158 obsolete warnings (CS0618)** in `Drawing.SkiaSharp`. Left as they are.
 - **Before publishing (proposal step 9):** check `MySql.EntityFrameworkCore` and Pomelo again for an 11.x release, and update the provider row in `entities.setup.md` if one is out.
 
