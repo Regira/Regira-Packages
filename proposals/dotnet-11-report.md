@@ -82,10 +82,18 @@ The tests found a bug in `Regira.Entities.EFcore`; the first two parts were alre
 
 The TPT test with a table-split complex property confirms that 10 detached updates read their stored rows in one query across both tables. The Entities, DI, Web, Mediator, Mapster and Providers suites pass (the Providers suite's Docker tests skipped); `Entities.Testing` passes on all three targets.
 
+## C# 15 internal pilot (proposal step 6)
+
+`TemplateBlocks.Node` in `Common.Office` is a `private closed class`, and `Place` dispatches over it with a switch expression that has no discard arm. Turning `closed` back into `abstract` makes the same switch warn CS8509 (not exhaustive), so the compiler really does use the closed set of node types. `net8.0` and `net10.0` build through an internal `IsClosedTypeAttribute` polyfill (`src/Common.Office/Polyfills`). This is the first `net8.0` build of a C# 15 feature that needs a framework type, which the spike never tried. The whole solution builds with no CS0436 from the assemblies `Common.Office` grants `InternalsVisibleTo`, and `Office.Word.testing` passes (605 passed, 26 skipped; `net11.0` only).
+
+`closed` was chosen over `union Node(Child, Block)`: it keeps the classes as they are, and it needs one polyfilled type instead of three. No union and no other C# 15 feature reaches a public API, as the proposal decided.
+
+## `ZipArchive` CRC test (proposal step 5)
+
+`tests/IO.Testing/Compression/ZipCrcTests.cs` damages one byte of an uncompressed entry. On `net11.0`, `ZipUtility.Unzip`, `ExtractFiles` and `ZipFileService.GetBytes` all throw `InvalidDataException`. The `#else` branch, which expects the damaged bytes back, passed in a one-off `net10.0` run; `IO.Testing` itself targets `net11.0` only. The IO guide and README describe the per-target behaviour.
+
 ## Still open
 
-- **`ZipArchive` CRC test (proposal step 5): done.** `tests/IO.Testing/Compression/ZipCrcTests.cs` damages one byte of an uncompressed entry. On `net11.0`, `ZipUtility.Unzip`, `ExtractFiles` and `ZipFileService.GetBytes` all throw `InvalidDataException`. The `#else` branch, which expects the damaged bytes back, passed in a one-off `net10.0` run; `IO.Testing` itself targets `net11.0` only. The IO guide and README describe the per-target behaviour.
-- **C# 15 internal pilot (proposal step 6, decision 5).** Not started; it is optional and private.
 - **SkiaSharp 4.158 obsolete warnings (CS0618)** in `Drawing.SkiaSharp`. Left as they are.
 - **Before publishing (proposal step 9):** check `MySql.EntityFrameworkCore` and Pomelo again for an 11.x release, and update the provider row in `entities.setup.md` if one is out.
 
