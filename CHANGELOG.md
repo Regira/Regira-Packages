@@ -40,6 +40,8 @@ Unreleased block becomes a dated release heading.
 - `Regira.Office` 6.7.0 — the Word quick lookup names `IWordCreator`, `IWordConverter` and `FileFormat` (`Regira.Office.Models`), which `Convert(input, FileFormat.Pdf)` needs.
 - `Regira.Entities.DependencyInjection` 6.7.0 — bug fix: `e.AddDefaultService()` registered the stock `EntityRepository` as `IEntityService<…>` while `UseRepository()` served the same entity's `IEntityRepository<…>` with the app's repository, so the generated endpoints and the Mediator handlers bypassed the app's repository. It registers the app's repository of that shape, as `For<>()` does.
 - `Regira.Entities` 6.7.0 — the Entities guide, signatures and the services doc say `e.AddDefaultService()` registers the app's repository set with `UseRepository()`.
+- `Regira.Entities` 6.7.0 — the *React to a committed change* recipe makes a time-based trigger (a reminder, a periodic notice, a 07:00 mail) a recurring job on `AddScheduling`, its due-notice job stamping each row before it sends, and its reactor and the guide's *Reactors — after the commit* enqueue through `IJobScheduler`. They taught a hand-written `BackgroundService` loop and Hangfire's `IBackgroundJobClient`.
+- `Regira.Security` 6.7.0 — the guide and the controllers doc say `clientApp` is a query-string parameter of `POST auth`: sent as a field of the JSON body it answers `400` "The clientApp field is required".
 
 ## 6.6.3 — 2026-11-18
 

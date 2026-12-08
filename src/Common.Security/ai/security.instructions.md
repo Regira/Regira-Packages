@@ -1265,7 +1265,8 @@ user's `EmailConfirmed` is `true` (it answers `200` for an unknown user too), or
 | `POST auth/refresh-token` | ✅ | `{ refreshToken }` | `200 { isAuthenticated, token, refreshToken, expiresAt }` | `401`, also for a locked-out account or one the sign-in options refuse; `404` when refresh tokens are not registered |
 | `GET auth/personal-data` |  | *(bearer)* | `200 { given_name, family_name }` | `401` |
 
-`clientApp` = token audience — **set the API's `Jwt:Audience` (or `Audiences`) equal to the SPA's `clientApp`**.
+`clientApp` = token audience, a query-string parameter (`POST auth?clientApp=…`), never a JSON body field (there it
+answers `400` "The clientApp field is required") — **set the API's `Jwt:Audience` (or `Audiences`) equal to the SPA's `clientApp`**.
 Sign-in answers `400`, a field error on `clientApp` as the body, for a value that is not one of the configured
 audiences: compared case-sensitively and before the user is looked up, so the answer says nothing about the account,
 and applications that share a signing secret cannot have this one mint a token for another. With no audience

@@ -875,7 +875,7 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
   save that commits on its own; `Commit()` / `CommitAsync()` for the saves inside `BeginTransaction()`, whose own
   `SaveChanges()` returns before anything reacts; the `Dispose()` that ends a completed `TransactionScope`, which
   runs them synchronously. Hand slow or retryable work to a job system: the reactor only enqueues it
-  (`IBackgroundJobClient.Enqueue(...)`).
+  (`IJobScheduler.Enqueue<TJob, TInput>(input)`, the scheduling contract of `Regira.System`).
 - **Reactor by reactor, in registration order; the reactions of one commit share one DI scope of their own**
   (a fresh one after a reactor throws), with a fresh `DbContext`: each reactor gets the changes it covers in the
   order they were saved — row by row, or in one call for a batch reactor — before the next reactor starts. A reactor
