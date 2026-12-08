@@ -1,6 +1,6 @@
 # Guid keys: child rows, client-made keys and v7
 
-As of 2026-11-23. Sources: the `Regira-Packages` repository, branch `wip` at `4b55647`, and the `Regira-Modules` repository, `main` at `4a26ae6` (*Release 6.6.3*). The results under *Measured* come from two scratch consoles run on 2026-11-19 and 2026-11-23 against Packages `src/` at that commit, on `net10.0` with EF Core 10.0.15: the service cases on in-memory SQLite with the standard `UseEntities<…>(o => o.UseDefaults())` wiring, the HTTP cases through `TestServer` with a controller and with the minimal-API endpoints, and the key generators of the SqlServer provider 10.0.15 and Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3 without a database. How SQL Server, PostgreSQL and MySQL order a key is taken from their documentation as remembered. Everything else is read from the code. Nothing on this page has been built.
+As of 2026-12-08. Sources: the `Regira-Packages` repository, branch `wip` at `99cc043`, against which the back-end rows were rechecked on 2026-12-08, and the `Regira-Modules` repository, `main` at `4a26ae6` (*Release 6.6.3*), read on 2026-11-23 and not rechecked. The results under *Measured* come from two scratch consoles run on 2026-11-19 and 2026-11-23 against Packages `src/` at `4b55647`, and were not repeated at `99cc043`; they ran on `net10.0` with EF Core 10.0.15: the service cases on in-memory SQLite with the standard `UseEntities<…>(o => o.UseDefaults())` wiring, the HTTP cases through `TestServer` with a controller and with the minimal-API endpoints, and the key generators of the SqlServer provider 10.0.15 and Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3 without a database. How SQL Server, PostgreSQL and MySQL order a key is taken from their documentation as remembered. Everything else is read from the code. Nothing on this page has been built.
 
 **Status: proposal, not scheduled. Four decisions are open (see *Decisions*).**
 
@@ -33,7 +33,7 @@ The steps, in order:
 |---|---|---|
 | Every layer takes the key type | `IEntity<TKey>`, `For<TEntity, TKey>()`, `EntityControllerBase<TEntity, TKey, …>`, the minimal-API endpoints, `SearchObject<TKey>` | A Guid-keyed entity is registered and served like an int-keyed one |
 | Keyed variants of the default filters | `EnsureGlobalKeyedFilters` in `src/Entities.DependencyInjection/ServiceCollections/EntityServiceCollection.cs:362` | The id, archived, timestamp and `?q=` filters work for a Guid key |
-| A child collection of any key type, at any depth | `Related<TRelated, TRelatedKey>` (`EntityServiceBuilder.cs:650`) and its nested twin on `RelatedEntityBuilder` | A Guid child is registered with both type arguments; CS0411 otherwise, as the guide says |
+| A child collection of any key type, at any depth | `Related<TRelated, TRelatedKey>` (`EntityServiceBuilder.cs:662`) and its nested twin on `RelatedEntityBuilder` | A Guid child is registered with both type arguments; CS0411 otherwise, as the guide says |
 | How the sync classifies a child row | `UpdateRelatedCollection` in `src/Entities.EFcore/Extensions/DbContextExtensions.cs:49` | New: a default key, or a key that matches no stored row. Deleted: a stored row the incoming list leaves out. Updated: the rest |
 | Temp keys | `IsTempKey` (`:137`), cleared by `ResetTempKey` (`:94`) and `ResetTempKeysBelow` (`:107`) | Only a negative signed number is a placeholder. A Guid is never cleared: a key the client chose is kept |
 | "New" for a top-level row | `IsNew()` (`src/Common.Entities/Extensions/EntityExtensions.cs:7`); `EntityHandlerServices.Save` (`src/Entities.Mediator/Handlers/EntityHandlerServices.cs:54`) | A row is new only when its key is the default. A body with any other key is an update, and one whose row does not exist returns `null` |
@@ -151,7 +151,7 @@ The controllers record each appended row by identity and expose `isAdded(row)`, 
 
 A Regira app gets v7 keys from the server without any Regira code, because EF Core takes a value generator per property. The guide section says, per provider:
 
-- **PostgreSQL:** nothing to do. Npgsql makes v7 keys (measured on 10.0.3; the `net8.0` build's EF Core 9 pairs with Npgsql 9.x, which was not measured here).
+- **PostgreSQL:** nothing to do. Npgsql makes v7 keys (measured on 10.0.3; the `net8.0` build's EF Core 9 pairs with Npgsql 9.x, and the `net11.0` build's EF Core 11 with Npgsql 11.x, neither measured here).
 - **SQL Server:** keep EF's default. SQL Server compares a `uniqueidentifier` from its last six bytes, so v7 keys, whose time is in the first six, land on random index pages just as version 4 keys do. EF's sequential Guid is built for that order.
 - **SQLite, and MySQL when the key is stored as text (`char(36)`):** set a generator. A key stored as text sorts by its leading characters, so v7 keys sort by creation time.
 
@@ -186,9 +186,9 @@ The client-made keys of the first section are v7 whatever the server makes. A SQ
 
 1. **Server-made v7: a guide section, or package code?**
    - Option 1: the guide section above, and nothing in the packages.
-   - Option 2: a `GuidV7ValueGenerator` and an opt-in `AddGuidV7KeyConvention()` in `Entities.EFcore`, wired through `ConventionOptionsExtension` like `ConcurrencyTokenConvention`, and never part of `UseDefaults()`. The `net8.0` build needs its own v7 code under `#if !NET9_0_OR_GREATER`, since `Guid.CreateVersion7` is .NET 9 or later, and the convention needs tests on both targets.
+   - Option 2: a `GuidV7ValueGenerator` and an opt-in `AddGuidV7KeyConvention()` in `Entities.EFcore`, wired through `ConventionOptionsExtension` like `ConcurrencyTokenConvention`, and never part of `UseDefaults()`. The `net8.0` build needs its own v7 code under `#if !NET9_0_OR_GREATER`, since `Guid.CreateVersion7` is .NET 9 or later, and the convention needs tests on `net8.0` and on a later target.
 
-   Recommendation: option 1. The generator is plain EF Core, and the only Regira-specific part of option 2 is the `net8.0` fallback, for a runtime whose support ended on 2026-11-10.
+   Recommendation: option 1. The generator is plain EF Core, and the only Regira-specific part of option 2 is the `net8.0` fallback, for a runtime whose support ended on 2026-11-10 and which Regira drops in 7.0 (`proposals/v7.md`).
 2. **How the editors learn the key kind: an explicit `newId`, or inferred?** Recommendation: explicit, with the type making it required for a string `id` (see *Considered and left out*).
 3. **How an added row is told: an identity set, or a `_new` field on the row?** `prepareItem` strips `_` fields only at the top level, so a `_new` on a child would reach the server, which ignores it, and it would stay `true` until something cleared it. Recommendation: the identity set, as `InputSelectorInline` already does.
 4. **Attachments on a Guid-keyed owner: document the limit, or widen the web layer?** Widening means making `EntityAttachmentControllerBase` and the minimal-API attachment routes key-generic, with tests per key type. Recommendation: one row in the attachments guide now (the stock attachment routes need an int-keyed owner; a Guid-keyed owner registers `HasAttachments` with its key types and serves the files through its own endpoints), and widen when an app needs it.

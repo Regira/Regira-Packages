@@ -1,6 +1,6 @@
 # Guides for the families that have none
 
-As of 2026-11-23. Sources: the `Regira-Packages` repository, branch `wip` at `60b3414`: the routing table in `ai/AGENTS.md`, every `src/*/ai` folder, the `README.md` and `docs/` of the thirteen packages below, `tools/GuideVerifier/projects.json`, and the root `AGENTS.md`. The counts in *What exists today* were taken with `grep` and `wc` on that tree. The MCP server is built outside this repository, so how it indexes a new `ai/` folder is taken from the root `AGENTS.md` ("built from `ai/`") and was not observed. Nothing on this page has been written yet.
+As of 2026-12-08. Sources: the `Regira-Packages` repository, branch `wip` at `99cc043`, rechecked on 2026-12-08: the routing table in `ai/AGENTS.md`, every `src/*/ai` folder, the `README.md` and `docs/` of the thirteen packages below, `tools/GuideVerifier/projects.json`, and the root `AGENTS.md`. The counts in *What exists today* were taken with `grep` and `wc` at `60b3414`. Since then the thirteen packages have changed only in their `.csproj` files; the README lines, `docs/` pages, cards and guide-file counts were taken again at `99cc043` and match, and the public types were not recounted. The MCP server is built outside this repository, so how it indexes a new `ai/` folder is taken from the root `AGENTS.md` ("built from `ai/`") and was not observed. Nothing on this page has been written yet.
 
 **Status: proposal, not scheduled. Six decisions are open (see *Decisions*).**
 
@@ -65,7 +65,7 @@ The steps, in order:
 | Licensing is explained in four places | `entities.instructions.md` (*License requirement*), the pre-flight checklist in `ai/AGENTS.md`, the root `licensing.md`, and the `Regira.Office.Clients` README | An agent building with the Office clients reads the Entities guide to register a key |
 | `Regira.Common` and `Regira.DAL.EFcore` have no `build/` folder | `src/Common`, `src/DAL.EFcore` | Neither extracts anything into a consumer today (decision 3) |
 | The DAL contracts live in `Regira.Common` | `IDbSettings`, `IDbCommunicator`, `IDbBackupService`, `IDbRestoreService` and `PagingInfo` in `src/Common/DAL` | There is no `Common.DAL` project for a DAL guide to sit in (decision 2) |
-| Guides are checked by use | The last commit on `wip`, `60b3414`, is a set of guide fixes from a live test run | The same check closes each family here |
+| Guides are checked by use | `60b3414` on `wip` is a set of guide fixes from a live test run | The same check closes each family here |
 
 ## What each guide has to answer
 
@@ -204,4 +204,4 @@ When a family's guide ships, its row changes in the same commit:
 - **Targets in the base package.** With decision 3's option 1, a defect in `Regira.Common`'s targets reaches every consumer's build. The pair is copied unchanged from a hub that ships it today, and is tried in a consumer solution with and without a solution directory before it is packed.
 - **Links into the READMEs.** Splitting a README moves its anchors. Links from regira.com and from blog posts go to this repository's Pages site with absolute URLs, so they are found by search in those two repositories, not here.
 - **The MCP's indexing is not visible from this repository.** That a new `ai/` folder, and a card without build targets, appear in `get_package_toc` and `search_docs` is assumed from how the existing ones behave. Step 2 confirms it on the first guide, before the other four are written.
-- **Documenting what is about to change.** `proposals/dotnet-11.md` adds a target framework in 6.7.0, a later 7.0 drops `net8.0` with its branches and guide caveats, and decision 1 may retire two packages. Writing step 2 and 3 first, which neither touches, avoids writing a guide twice.
+- **Documenting what is about to change.** 7.0 drops `net8.0` with its branches and guide caveats, and removes the members marked "Will be removed in v7", 23 of them in `Regira.Common` (`proposals/v7.md`); decision 1 may retire two packages. Writing step 2 first, which none of these touches, avoids writing a guide twice. Step 3 names Common's obsolete members as such, as the DAL.EFcore guide does.

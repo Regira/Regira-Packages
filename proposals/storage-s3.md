@@ -1,6 +1,6 @@
 # An S3-compatible storage backend
 
-As of 2026-11-23. Sources: the `Regira-Packages` repository, branch `wip` at `60b3414`; the nuget.org nuspecs of AWSSDK.S3 4.1.2, AWSSDK.Core 4.1.1.2, Minio 7.0.0, Testcontainers 4.17.0, Testcontainers.Minio 4.15.0 and Testcontainers.LocalStack 4.17.0, read on 2026-11-23; and `ClientConfig.cs` and `AmazonS3Config.cs` on the `main` branch of aws-sdk-net, read the same day for option names only. How S3 and the S3-compatible servers behave is taken from their documentation as remembered and was not measured here. Nothing on this page has been built.
+As of 2026-12-08. Sources: the `Regira-Packages` repository, branch `wip` at `99cc043`, rechecked on 2026-12-08; the nuget.org nuspecs of AWSSDK.S3 4.1.4, AWSSDK.Core 4.1.1.3, AWSSDK.Extensions.NETCore.Setup 4.1.0.4 and System.IO.Hashing 11.0.0, read on 2026-12-08; those of Minio 7.0.0, Testcontainers 4.17.0, Testcontainers.Minio 4.15.0 and Testcontainers.LocalStack 4.17.0, read on 2026-11-23, each still the latest release on 2026-12-08; and `ClientConfig.cs` and `AmazonS3Config.cs` on the `main` branch of aws-sdk-net, read the same day for option names only. How S3 and the S3-compatible servers behave is taken from their documentation as remembered and was not measured here. Nothing on this page has been built.
 
 **Status: proposal, not scheduled. Seven decisions are open (see *Decisions*).**
 
@@ -35,7 +35,7 @@ The steps, in order:
 | A file is typed by its name | `BinaryBlobService.Save` uses the caller's `contentType`, or else `ContentTypeUtility.GetContentType(identifier)`. `ai/learnings.md` records the stored-XSS case behind it | `Save` sets the object's `Content-Type` by the same rule |
 | Azure lists by reading every blob under a prefix | `ListBlobs` pages through the prefix; `Recursive`, `Extensions` and `Type` are applied in memory; folders are derived from blob names | S3 can do the non-recursive case on the server (see *Listing*) |
 | The Azure fixtures need an account | `tests/IO.Testing/Azure`, category `Network` | They do not run offline |
-| The SFTP fixtures run against Docker | `tests/IO.Testing/SSH/SftpServer.cs`: an image pinned by digest through the generic `Testcontainers` package (4.16.0), category `Containers` | The S3 fixtures take this shape and run wherever Docker does |
+| The SFTP fixtures run against Docker | `tests/IO.Testing/SSH/SftpServer.cs`: an image pinned by digest through the generic `Testcontainers` package (4.17.0), category `Containers` | The S3 fixtures take this shape and run wherever Docker does |
 | The shared storage scenarios | `StorageTestHelper` in `tests/IO.Testing/Helpers` builds a context from any `IFileService` | One more caller |
 
 ## Design
@@ -133,9 +133,9 @@ A presigned URL hands out the object as stored, so the `Content-Type` set by `Sa
 
 ## Dependencies
 
-- **AWSSDK.S3** 4.1.2, Apache-2.0. It depends on AWSSDK.Core `[4.1.1.1, 5.0.0)`, which ships `net8.0`, `net10.0` and `net11.0` assets beside `netstandard2.0` and `net472`, and depends on AWSSDK.Extensions.Numerics and System.IO.Hashing 11.0.0. That covers today's `net8.0;net10.0`, and the `net8.0;net10.0;net11.0` that `proposals/dotnet-11.md` plans for 6.7.0.
+- **AWSSDK.S3** 4.1.4, Apache-2.0. It depends on AWSSDK.Core `[4.1.1.3, 5.0.0)`, which ships `net8.0`, `net10.0` and `net11.0` assets beside `netstandard2.0` and `net472`, and depends on AWSSDK.Extensions.Numerics and System.IO.Hashing 11.0.0. That covers the `net8.0`, `net10.0` and `net11.0` that Regira's packages target since 6.7.0. System.IO.Hashing 11.0.0 has no `net8.0` asset, so the `net8.0` build takes its `netstandard2.0` one, and on `net10.0` it is a .NET 11 package: the case `ai/learnings.md` (2026-12-02) asks to check for a third-party dependency. Step 2 checks that both restore and build cleanly.
 - **Minio** 7.0.0, evaluated and not taken (decision 1). Apache-2.0; `net8.0` and `netstandard2.0`; it depends on System.Reactive 6.0.1, CommunityToolkit.HighPerformance and Microsoft.Extensions.Logging 9.0.4.
-- **AWSSDK.Extensions.NETCore.Setup** 4.1.0.3 is not referenced. An application that uses it passes its `IAmazonS3` to the communicator.
+- **AWSSDK.Extensions.NETCore.Setup** 4.1.0.4 is not referenced. An application that uses it passes its `IAmazonS3` to the communicator.
 
 ## Considered and left out
 
