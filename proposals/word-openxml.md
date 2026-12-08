@@ -1,7 +1,7 @@
 # A Word backend on the Open XML SDK
 <!-- {% raw %} -->
 
-As of 2026-11-23. Sources: the `Regira-Packages` repository, branch `wip` at `796991f`; the nuget.org nuspecs of DocumentFormat.OpenXml 3.5.1, HtmlToOpenXml.dll 3.5.0 and Clippit 3.2.0 to 3.10.1, read on 2026-11-23; and a throwaway spike against DocumentFormat.OpenXml 3.5.1 run on 2026-10-05 (see *The importer*), which was not repeated. Vendor behaviour that the spike did not touch is taken from the vendors' own pages and was not measured here. Nothing on this page has been built.
+As of 2026-12-08. Sources: the `Regira-Packages` repository, branch `wip` at `99cc043`, rechecked on 2026-12-08; the nuget.org nuspecs of DocumentFormat.OpenXml 3.5.1, HtmlToOpenXml.dll 3.5.0 and Clippit 3.2.0 to 3.10.1, read on 2026-11-23, and of Clippit 3.10.5 with the version lists of all three, read on 2026-12-08; and a throwaway spike against DocumentFormat.OpenXml 3.5.1 run on 2026-10-05 (see *The importer*), which was not repeated. Vendor behaviour that the spike did not touch is taken from the vendors' own pages and was not measured here. Nothing on this page has been built.
 
 **Status: proposal, not scheduled. Five decisions are open (see *Decisions*).**
 
@@ -67,7 +67,7 @@ The steps, in order:
 
 ### Package and registration
 
-- `src/Word.OpenXml/`, package and assembly `Regira.Office.Word.OpenXml`, namespace `Regira.Office.Word.OpenXml`. Target frameworks as the rest of the family: `net8.0;net10.0` today, with `net11.0` from 6.7.0 (`proposals/dotnet-11.md`). DocumentFormat.OpenXml and HtmlToOpenXml.dll have no `net11.0` asset, so that target takes their `net10.0` one.
+- `src/Word.OpenXml/`, package and assembly `Regira.Office.Word.OpenXml`, namespace `Regira.Office.Word.OpenXml`. Target frameworks as the rest of the family: `net8.0`, `net10.0` and `net11.0` since 6.7.0, with `net8.0` dropped in 7.0 (`proposals/v7.md`). DocumentFormat.OpenXml and HtmlToOpenXml.dll have no `net11.0` asset, so that target takes their `net10.0` one.
 - Apache-2.0 like Word.Mini, with no licence check and no size cap.
 - `WordService` has a parameterless constructor and no DI extension. The Office backends take their configuration through the constructor and ship no extension (`ai/learnings.md`, 2026-09-16).
 - An `[Obsolete]` alias is not needed: the package is new.
@@ -190,10 +190,10 @@ Word.Mini's `AppendText` appends every paragraph under the body, headers and foo
 - **DocumentFormat.OpenXml** 3.5.1. MIT, maintained by Microsoft, the latest release, and already pinned by Word.Mini and Word.Gotenberg. It ships `net8.0` and `net10.0` assets.
 - **HtmlToOpenXml.dll** 3.5.0, the latest release. MIT; targets `net8.0`, `net10.0`, `netstandard2.0` and `net462`. It depends on DocumentFormat.OpenXml ≥ 3.5.1, AngleSharp ≥ 1.5.0 and Microsoft.Extensions.Logging.Abstractions ≥ 6.0.0. It is used only for `html_` parameters.
 - **Clippit**, evaluated and not taken (decision 1). It is an MIT fork of Open-XML-PowerTools, maintained by Sergey Tihon. Its `DocumentBuilder` merges documents with the style, numbering and relationship fixes the importer needs.
-  - The latest release, 3.10.1 (2026-11-22), targets `net10.0` and `net11.0`. The last release with a `net8.0` asset is 3.4.4; Regira's packages target `net8.0` and `net10.0` today.
-  - Since 3.5.0 it depends on SkiaSharp; 3.10.1 asks for SkiaSharp 4.153.1 and `SkiaSharp.NativeAssets.Linux.NoDependencies`, a native library for a package that merges XML. The family already carries SkiaSharp 4.156.0 in Drawing.SkiaSharp and PDF.PdfPig, so the version resolves, but a Word.OpenXml consumer would get it without asking. Up to 3.4.7 the dependency was SixLabors.ImageSharp.Drawing.
+  - The latest release, 3.10.5 (2026-11-30), targets `net10.0` and `net11.0`. The last release with a `net8.0` asset is 3.4.4; Regira's packages target `net8.0`, `net10.0` and `net11.0`.
+  - Since 3.5.0 it depends on SkiaSharp; 3.10.5 asks for SkiaSharp 4.158.0 and `SkiaSharp.NativeAssets.Linux.NoDependencies`, a native library for a package that merges XML. The family already carries SkiaSharp 4.158.0 in Drawing.SkiaSharp and PDF.PdfPig, so the version resolves, but a Word.OpenXml consumer would get it without asking. Up to 3.4.7 the dependency was SixLabors.ImageSharp.Drawing.
   - It edits parts as LINQ to XML documents cached on the part, beside the SDK's typed DOM. Mixing the two in one package needs a save between them.
-  - `proposals/dotnet-11.md` keeps `net8.0` through 6.x, adding `net11.0` in 6.7.0, and drops it in a later 7.0. Until then the framework objection stands; after it, the dependency one stays.
+  - Regira keeps `net8.0` through 6.x and drops it in 7.0 (`proposals/v7.md`). Until then the framework objection stands; after it, the dependency one stays.
 
 ## Decisions
 
@@ -262,7 +262,7 @@ Word.Mini's `AppendText` appends every paragraph under the body, headers and foo
 - **Blank pages in Gotenberg's PDF.** LibreOffice's PDF export has an option to leave out automatically inserted blank pages, the ones an odd-page section start creates. Check that Word.Gotenberg's route keeps them before decision 2's option 1 relies on them.
 - **HTML in a header.** HtmlToOpenXml adds a picture's or list's part to the part it is given. Check that an `html_` tag in a header gets its parts on the header's part.
 - **A fifth creating backend.** Every template feature that touches the document model is then written for one more model. The block walk is the exception: its order lives once in `TemplateWalk<TNode>`, and with decision 5's option 2 the Open XML model has one binding, shared with Word.Mini.
-- **The internal binding.** Word.OpenXml binds to `Regira.Office` internals like the other Word backends, so it publishes on the family's aligned number (`ai/learnings.md`, 2026-09-30). With decision 5's option 2, Word.Mini binds to Word.OpenXml's internals the same way.
+- **The internal binding.** Word.OpenXml binds to `Regira.Office` internals like the other Word backends, so it publishes on the family's aligned number (`ai/learnings.md`, 2026-09-30). Its `InternalsVisibleTo` entry also lets it see `Regira.Office`'s internal `IsClosedTypeAttribute` on `net8.0` and `net10.0`, so it declares no copy of its own, which would raise CS0436 (`ai/learnings.md`, 2026-12-02). With decision 5's option 2, Word.Mini binds to Word.OpenXml's internals the same way.
 - **An output that is a template again.** A value that fills a paragraph with a lone `{{#if X}}` makes the created document use blocks (`ai/learnings.md`, 2026-09-30). In the pairing, Word.Gotenberg sends what its creator returned straight to the server in the same call, so that path is safe, and step 5 pins it with this creator. An application that creates with Word.OpenXml and converts the result in a second call meets it, as with every creator; the guide's existing advice covers it.
 
 <!-- {% endraw %} -->

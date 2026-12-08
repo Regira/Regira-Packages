@@ -1,6 +1,6 @@
 # A Stripe payment provider
 
-As of 2026-11-23. Sources: the `Regira-Packages` repository, branch `wip` at `60b3414`; the nuget.org nuspec of Stripe.net 53.2.0 and of Mollie.Api 5.1.1, read on 2026-11-23; and the README, `EventUtility.cs`, `V1Services.cs` and `ApiVersion.cs` on the `master` branch of stripe-dotnet, read the same day. `master` can be ahead of 53.2.0. How Stripe's API behaves (session and payment statuses, expiry limits, metadata limits, currency exponents) is taken from Stripe's documentation as remembered and was not measured here. Nothing on this page has been built.
+As of 2026-12-08. Sources: the `Regira-Packages` repository, branch `wip` at `99cc043`, rechecked on 2026-12-08; the nuget.org nuspec of Stripe.net 53.2.1 and `ApiVersion.cs` at its `v53.2.1` tag, read on 2026-12-08; the nuspec of Mollie.Api 5.1.1, read on 2026-11-23 and still the latest release on 2026-12-08; and the README, `EventUtility.cs` and `V1Services.cs` on the `master` branch of stripe-dotnet, read on 2026-11-23. `master` can be ahead of 53.2.1. How Stripe's API behaves (session and payment statuses, expiry limits, metadata limits, currency exponents) is taken from Stripe's documentation as remembered and was not measured here. Nothing on this page has been built.
 
 **Status: proposal, not scheduled. Six decisions are open (see *Decisions*).**
 
@@ -148,8 +148,8 @@ The guide carries the two rules a Stripe webhook breaks on:
 
 ## Dependencies
 
-- **Stripe.net** 53.2.0. Assets for `net8.0`, `net9.0`, `net10.0`, `netstandard2.0` and `net462`; it depends on Newtonsoft.Json 13.0.3 and System.Configuration.ConfigurationManager. Its nuspec names a licence file, not an expression: stripe-dotnet's repository is Apache-2.0, to be read from the package in step 1.
-- Each Stripe.net release is pinned to one Stripe API version; `master` reads `2026-11-18.endive`. A major Stripe.net upgrade is therefore an API upgrade, and goes through the status and webhook tests before it ships (see *Risks*).
+- **Stripe.net** 53.2.1. Assets for `net8.0`, `net9.0`, `net10.0`, `netstandard2.0` and `net462`, so the package's `net11.0` target takes the `net10.0` one; it depends on Newtonsoft.Json 13.0.3 and System.Configuration.ConfigurationManager. Its nuspec names a licence file, not an expression: stripe-dotnet's repository is Apache-2.0, to be read from the package in step 1.
+- Each Stripe.net release is pinned to one Stripe API version; 53.2.1 reads `2026-11-18.endive`. A major Stripe.net upgrade is therefore an API upgrade, and goes through the status and webhook tests before it ships (see *Risks*).
 
 ## Considered and left out
 
