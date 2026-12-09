@@ -2037,6 +2037,10 @@ honours `[AllowAnonymous]` only on the action itself: a write to that controller
 anonymous caller gets a 401 and a signed-in one without the role a 403. Never widen the exemption to
 `EndpointMetadata`, which carries the controller's attribute too.
 
+⚠️ **An API key is signed in too.** `RequireAuthorization()` admits every authenticated scheme, so an API-key caller
+reads whatever this filter lets readers read. Scope it as the app needs, for example by a role of the key's own
+(`ApiKeyOwner.Roles`).
+
 ⚠️ **Attachment controllers do not share the entity controller's entry.** `ProductAttachmentController` is
 its own controller, so it needs its own entry for file upload (`POST {objectId}/files`), file replace
 (`PUT {objectId}/files/{id}`), the link's update (`PUT {objectId}/attachments/{id}`) and its delete

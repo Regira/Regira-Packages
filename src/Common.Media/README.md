@@ -160,7 +160,7 @@ Task<IImageFile> FlipHorizontal(IImageFile input)
 Task<IImageFile> FlipVertical(IImageFile input)
 ```
 
-> **Default quality** follows the type you call through: 100 on `IImageService`, 80 on the concrete SkiaSharp `ImageService`. On SkiaSharp, a quality below 100 re-encodes as JPEG, which drops transparency even when the output stays PNG: pass 100 for a PNG with alpha. GDI ignores `quality`: a resize re-encodes in the source's own format at 80, so a JPEG loses detail and a PNG keeps its alpha.
+> **Default quality** follows the type you call through: 100 on `IImageService`, 80 on the concrete SkiaSharp `ImageService`. On SkiaSharp, a quality below 100 passes the pixels through a lossy JPEG round trip, which drops transparency; the output keeps the source's format (a PNG stays PNG). Pass 100 for a PNG with alpha, and call `ChangeFormat(image, ImageFormat.Jpeg)` when you need JPEG bytes. GDI ignores `quality`: a resize re-encodes in the source's own format at 80, so a JPEG loses detail and a PNG keeps its alpha.
 
 ### Color
 

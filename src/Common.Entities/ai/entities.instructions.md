@@ -26,6 +26,8 @@ Always prefer clear, conventional patterns over clever solutions. Default to the
 <!-- no-compile -->
 ```csharp
 // Program.cs — before UseEntities
+using Regira.Licensing.DependencyInjection; // UseRegira
+
 services.UseRegira(configuration); // paid keys only — omit this line on the free tier
 
 services.UseEntities<AppDbContext>(options =>

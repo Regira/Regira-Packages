@@ -327,6 +327,9 @@ The keys themselves belong in user-secrets or the environment (`Authentication:A
 `appsettings.json`; configuration merges the entries by index. A key never set throws at startup, naming the path to
 set.
 
+An API-key caller is an authenticated principal: a policy or filter that lets 'any signed-in user' read lets the key
+read too.
+
 ### API keys from your own store
 
 `AddApiKeyAuthentication()` registers no `IApiKeyOwnerService`; the handler resolves whichever is registered, and

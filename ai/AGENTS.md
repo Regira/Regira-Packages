@@ -229,13 +229,14 @@ The template; leave out the lines that do not apply:
   - `<package>`: <what the app uses it for>
 - Entities: <n> simple and <n> complex registrations, <within the free tier | licensed: the key is the user secret
   `Regira:LicenseKeys:0`>.
-- Front-end: `@regira/modules` <version>; slices from `scaffold.mjs` under `src/entities/`; ejected components:
-  <list> | none.
+- Front-end: `@regira/modules` <version>; <Vue: slices from `scaffold.mjs` under `src/entities/`; ejected components:
+  <list> | none | React on `@regira/modules/react`: where the pages and services live>.
 
 ## Layout
 
 - <Single project | Layered solution> (`entities.setup` → *Project Structure*).
-- One type per file, named after it; <the grouping this app allows | no exceptions>.
+- One type per file, named after it, in the API; <the grouping this app allows | no exceptions>. Front-end: <its file
+  grouping, such as a service file that holds its API shapes>.
 - <Each folder beyond `Entities/`, and what it holds.>
 
 ## Conventions

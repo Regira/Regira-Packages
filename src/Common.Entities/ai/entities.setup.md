@@ -628,6 +628,8 @@ Create `Extensions/ServiceCollectionExtensions.cs`. The complete wiring pattern 
 <!-- no-compile -->
 ```csharp
 // Program.cs — paid keys only: register the license once, before any module setup. Omit on the free tier
+using Regira.Licensing.DependencyInjection; // UseRegira
+
 services.UseRegira(configuration);
 
 // Extensions/ServiceCollectionExtensions.cs
