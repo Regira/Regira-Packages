@@ -48,6 +48,11 @@ public class QuartzCronTests
                 for (var i = 0; i < 40; i++)
                 {
                     expected = cronos.GetNextOccurrence(expected!.Value, zone);
+                    // Quartz computes no occurrence more than 100 years ahead: 29 February runs out first
+                    if (expected > start.AddYears(50))
+                    {
+                        break;
+                    }
                     actual = quartz.GetNextValidTimeAfter(actual!.Value);
 
                     Assert.That(actual?.ToUniversalTime(), Is.EqualTo(expected?.ToUniversalTime()), $"occurrence {i + 1} of '{expression}' after {start:u} in {zone.Id}");
