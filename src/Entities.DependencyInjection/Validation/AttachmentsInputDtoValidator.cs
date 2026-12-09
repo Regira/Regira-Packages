@@ -46,6 +46,7 @@ internal sealed class AttachmentsInputDtoValidator : IEntityRegistrationValidato
                     "attachment adds, removes and reorders in the entity payload are silently ignored — 200 OK, no error, no log. " +
                     "The /{id}/attachments sub-routes still work, which masks it. " +
                     $"ACTION: add `public ICollection<EntityAttachmentInputDto>? Attachments {{ get; set; }}` (or your derived attachment input DTO) to {mapping.InputDtoType.Name}. " +
+                    $"This warning can be ignored when {entityType.Name}'s attachments are written only through its attachment routes (/{{id}}/files, /{{id}}/attachments) and {mapping.InputDtoType.Name} leaves Attachments out on purpose. " +
                     "See entities.instructions → Attachments.");
             }
         }
