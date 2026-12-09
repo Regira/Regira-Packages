@@ -314,7 +314,9 @@ Regira's browser front-end is a separate **npm / TypeScript** family published f
 repo (ids like `regira_modules.vue.entities`) — not the .NET packages above. For a **Vue 3 SPA / admin
 UI / CRUD client**, load the **front-end consumer bootstrap** and follow its reading order:
 `get_bootstrap_guide(platform: "frontend")` — the same guide as `get_package id="regira_modules" section="frontend.bootstrap"`
-(or `list_packages category="vue"`).
+(or `list_packages category="vue"`). A React 19 SPA skips that guide: read
+`get_package(id: "regira_modules.react", section: "react.instructions")`, then its `react.examples` and the
+`regira_modules.core` `core.examples` (no scaffold, no UI kit; `theme.css` styles the class contract).
 
 The front-end **default is a full, scalable SPA** using the complete `regira` package (full plugin
 stack + per-entity slice + app shell); only build a headless/lean/demo variant when the user explicitly asks

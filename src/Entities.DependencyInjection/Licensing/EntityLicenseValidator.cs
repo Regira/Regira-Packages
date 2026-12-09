@@ -35,6 +35,13 @@ internal class EntityLicenseValidator
     // The license's own tier string ("free", "trial", "paid", "pro", …). Stays "free" until a valid signed
     // key is resolved; a validated key with no explicit tier value reports "paid".
     internal string Tier => _tier ?? "free";
+    // The tier the startup line reports. A key's tier tells what the key allows; registrations that fit the free
+    // limits run on the free tier whatever the key says, so a reader is not led to think the key is what makes the
+    // app run. The key's tier is still named, so the line also confirms which key was picked up.
+    internal string ReportedTier =>
+        _keyLoaded && Tier != "free" && FitsFreeLimits ? $"free (fits the free limits; key: {Tier})" : Tier;
+    private bool FitsFreeLimits =>
+        SimpleCount <= FreeLimit(null, "entities.simple") && ComplexCount <= FreeLimit(null, "entities.complex");
 
     internal void TrackSimple(IServiceCollection services, Type entityType)
     {

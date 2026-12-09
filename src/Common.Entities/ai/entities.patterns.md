@@ -327,9 +327,15 @@ return await this.Details<CreditRequest, CreditRequestDto>(id) ?? NotFound();   
   service every path calls.
 - **An append-only history** is its own entity with the workflow service as only writer: a validator refusing
   any create or update without the trusted-writer flag, no collection on the parent's input DTO, no `DELETE`.
+- **A race on the state.** The token is compared at `SaveChanges`, after the action's own state check, so the loser
+  of a race gets that check's 400. Compare the client's token with the loaded row first
+  (`throw new EntityConcurrencyException(EntityConcurrencyException.ClientMessage)`, 409), then copy it onto `item`
+  for the save.
 
 **See:** `get_package(id: "Regira.Entities", section: "patterns", heading: "Domain actions on an entity resource")`
-— *Role-gated transitions* is its sub-section.
+— *Role-gated transitions* is its sub-section. Vue SPA side: `regira_modules.vue.entities` → `entities.patterns` →
+*State toggle* (the service method) and *Refresh the form after a custom endpoint* (the pool update); a 409 there is
+*Form validation & error handling* → Reload.
 
 ### React to a committed change (status pipelines, mail, jobs)
 <!-- how_to: key=after-commit aliases=reactor,reactors,react,after-save,aftersave,committed,commit,side-effect,side-effects,event,events,trigger,pipeline,notify,notification,mail,email,send,sends,hangfire,background-job,status-changed,schedule,scheduled,reminder,reminders,hosted,hostedservice,backgroundservice,periodic,periodictimer,timer,cron,recurring,scheduling,addscheduling,job,jobs,quartz,daily,nightly -->
@@ -2417,7 +2423,7 @@ What each write is checked against:
 
 | Write | Checked against |
 |---|---|
-| `PUT` carrying the token, a `SaveCommand` your own code sends with the token it read, or `IEntityService.Modify(item)` in a domain action after copying the client's token onto `item` | the client's token — a stale one answers 409, whose detail is always `EntityConcurrencyException.ClientMessage` (the message you throw it with is not sent; a refusal of your own is an `EntityInputException`, 400) |
+| `PUT` carrying the token, a `SaveCommand` your own code sends with the token it read, or `IEntityService.Modify(item)` in a domain action that first compares the client's token with the loaded row (a stale one throws `EntityConcurrencyException`, before the action's own checks), then copies it onto `item` | the client's token — a stale one answers 409, whose detail is always `EntityConcurrencyException.ClientMessage` (the message you throw it with is not sent; a refusal of your own is an `EntityInputException`, 400) |
 | `PUT` without it (`null`, empty, `Guid.Empty`, `0`) | nothing the client read: it writes, only a write racing it is caught, and the empty value never overwrites the token (the marker's primer still mints a new one). `[VersionStamp(Required = true)]` on the token refuses it instead — 400 naming the token (below), before anything is attached — for a client that must always prove what it read; on the marker, put the attribute on the implementing `ConcurrencyToken` property. An insert is never refused |
 | `PATCH`, or a `PatchCommand` | the token in the body when it carries one; otherwise the merge base supplies the value read at `PATCH` time |
 | `DELETE`, and child rows a save drops | no client token reaches them — only a write racing them is caught |

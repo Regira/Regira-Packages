@@ -36,9 +36,9 @@
   10.0.400) — raise it **before** referencing this package, or afterwards with
   `dotnet add package Microsoft.AspNetCore.OpenApi --version "10.*"` (the TFM's major; `"11.*"` on net11), which lands even while the downgrade is live. Then pin the `10.*` it writes to the patch
   restore resolved (`dotnet list package`).
-- **`clientApp` = JWT audience.** Login is `POST auth?clientApp=…` (required query); set the API's
-  `Authentication:Jwt:Audience` to the SPA's `clientApp`, or sign-in answers `400`: a `clientApp` that is not a
-  configured audience is refused before the user is looked up. A sign-in action of your own checks it with
+- **`clientApp` = JWT audience.** Login is `POST auth?clientApp=…` (optional query: without it the token carries
+  `Authentication:Jwt:Audience`, or the sign-in answers `400` where only an `Audiences` list is accepted); set that audience to the SPA's `clientApp`, or sign-in answers `400`: a `clientApp`
+  that is not a configured audience is refused before the user is looked up. A sign-in action of your own checks it with
   `IsAllowedAudience(clientApp)` (also on `AccountSignInService<TUser>`).
 - **Guarded only if you enforce it:** the bases carry no `[Authorize]` — `MapControllers().RequireAuthorization()`.
   Without it `POST users` creates an account for any caller; the signed-in routes answer `401` themselves.

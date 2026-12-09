@@ -269,6 +269,72 @@ public class IdentityControllerTests : IClassFixture<TestingWebApplicationFactor
         ignored.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    // clientApp is optional: a sign-in that names no audience gets the configured one, which the API accepts
+    [Theory]
+    [InlineData("auth")]
+    [InlineData("auth?clientApp=")]
+    public async Task Authenticate_WithoutAClientApp_ReturnsATokenForTheConfiguredAudience(string url)
+    {
+        var factory = WithJwtOptions(o => o.Audience = "spa");
+        const string username = "audience-none@test.local";
+        await SeedUser(username, "pass1", factory);
+        var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync(url, new { username, password = "pass1" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var token = (await response.Content.ReadFromJsonAsync<AuthResult>())!.Token!;
+        new JwtSecurityTokenHandler().ReadJwtToken(token).Audiences.ShouldBe(["spa"]);
+        client.SetBearerToken(token);
+        (await client.PostAsync("auth/validate", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
+    // A sign-in without clientApp gets a token for the configured Audience; where a token for that one would not
+    // validate (only an Audiences list, or an Audience the list leaves out), the client has to name one of them.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("ignored")]
+    public async Task Authenticate_WithoutAClientApp_WhereTheDefaultAudienceIsNotAccepted_AnswersBadRequest(string? audience)
+    {
+        var factory = WithJwtOptions(o =>
+        {
+            o.Audience = audience;
+            o.Audiences = ["spa", "mobile"];
+        });
+        const string username = "audience-list-only@test.local";
+        await SeedUser(username, "pass1", factory);
+        var client = factory.CreateClient();
+
+        var withoutClientApp = await client.PostAsJsonAsync("auth", new { username, password = "pass1" });
+        var whitespace = await client.PostAsJsonAsync("auth?clientApp=%20", new { username, password = "pass1" });
+
+        withoutClientApp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using var body = JsonDocument.Parse(await withoutClientApp.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("clientApp")[0].GetString().ShouldBe("Name one of the API's audiences in clientApp.");
+        whitespace.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Authenticate_WithoutAClientApp_WhereTheListHoldsTheDefaultAudience_ReturnsATokenForIt()
+    {
+        var factory = WithJwtOptions(o =>
+        {
+            o.Audience = "spa";
+            o.Audiences = ["spa", "mobile"];
+        });
+        const string username = "audience-list-default@test.local";
+        await SeedUser(username, "pass1", factory);
+        var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("auth", new { username, password = "pass1" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var token = (await response.Content.ReadFromJsonAsync<AuthResult>())!.Token!;
+        new JwtSecurityTokenHandler().ReadJwtToken(token).Audiences.ShouldBe(["spa"]);
+        client.SetBearerToken(token);
+        (await client.PostAsync("auth/validate", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
     [Fact]
     public async Task Authenticate_ComparesTheAudienceOrdinally()
     {

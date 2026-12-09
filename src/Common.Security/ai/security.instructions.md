@@ -1268,9 +1268,12 @@ user's `EmailConfirmed` is `true` (it answers `200` for an unknown user too), or
 | `POST auth/refresh-token` | ✅ | `{ refreshToken }` | `200 { isAuthenticated, token, refreshToken, expiresAt }` | `401`, also for a locked-out account or one the sign-in options refuse; `404` when refresh tokens are not registered |
 | `GET auth/personal-data` |  | *(bearer)* | `200 { given_name, family_name }` | `401` |
 
-`clientApp` = token audience, a query-string parameter (`POST auth?clientApp=…`), never a JSON body field (there it
-answers `400` "The clientApp field is required") — **set the API's `Jwt:Audience` (or `Audiences`) equal to the SPA's `clientApp`**.
-Sign-in answers `400`, a field error on `clientApp` as the body, for a value that is not one of the configured
+`clientApp` = token audience, an optional query-string parameter (`POST auth?clientApp=…`), never a JSON body field
+(a body field is ignored: the body's members are `username` and `password` only) — **set the API's `Jwt:Audience` (or `Audiences`) equal to the
+SPA's `clientApp`**. Without it (or with only whitespace) the token carries the configured `Jwt:Audience`, where a token
+for that audience validates. An `Audiences` list replaces `Audience` when a token is validated, so with only a list, or an
+`Audience` the list leaves out, a sign-in without `clientApp` answers `400` "Name one of the API's audiences in
+clientApp.". Sign-in answers `400`, a field error on `clientApp` as the body, for a value that is not one of the configured
 audiences: compared case-sensitively and before the user is looked up, so the answer says nothing about the account,
 and applications that share a signing secret cannot have this one mint a token for another. With no audience
 configured, any `clientApp` is written into the token and none is checked. A token issued for an audience the API no
@@ -1377,7 +1380,7 @@ public class AccountController(ITokenHelper tokenHelper, UserManager<AppUser> us
     : AccountControllerBase<AppUser>(tokenHelper, userManager, claimsFactory, logger)
 {
     [EnableRateLimiting("account")]                     // sign-in
-    public override Task<IActionResult> Authenticate([FromBody] AuthenticateInput model, [FromQuery] string clientApp)
+    public override Task<IActionResult> Authenticate([FromBody] AuthenticateInput model, [FromQuery] string? clientApp = null)
         => base.Authenticate(model, clientApp);
 
     [EnableRateLimiting("account")]

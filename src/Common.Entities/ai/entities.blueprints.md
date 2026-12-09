@@ -159,7 +159,10 @@ public class SupplierNormalizer(INormalizer normalizer, ContactDataNormalizer co
 `ContactDataNormalizer` and `AddressNormalizer` are app classes too: an `EntityNormalizerBase<IContactDetails>` that
 fills `NormalizedValue` and an `EntityNormalizerBase<AddressBase>` that fills `NormalizedContent`, each registered with
 `services.AddTransient<…>()`. Normalize phone numbers with `Regira.Globalization.LibPhoneNumber`'s
-`PhoneNumberFormatter` inside the contact-data normalizer, so `+32 475…` and `32475…` find the row. `?q=` itself is not
+`PhoneNumberFormatter` inside the contact-data normalizer, so `+32 475…` and `32475…` find the row. It normalizes, it
+does not validate: reject an invalid number in the owner's validator with the same formatter's `IsValid(input)`, which
+checks the number's length and prefixes for its region and returns `false`, without throwing, for input that is no
+phone number at all. `RegexUtility.IsValidPhoneNumber` (`Regira.Common`) checks only the shape, when that is enough. `?q=` itself is not
 phone-normalized: a national-format query (`0475…`) matches only when the national form is stored too, so append it to
 `NormalizedValue`.
 
