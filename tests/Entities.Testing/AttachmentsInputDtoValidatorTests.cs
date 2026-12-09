@@ -155,6 +155,7 @@ public class AttachmentsInputDtoValidatorTests
             Assert.That(warnings, Has.Some.Contains(Hazard).And.Some.Contains(nameof(Document)).And.Some.Contains(nameof(BareInputDto)));
             Assert.That(warnings, Has.Some.Contains("silently ignored"), "the message must carry the symptom");
             Assert.That(warnings, Has.Some.Contains("ICollection<EntityAttachmentInputDto>"), "the message must carry the one-line remedy");
+            Assert.That(warnings, Has.Some.Contains("written only through its attachment routes"), "the message must name the case it does not apply to");
         });
     }
 
