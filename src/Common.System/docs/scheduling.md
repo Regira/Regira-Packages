@@ -136,6 +136,7 @@ There is no status, history or progress query. Quartz and Hangfire each have a d
 - A value with a step runs to the end of its field: `5/20` in minutes is 5, 25 and 45. In day of week the field ends at 7, so `1/2` is Monday, Wednesday, Friday and Sunday.
 - A number is one or two digits, without a sign.
 - At most one of day-of-month and day-of-week is restricted. Cron dialects disagree on whether both means either or both.
+- A restricted day of month names a day that exists in at least one of the months, counting 29 February. `0 0 30 2 *` and `0 0 31 4,6 *` never fire: one backend would skip them without a word and another would refuse them when the job is registered.
 - Not in the subset: `?`, `L`, `W`, `#`, year fields, macros such as `@daily`, and a range that runs backwards (`FRI-MON`; write `FRI-SAT,SUN-MON`).
 
 | Expression | Fires |
@@ -158,7 +159,7 @@ There is no status, history or progress query. Quartz and Hangfire each have a d
 | Overlap of a recurring job | The occurrence is skipped; a triggered run waits | The run is held until the previous one ends | The run is skipped |
 | Time precision | The clock | The clock | Whole seconds, polled every 15 seconds by default (`SchedulePollingInterval`) |
 | Dashboard | None | Quartz's own | Hangfire's own |
-| Targets | `net8.0`, `net10.0` | `net10.0` (Quartz 4) | `net8.0`, `net10.0` |
+| Targets | `net8.0`, `net10.0`, `net11.0` | `net10.0`, `net11.0` (Quartz 4) | `net8.0`, `net10.0`, `net11.0` |
 | Licence of the dependency | MIT (Cronos) | Apache-2.0 | LGPL-3.0 or commercial (Hangfire.Core) |
 
 An adapter replaces the backend and nothing else. The application configures Quartz or Hangfire itself: its store, its clustering, its dashboard. What only one of them does stays reachable through that library's own API, beside the contract.

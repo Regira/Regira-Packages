@@ -35,6 +35,9 @@ public class CronScheduleTests
         "0 0 1 feb-oct/4,DEC *",
         "05 07 * * *",
         "0 22 31 12 *",
+        "0 0 29 2 *",
+        "0 0 31 * *",
+        "0 0 30,31 2,4 *",
         "* * * * * *",
         "*/10 * * * * *",
         "30 0 7 * * MON-FRI",
@@ -78,6 +81,10 @@ public class CronScheduleTests
     [TestCase("+5 * * * *", "'+5' in the minute field")]
     [TestCase("007 * * * *", "'007' in the minute field")]
     [TestCase("*/005 * * * *", "step '005'")]
+    [TestCase("0 0 30 2 *", "never fires")]
+    [TestCase("0 0 31 4,6 *", "never fires")]
+    [TestCase("0 0 30-31 FEB *", "never fires")]
+    [TestCase("0 0 0 31 2-6/2 *", "never fires")]
     public void Refuses_What_Is_Outside_The_Subset(string expression, string reason)
     {
         var ex = Assert.Throws<FormatException>(() => CronSchedule.Parse(expression));

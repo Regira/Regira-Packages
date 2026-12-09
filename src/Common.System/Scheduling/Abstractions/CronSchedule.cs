@@ -8,6 +8,7 @@ namespace Regira.System.Scheduling.Abstractions;
 /// <item>Day of week is 0 to 6 with Sunday as 0; 7 is also Sunday.</item>
 /// <item>A value with a step runs to the end of its field, which for day of week is 7: <c>1/2</c> is Monday, Wednesday, Friday and Sunday.</item>
 /// <item>At most one of day-of-month and day-of-week is restricted.</item>
+/// <item>A restricted day of month names a day that exists in at least one listed month, 29 February included: <c>0 0 30 2 *</c> never fires.</item>
 /// <item>Not in the subset: <c>?</c>, <c>L</c>, <c>W</c>, <c>#</c>, year fields, and macros such as <c>@daily</c>.</item>
 /// </list>
 /// </summary>
@@ -15,6 +16,8 @@ public readonly struct CronSchedule : IEquatable<CronSchedule>
 {
     private static readonly string[] MonthNames = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
     private static readonly string[] DayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    // the longest each month runs: February has its 29th in a leap year
+    private static readonly int[] DaysInMonth = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
     private sealed record Field(string Name, int Min, int Max, string[]? Names = null, int NamesStart = 0);
     private static readonly Field Second = new("second", 0, 59);
@@ -72,14 +75,19 @@ public readonly struct CronSchedule : IEquatable<CronSchedule>
         Field[] fields = hasSeconds
             ? [Second, Minute, Hour, DayOfMonth, Month, WeekDay]
             : [Minute, Hour, DayOfMonth, Month, WeekDay];
+        var values = new SortedSet<int>[parts.Length];
         for (var i = 0; i < parts.Length; i++)
         {
-            ReadValues(parts[i], fields[i], normalized);
+            values[i] = ReadValues(parts[i], fields[i], normalized);
         }
 
         if (parts[^3] != "*" && parts[^1] != "*")
         {
             throw Refuse(normalized, "day of month and day of week are both restricted; leave one of them as *");
+        }
+        if (parts[^3] != "*" && !values[^2].Any(month => values[^3].Any(day => day <= DaysInMonth[month - 1])))
+        {
+            throw Refuse(normalized, $"no day in the day of month field '{parts[^3]}' exists in the month field '{parts[^2]}', so it never fires");
         }
 
         return new CronSchedule(normalized, hasSeconds);

@@ -230,6 +230,8 @@ A string converts to a `CronSchedule` implicitly; `CronSchedule.Parse` / `TryPar
   `7`, so `1/2` is Monday, Wednesday, Friday **and Sunday**.
 - A number is one or two digits, without a sign.
 - **At most one of day-of-month and day-of-week is restricted**; the other stays `*`.
+- A restricted day of month names a day that exists in at least one of the months, counting 29 February: `0 0 30 2 *`
+  and `0 0 31 4,6 *` never fire, so they are refused.
 - **Refused**: `?`, `L`, `W`, `#`, a year field, macros such as `@daily`, and a range that runs backwards (`FRI-MON`:
   write `FRI-SAT,SUN-MON`).
 
@@ -244,7 +246,7 @@ A string converts to a `CronSchedule` implicitly; `CronSchedule.Parse` / `TryPar
 | Overlap of a recurring job | the occurrence is skipped; a triggered run waits | the run is held until the previous one ends | the run is skipped |
 | Time precision | the clock | the clock | whole seconds, polled every 15 s by default (`SchedulePollingInterval`) |
 | Dashboard | none | Quartz's own | Hangfire's own |
-| Targets | `net8.0`, `net10.0` | `net10.0` (Quartz 4) | `net8.0`, `net10.0` |
+| Targets | `net8.0`, `net10.0`, `net11.0` | `net10.0`, `net11.0` (Quartz 4) | `net8.0`, `net10.0`, `net11.0` |
 | Licence of the dependency | MIT (Cronos) | Apache-2.0 | **LGPL-3.0** or commercial (Hangfire.Core) |
 
 An adapter replaces the backend and nothing else. The application configures Quartz or Hangfire itself — the store,

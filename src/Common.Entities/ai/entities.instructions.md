@@ -838,7 +838,9 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
   properties, including optional complex properties, complex value types, complex properties mapped to JSON and
   complex collections, a collection inside a complex property included (EF Core 10 and later). Each snapshot holds
   its own copy of every complex and primitive collection, so `Entity`, `Original` and the tracked entity share none. Navigations are
-  not loaded (re-read through a service for them), and changing a snapshot persists nothing.
+  not loaded (re-read through a service for them), and changing a snapshot persists nothing. A snapshot's members are
+  written the way EF materializes a row: through the backing field under the default access mode, so a setter's logic
+  (a guard, a member it stamps) does not run, and an indexer property (a property bag) through its indexer.
 - `change.HasChanged(x => x.Status)` / `ChangedProperties` — `Modified` rows only; `Added` and `Deleted` report
   none. A complex member is reported as its path (`Address.City`). A complex collection whose items changed is
   reported by its own name (`Labels`), as is an optional complex property set from or to `null`. `change.ChangedTo(x => x.Status, value)` covers both an insert holding the value and an update that

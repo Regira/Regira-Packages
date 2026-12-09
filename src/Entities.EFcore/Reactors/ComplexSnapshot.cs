@@ -148,22 +148,50 @@ internal static class ComplexSnapshot
     private static object? Snapshot(IProperty property, object? value)
         => value == null ? null : property.GetValueComparer().Snapshot(value);
 
+    /// <summary>
+    /// The value of <paramref name="property"/> in <paramref name="container"/>, read through the member EF reads it
+    /// with: the backing field under the default access mode, so a getter's logic does not run. <c>null</c> for a shadow
+    /// property.
+    /// </summary>
     public static object? Get(IPropertyBase property, object container)
-        => property.PropertyInfo?.GetValue(container) ?? property.FieldInfo?.GetValue(container);
+    {
+        if (property.IsShadowProperty())
+        {
+            return null;
+        }
+        return property.GetMemberInfo(forMaterialization: false, forSet: false) switch
+        {
+            PropertyInfo indexer when property.IsIndexerProperty() => indexer.GetValue(container, [property.Name]),
+            PropertyInfo propertyInfo => propertyInfo.GetValue(container),
+            FieldInfo fieldInfo => fieldInfo.GetValue(container),
+            _ => null
+        };
+    }
 
+    /// <summary>
+    /// Writes <paramref name="value"/> to <paramref name="property"/> in <paramref name="container"/> through the member
+    /// EF materializes it with: the backing field under the default access mode, so a setter's logic (a guard, a member
+    /// it stamps) does not run, as it does not for <c>PropertyValues.ToObject()</c>. A shadow property, and an indexer
+    /// property, whose value <c>ToObject()</c> has set, are left alone.
+    /// </summary>
     public static void Set(IPropertyBase property, object container, object? value)
     {
+        if (property.IsShadowProperty() || property.IsIndexerProperty())
+        {
+            return;
+        }
         if (value == null && property.ClrType.IsValueType && Nullable.GetUnderlyingType(property.ClrType) == null)
         {
             return;
         }
-        if (property.PropertyInfo is { CanWrite: true } propertyInfo)
+        switch (property.GetMemberInfo(forMaterialization: true, forSet: true))
         {
-            propertyInfo.SetValue(container, value);
-        }
-        else
-        {
-            property.FieldInfo?.SetValue(container, value);
+            case PropertyInfo propertyInfo:
+                propertyInfo.SetValue(container, value);
+                break;
+            case FieldInfo fieldInfo:
+                fieldInfo.SetValue(container, value);
+                break;
         }
     }
 
