@@ -52,6 +52,9 @@ Unreleased block becomes a dated release heading.
 - `Regira.Media` 6.7.0 — the guide and README say a SkiaSharp quality below 100 passes the pixels through a lossy JPEG round trip, dropping transparency, while the output keeps the source's format, and name `ChangeFormat(image, ImageFormat.Jpeg)` for JPEG bytes. They said it re-encoded as JPEG.
 - `Regira.Entities.DependencyInjection` 6.7.0 — the startup warning for an attachments owner whose input DTO has no `Attachments` collection says it can be ignored when the owner's attachments are written only through its attachment routes (`/{id}/files`, `/{id}/attachments`) and the DTO leaves the collection out on purpose; the Entities guide and the attachments doc say the same.
 - Consumer bootstrap (`ai/AGENTS.md`, served by the MCP) — the app's own `AGENTS.md` template records the front-end's file grouping beside the API's one type per file, and a React front-end on `@regira/modules/react` records where its pages and services live, in place of the Vue slices and ejected components.
+- `Regira.Entities.Mapping.AutoMapper`, `Regira.Entities` 6.7.0 — README and guide: AutoMapper 14.0.0 restores with three high-severity advisories, GHSA-rvv3-g6hj-g44x, GHSA-6vhm-j9h7-f9gh and GHSA-gpwp-5797-mjff, and 16.3.0 is the version an application references for the fixes. The `[14.0.0,17.0.0)` range already admits it.
+- `Regira.Office`, `Regira.Office.Excel.NpoiMapper` 6.7.0 — README, docs and guide: SixLabors.ImageSharp 3.1.12 restores with six advisories, four high (NU1903, GHSA-v76p-62qx-wwq2 among them) and two moderate (NU1902), all fixed in 3.2.0 and 4.1.2.
+- Consumer bootstrap (`ai/AGENTS.md`, served by the MCP) — the build order's slice phase says the front-end generator registers each slice in `src/entities/index.ts`, or prints the step when it cannot.
 
 ## 6.6.3 — 2026-11-18
 

@@ -10,7 +10,7 @@ This adapter is deprecated: new applications use [Regira.Entities.Mapping.Mapste
 <PackageReference Include="Regira.Entities.Mapping.AutoMapper" Version="6.*" />
 ```
 
-- The AutoMapper dependency range is `[14.0.0,17.0.0)`, so NuGet resolves 14.0.0, the last MIT-licensed release. AutoMapper 15.0.0 and later are licensed by their vendor under RPL-1.5 or a paid licence; the fix for advisory GHSA-rvv3-g6hj-g44x needs 16.x, which you pin yourself under those terms.
+- The AutoMapper dependency range is `[14.0.0,17.0.0)`, so NuGet resolves 14.0.0, the last MIT-licensed release. AutoMapper 15.0.0 and later are licensed by their vendor under RPL-1.5 or a paid licence; 14.0.0 restores with three high-severity advisories (NU1903), GHSA-rvv3-g6hj-g44x, GHSA-6vhm-j9h7-f9gh and GHSA-gpwp-5797-mjff, which AutoMapper 16.3.0 fixes; to take the fixes, your application references AutoMapper 16.3.0 itself, under those terms.
 - The package depends on Regira.Entities.Web, and with it ASP.NET Core; the Mapster adapter depends only on Regira.Entities.DependencyInjection.
 
 ## Documentation

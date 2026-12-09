@@ -22,8 +22,9 @@
   <ItemGroup>
     <!-- Spans the AutoMapper relicensing boundary deliberately. 14.0.0 is the last MIT release; 15.0.0+ is
          RPL-1.5 or a paid Lucky Penny Software license. NuGet resolves the floor, so this package builds and
-         ships against MIT 14.0.0 and imposes no copyleft obligation by default; a consumer who wants the
-         GHSA-rvv3-g6hj-g44x fix pins 16.x themselves and accepts that license. The integration only touches
+         ships against MIT 14.0.0 and imposes no copyleft obligation by default. 14.0.0 carries GHSA-rvv3-g6hj-g44x,
+         GHSA-6vhm-j9h7-f9gh and GHSA-gpwp-5797-mjff; a consumer who wants the fixes pins 16.3.0 themselves and
+         accepts that license. The integration only touches
          AddAutoMapper, AllowNullCollections, IMapper.Map and CreateMap, which are unchanged across the range. -->
     <PackageReference Include="AutoMapper" Version="[14.0.0,17.0.0)" />
   </ItemGroup>
