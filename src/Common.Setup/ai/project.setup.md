@@ -670,7 +670,8 @@ finally
 > the authorization services, and `app.UseAuthorization()` throws at start-up without them.
 
 > A browser SPA on `http://` is 307-redirected by `UseHttpsRedirection()`; see *Calling the API in dev*
-> (front-end `regira_modules.vue.entities` → `entities.setup`) to wire the dev SPA to this API.
+> (front-end `regira_modules.vue.entities` → `entities.setup`) to wire the dev SPA to this API; an http-only dev
+> profile skips the redirect in Development (`Regira.Entities` → `entities.setup` → *Local development vs production*).
 
 ---
 

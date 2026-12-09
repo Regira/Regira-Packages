@@ -42,6 +42,9 @@ Unreleased block becomes a dated release heading.
 - `Regira.Entities` 6.7.0 — the Entities guide, signatures and the services doc say `e.AddDefaultService()` registers the app's repository set with `UseRepository()`.
 - `Regira.Entities` 6.7.0 — the *React to a committed change* recipe makes a time-based trigger (a reminder, a periodic notice, a 07:00 mail) a recurring job on `AddScheduling`, its due-notice job stamping each row before it sends, and its reactor and the guide's *Reactors — after the commit* enqueue through `IJobScheduler`. They taught a hand-written `BackgroundService` loop and Hangfire's `IBackgroundJobClient`.
 - `Regira.Security` 6.7.0 — the guide and the controllers doc say `clientApp` is a query-string parameter of `POST auth`: sent as a field of the JSON body it answers `400` "The clientApp field is required".
+- `Regira.Entities` 6.7.0 — guide corrections: the contact-data and labels blueprints' normalizers compose `NormalizedContent` from the entity's own fields, where they started from the stored value, which grew on every save; a troubleshooting row for CS1061 on `RelatedEntityBuilder<…>` when a `Related()` prepare lambda does not compile; the `Category` example and the patterns guide point to the whole-subtree recipe and say which layer fits SQLite; and the role-gated transitions recipe says how a seeder reaches a later state.
+- `Regira.Setup` 6.7.0 — the project setup guide points to the http-only dev profile that skips the HTTPS redirect in Development.
+- `Regira.Office` 6.7.0 — XML docs: `IMailResponse.Success` is true whenever a sending backend's `Send` returns (SendGrid, Mailgun and MailKit throw `MailException` on a refusal instead), and `IMailService.Send` names the `MailException` it throws.
 
 ## 6.6.3 — 2026-11-18
 

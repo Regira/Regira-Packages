@@ -90,6 +90,9 @@ public class Supplier : IEntityWithSerial, IHasNormalizedContent,
     IHasContactData, IHasContactData<SupplierContactData> /* … */
 {
     // …
+    public string Title { get; set; } = null!;
+    public string? VatNumber { get; set; }
+    public string? NormalizedContent { get; set; }
     public ICollection<SupplierContactData>? ContactData { get; set; }
     ICollection<IContactDetails>? IHasContactData.ContactData              // non-generic bridge
     {
@@ -135,8 +138,9 @@ public class SupplierNormalizer(INormalizer normalizer, ContactDataNormalizer co
 {
     public override async Task HandleNormalize(Supplier item, CancellationToken token = default)
     {
-        await base.HandleNormalize(item, token);
-        var entries = new List<string?> { item.NormalizedContent };
+        // compose from the source fields, never from item.NormalizedContent: that holds the stored value, which would
+        // grow on every save (the base HandleNormalize is a no-op)
+        var entries = new List<string?> { DefaultPropertyNormalizer.Normalize(item.Title), DefaultPropertyNormalizer.Normalize(item.VatNumber) };
         if (item.ContactData?.Any() == true)
         {
             await contactDataNormalizer.HandleNormalizeMany(item.ContactData, token);
@@ -544,6 +548,8 @@ public interface IHasLabels<T> where T : IEntityLabel { ICollection<T>? Labels {
 public class Vehicle : IEntityWithSerial, IHasNormalizedContent, IHasLabels<VehicleLabel>, IHasLabels /* … */
 {
     // …
+    public string LicensePlate { get; set; } = null!;
+    public string? NormalizedContent { get; set; }
     public ICollection<VehicleLabel>? Labels { get; set; }
     ICollection<IEntityLabel>? IHasLabels.Labels               // non-generic bridge for shared services
     {
@@ -633,8 +639,8 @@ public class VehicleNormalizer(INormalizer normalizer, IEntityNormalizer<IEntity
 {
     public override async Task HandleNormalize(Vehicle item, CancellationToken token = default)
     {
-        await base.HandleNormalize(item, token);
-        var entries = new List<string?> { item.NormalizedContent };
+        // compose from the source fields, never from item.NormalizedContent (it would grow on every save)
+        var entries = new List<string?> { DefaultPropertyNormalizer.Normalize(item.LicensePlate) };
         if (item.Labels?.Any() == true)
         {
             await labelNormalizer.HandleNormalizeMany(item.Labels, token);

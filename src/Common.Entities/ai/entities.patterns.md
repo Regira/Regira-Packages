@@ -912,6 +912,9 @@ keeping `Status` on `TInputDto` hands every PATCH caller a state pen. Invert the
 2. **Restore them in a prepper** so ordinary PUT/PATCH round-trips them untouched instead of resetting them, and
    start a create in the initial state, so no `Add` — an import, a job — creates a request already decided. It is
    guarded by a scoped flag the trusted writer flips, or the restore would also undo the action's own write.
+   (A seeder that needs a later state seeds it in a second wave, as a trusted writer: flip the flag, re-read the
+   rows `AsNoTracking()` and `Modify` them, not `Details(id)`: `entities.instructions` → *Seeding via
+   IEntityService*.)
    That flag is why these fields are not `[ServerOwned]`: its restore has no bypass, so the action's
    `Modify` would be reverted too. A field only a trusted writer may set **on create** (a series id) takes the same
    guard: clear it on a create unless the flag is set, and restore it from `original` on every update.
@@ -2769,7 +2772,7 @@ Add Parent, and Children navigation properties. Filter on `ParentId` or `ChildId
 > ```
 > A nullable `ParentId` is the other valid answer: orphaned children survive as new roots.
 
-> **Beyond direct relations** — *"everything under X, any depth"* filters (`AncestorId`/`OffspringId` on the SearchObject), tree endpoints, and in-memory tree assembly with `Regira.TreeList`: see [`entities.blueprints.md`](./entities.blueprints.md) — Recursive entities (mapped recursive-CTE table-valued functions composed inside query filters).
+> **Beyond direct relations** — *"everything under X, any depth"* filters (`AncestorId`/`OffspringId` on the SearchObject), tree endpoints, and in-memory tree assembly with `Regira.TreeList`: see [`entities.blueprints.md`](./entities.blueprints.md) — Recursive entities (layer 2, `Regira.TreeList`, on SQLite; layer 3, recursive-CTE functions composed inside query filters, on SQL Server).
 
 > **→ See:** [`entities.examples.md`](./entities.examples.md) — Category entity
 
