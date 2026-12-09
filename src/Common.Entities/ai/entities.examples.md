@@ -193,6 +193,8 @@ public static EntityServiceCollection<WebshopDbContext> AddCategories(this IEnti
     });
 ```
 
+> **Everything under a category, any depth?** These filters reach direct relations only. → [`entities.blueprints.md`](./entities.blueprints.md) — *Recursive entities* (*Which layer? Match your provider*, and *Filter a whole subtree*); on SQLite use layer 2 (`Regira.TreeList`).
+
 ## Product entity
 
 <!-- no-compile -->
