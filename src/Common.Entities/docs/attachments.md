@@ -304,7 +304,9 @@ builder.Services
 > with `ICollection<EntityAttachmentDto>?`. Without the input property, the convention map yields a `null`
 > collection on every parent save, which the sync reads as "attachments not sent": adds, removes and
 > reorders through the parent are silently ignored while the `/{objectId}/attachments` sub-routes keep
-> working. Startup validation warns about this shape.
+> working. Startup validation warns about this shape. It also warns about an owner whose attachments are written
+> only through its attachment routes (`/{objectId}/files`, `/{objectId}/attachments`); when its input DTO leaves
+> `Attachments` out on purpose, the warning can be ignored.
 
 > **File-service factory.** `WithAttachments` takes an `IFileService` factory
 > (`Func<IServiceProvider, IFileService>`), not a registered `IFileService` — so your app can still register
