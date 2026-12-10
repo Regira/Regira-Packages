@@ -5,9 +5,11 @@ namespace Regira.Entities.EFcore.Extensions;
 
 /// <summary>
 /// Records what a <see cref="DbContext"/> starts tracking, and every state a tracked entity leaves, from creation until
-/// <see cref="Dispose"/> — so a write the validators refuse can take back what its preppers marked (a <c>Related()</c>
-/// sync marks child rows, and fixup through their back-reference pulls the parent in). It listens to the tracker's
-/// events rather than snapshotting it, so its cost follows the write, not the size of the tracker.
+/// <see cref="Dispose"/> — so a write that a prepper throws in, or that the validators refuse, can take back what its
+/// preppers marked (a <c>Related()</c> sync marks child rows, and fixup through their back-reference pulls the parent in).
+/// A plain property edit to an entity tracked before the log is no state change until something detects it, so the log
+/// does not see it. It listens to the tracker's events rather than snapshotting it, so its cost follows the write, not
+/// the size of the tracker.
 /// </summary>
 internal sealed class ChangeTrackerLog : IDisposable
 {
@@ -43,9 +45,9 @@ internal sealed class ChangeTrackerLog : IDisposable
     }
 
     /// <summary>
-    /// Stops tracking every entity the log saw tracked and <paramref name="item"/>, the refused write's own entity, and
+    /// Stops tracking every entity the log saw tracked and <paramref name="item"/>, the failed write's own entity, and
     /// returns every other entity tracked before the log to the state it had. The item leaves the tracker even when the
-    /// caller tracked it earlier: its values are what the write was refused for, whoever set them.
+    /// caller tracked it earlier: its values are what the write failed on, whoever set them.
     /// </summary>
     public void Undo(object item)
     {

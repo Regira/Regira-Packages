@@ -352,13 +352,13 @@ skips that check; the validators run on every write path.
 - Inline shortcut is available: `e.Validate(ctx => …)` or `e.Validate(async ctx => …)`, and
   `e.Validate(async (ctx, db, token) => …)` with the `DbContext` and the write's cancellation token for its queries. The
   write awaits an async delegate, so an error added after an `await` still refuses it
-- A `Modify` whose stored row is not found runs no validator: it answers `null` (not found)
-- A refused `Add` or `Modify` takes back what its preppers marked — the rows a `Related()` sync added, changed or
-  deleted — and leaves the item itself untracked, even when the caller tracked it. A prepper's plain edit to another
-  row the scope already tracked stays, since EF notices it only at `SaveChanges()`
-- A throw from a prepper is not a refusal: nothing is taken back, so the scope's next `SaveChanges()` fails on the rows
-  a `Related()` sync marked and saves any change a prepper made. A batch (a seeder, an import) does not catch it and go
-  on with the next item; refuse in a validator instead
+- A `Modify` whose stored row is not found runs its preppers and no validator, answers `null` (not found), and takes
+  nothing back: a prepper that throws there leaves what it marked
+- An `Add` or `Modify` that a validator refuses, or that a prepper throws in, takes back what its preppers marked —
+  the rows a `Related()` sync added, changed or deleted, and a row a prepper added or loaded with tracking, its edits
+  with it — and leaves the item itself untracked, even when the caller tracked it. A prepper's plain edit to another
+  row the scope already tracked stays, since EF notices it only at `SaveChanges()`. A batch (a seeder, an import) can
+  catch the exception of one item and go on with the next in the same scope
 - Scoped like preppers and global filters — to the entity, a base class or an interface (table below) — but matched
   against the item's **runtime** type: a validator on `Person` also runs when a `Person` is saved through the
   `Party` service, and the exception is still the service's own `EntityInputException<Party>`

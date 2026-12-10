@@ -728,14 +728,15 @@ read as the rule (`ValueTooLarge`, `order.notOpen`). The 400 body is in §Respon
   back in, and a tracked copy of the row being written then makes the write throw *"cannot be tracked because another
   instance with the same key value … is already being tracked"*, a 500.
 
-**What a refusal leaves behind.** A refused `Add` or `Modify` takes back what its preppers marked, every row the write
-started tracking: the rows a `Related()` sync added, changed or deleted, and a row a prepper added with `dbContext.Add`
-or loaded with tracking. It also leaves the item itself untracked, even one the job loaded with tracking and edited.
-A prepper's plain edit to another row the scope already tracked stays, since EF notices it only at `SaveChanges()`:
-keep a prepper to the item and its own children. A refused `Remove` is checked before anything is marked.
-A throw from a prepper is not a refusal: nothing is taken back, so the scope's next `SaveChanges()` fails on the rows a
-`Related()` sync marked and saves any change a prepper made. A batch (a seeder, an import) does not catch it and go on
-with the next item; refuse in a validator instead.
+**What a refusal leaves behind.** An `Add` or `Modify` that a validator refuses, or that a prepper throws in, takes
+back what its preppers marked, every row the write started tracking: the rows a `Related()` sync added, changed or
+deleted, and a row a prepper added with `dbContext.Add` or loaded with tracking, its edits with it. It also leaves the
+item itself untracked, even one the job loaded with tracking and edited. A prepper's plain edit to another row the scope
+already tracked stays, since EF notices it only at `SaveChanges()`: keep a prepper to the item and its own children, or
+make such an edit only once nothing after it can throw. A `Modify` whose stored row is not found runs its preppers and
+no validator, answers `null`, and takes nothing back: a prepper that throws there leaves what it marked. A refused
+`Remove` is checked before anything is marked. A batch (a seeder, an import) can catch the `EntityInputException` of one
+item and go on with the next in the same scope.
 
 **Where they run.** `EntityWriteService` runs them; a subclass must take `IEnumerable<IEntityValidator>` and pass it
 to the base constructor — the constructor without it runs none. A custom `IEntityRepository` over another store

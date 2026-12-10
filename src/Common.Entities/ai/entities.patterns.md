@@ -1674,7 +1674,7 @@ public static class ProductDeleteLogging
   (`IServiceScopeFactory.CreateAsyncScope()`, so its own `DbContext`), not the request's. A save refused at
   `SaveChanges()`, a 409, leaves the request's `DbContext` tracking the refused change, so a `SaveChanges()` there
   sends it again: the audit row fails with it, and a raw `DbContext.SaveChangesAsync()` turns the 409 into a 500. (A
-  validator's refusal, a 400, is taken back before anything is tracked.) Its own scope also keeps the audit row of an
+  400 from a validator or a prepper is taken back before anything is tracked.) Its own scope also keeps the audit row of an
   operation that failed, which is usually what an audit is for.
 
 ### Dispatching through a mediator library
@@ -2233,10 +2233,10 @@ e.Prepare(async (order, dbContext) =>
 ```
 
 - Throw `EntityInputException<Order>` on a rule breach — parameterized by the **serviced** entity (`Order`, the one with the `.For<>()`/controller), **not** the related `Product`, so its `Item` can carry the entity being written. Either answers 400 on every surface, since the mapping matches the non-generic base, and a `catch` you write should be on that base too: a closed `EntityInputException<Order>` misses the `EntityInputException<Product>` another prepper throws.
-- ⚠️ A throw from a prepper is not taken back ([§Validators — refusing a write](./entities.instructions.md#validators--refusing-a-write), *What a refusal leaves behind*): a decrement made before the throw is saved by the scope's next `SaveChanges()`, so apply stock changes only after every line has passed, as above.
+- ⚠️ A throw from a prepper takes back the rows the write started tracking, a product it loaded here among them, but not an edit to a row the scope already tracked — an earlier order of the same batch may have loaded that product ([§Validators — refusing a write](./entities.instructions.md#validators--refusing-a-write), *What a refusal leaves behind*). A decrement made before the throw would then be saved by the scope's next `SaveChanges()`, so apply stock changes only after every line has passed, as above.
 - On **update** the decrement would compound — diff against the original quantities (prepper-with-original, or a primer branching on `EntityState.Modified`) and apply only the delta.
 - ⚠️ Two concurrent orders can read the same stock and lose a decrement; where that matters, give `Product` `IHasConcurrencyToken` so the losing save answers 409 (§Optimistic concurrency (stale-write detection)).
-- To insert a related row on update, `dbContext.Add(row)` with its FK set; it is saved with the parent and taken back if a validator refuses the write.
+- To insert a related row on update, `dbContext.Add(row)` with its FK set; it is saved with the parent and taken back if a validator refuses the write or a prepper throws.
 
 ## Server-owned / immutable fields on update
 
