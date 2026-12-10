@@ -558,7 +558,7 @@ One save, fixed order. It matters as soon as an entity carries more than one of 
 | # | Stage | Runs where | Sees |
 |---|---|---|---|
 | 1 | DTO → entity mapping | the controller / your caller | the request payload |
-| 2 | **Preppers, in registration order** — `e.Prepare(...)` delegates, `e.AddPrepper<T>()` classes, and the `Related()` collection sync alike | `IEntityService.Add`/`Modify`/`Save`, **before** `SaveChanges()` | the mapped entity, plus the stored `original` on the `EntityPrepperBase` shape |
+| 2 | **Preppers, in registration order** — `e.Prepare(...)` delegates, `e.AddPrepper<T>()` classes, `e.ServerOwned(…)` and the `Related()` collection sync alike; the `[ServerOwned]` attribute's restore, which `UseDefaults()` registers, runs before all of them | `IEntityService.Add`/`Modify`/`Save`, **before** `SaveChanges()` | the mapped entity, plus the stored `original` on the `EntityPrepperBase` shape |
 | 3 | **Validators, every one in scope** — `e.Validate(...)` delegates, `e.AddValidator<T>()` classes and the global ones alike | `IEntityService.Add`/`Modify`/`Save` after **every** prepper, and `Remove` | the entity as the preppers left it, and the stored `original` on `Modify`; all of their errors reach the client as one 400 (§Validators below) |
 | 4 | `SaveChanges()` | your call (base controllers make it for you) | — |
 | 5 | **Primers** | an EF `SaveChangesInterceptor`, **inside** the save | the `EntityEntry`, so `entry.State` and `entry.OriginalValues` |
@@ -733,6 +733,9 @@ started tracking: the rows a `Related()` sync added, changed or deleted, and a r
 or loaded with tracking. It also leaves the item itself untracked, even one the job loaded with tracking and edited.
 A prepper's plain edit to another row the scope already tracked stays, since EF notices it only at `SaveChanges()`:
 keep a prepper to the item and its own children. A refused `Remove` is checked before anything is marked.
+A throw from a prepper is not a refusal: nothing is taken back, so the scope's next `SaveChanges()` fails on the rows a
+`Related()` sync marked and saves any change a prepper made. A batch (a seeder, an import) does not catch it and go on
+with the next item; refuse in a validator instead.
 
 **Where they run.** `EntityWriteService` runs them; a subclass must take `IEnumerable<IEntityValidator>` and pass it
 to the base constructor — the constructor without it runs none. A custom `IEntityRepository` over another store

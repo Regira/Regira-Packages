@@ -356,6 +356,9 @@ skips that check; the validators run on every write path.
 - A refused `Add` or `Modify` takes back what its preppers marked — the rows a `Related()` sync added, changed or
   deleted — and leaves the item itself untracked, even when the caller tracked it. A prepper's plain edit to another
   row the scope already tracked stays, since EF notices it only at `SaveChanges()`
+- A throw from a prepper is not a refusal: nothing is taken back, so the scope's next `SaveChanges()` fails on the rows
+  a `Related()` sync marked and saves any change a prepper made. A batch (a seeder, an import) does not catch it and go
+  on with the next item; refuse in a validator instead
 - Scoped like preppers and global filters — to the entity, a base class or an interface (table below) — but matched
   against the item's **runtime** type: a validator on `Person` also runs when a `Person` is saved through the
   `Party` service, and the exception is still the service's own `EntityInputException<Party>`

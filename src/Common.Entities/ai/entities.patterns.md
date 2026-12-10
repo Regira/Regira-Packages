@@ -2218,18 +2218,22 @@ The typed `e.Prepare(async (entity, dbContext) => …)` overload (Step 8) hands 
 ```csharp
 e.Prepare(async (order, dbContext) =>
 {
+    var passed = new List<(Product Product, int Quantity)>();
     foreach (var line in order.Lines ?? [])
     {
         var product = await dbContext.Set<Product>().FindAsync(line.ProductId)
             ?? throw new EntityInputException<Order>($"Product {line.ProductId} not found");
         if (product.StockQuantity < line.Quantity)
             throw new EntityInputException<Order>($"Insufficient stock for {product.Title}");
-        product.StockQuantity -= line.Quantity;   // tracked → saved with the order
+        passed.Add((product, line.Quantity));
     }
+    foreach (var (product, quantity) in passed)
+        product.StockQuantity -= quantity;   // every line passed → tracked, saved with the order
 });
 ```
 
 - Throw `EntityInputException<Order>` on a rule breach — parameterized by the **serviced** entity (`Order`, the one with the `.For<>()`/controller), **not** the related `Product`, so its `Item` can carry the entity being written. Either answers 400 on every surface, since the mapping matches the non-generic base, and a `catch` you write should be on that base too: a closed `EntityInputException<Order>` misses the `EntityInputException<Product>` another prepper throws.
+- ⚠️ A throw from a prepper is not taken back ([§Validators — refusing a write](./entities.instructions.md#validators--refusing-a-write), *What a refusal leaves behind*): a decrement made before the throw is saved by the scope's next `SaveChanges()`, so apply stock changes only after every line has passed, as above.
 - On **update** the decrement would compound — diff against the original quantities (prepper-with-original, or a primer branching on `EntityState.Modified`) and apply only the delta.
 - ⚠️ Two concurrent orders can read the same stock and lose a decrement; where that matters, give `Product` `IHasConcurrencyToken` so the losing save answers 409 (§Optimistic concurrency (stale-write detection)).
 - To insert a related row on update, `dbContext.Add(row)` with its FK set; it is saved with the parent and taken back if a validator refuses the write.
