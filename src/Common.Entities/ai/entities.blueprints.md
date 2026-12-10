@@ -159,7 +159,9 @@ public class SupplierNormalizer(INormalizer normalizer, ContactDataNormalizer co
 `ContactDataNormalizer` and `AddressNormalizer` are app classes too: an `EntityNormalizerBase<IContactDetails>` that
 fills `NormalizedValue` and an `EntityNormalizerBase<AddressBase>` that fills `NormalizedContent`, each registered with
 `services.AddTransient<…>()`. Normalize phone numbers with `Regira.Globalization.LibPhoneNumber`'s
-`PhoneNumberFormatter` inside the contact-data normalizer, so `+32 475…` and `32475…` find the row. It normalizes, it
+`PhoneNumberFormatter` inside the contact-data normalizer, so `+32 475…` and `32475…` find the row. Construct it with a
+culture that has a region (`new PhoneNumberFormatter(new CultureInfo("nl-BE"))`): on the invariant or a neutral
+culture only a `+`-prefixed number parses, and a national number throws. It normalizes, it
 does not validate: reject an invalid number in the owner's validator with the same formatter's `IsValid(input)`, which
 checks the number's length and prefixes for its region and returns `false`, without throwing, for input that is no
 phone number at all. `RegexUtility.IsValidPhoneNumber` (`Regira.Common`) checks only the shape, when that is enough. `?q=` itself is not
@@ -1353,6 +1355,7 @@ person/organization model on top, see the `stakeholders` recipe; for a lighter s
 the Stakeholders blueprint's *When you don't need the full party model*.
 
 **See:** `get_package(id: "Regira.Entities", section: "blueprints", heading: "Contact data & addresses on any entity")`.
+Front end (Vue): `how_to(task: "contact-data-editor")` and `how_to(task: "addresses-editor")`.
 
 ### Model parties with contact data and addresses (stakeholders)
 <!-- how_to: key=stakeholders aliases=party,parties,stakeholder,crm,person,organization,relation,relations -->

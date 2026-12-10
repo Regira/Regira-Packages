@@ -252,7 +252,7 @@ The template; leave out the lines that do not apply:
 ## Before a change is done
 
 - `dotnet build <solution>`, `dotnet list package --vulnerable --include-transitive`, <tests>, and `npm run build`
-  (vue-tsc) in `<folder>`.
+  (`vue-tsc`, or `tsc -b` for React) in `<folder>`.
 - This file still matches the code: the ports, the registration counts, the files that hold more than one type, and
   every deviation the README declares or default the code changes.
 

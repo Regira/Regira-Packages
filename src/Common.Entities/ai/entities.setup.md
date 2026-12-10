@@ -299,7 +299,8 @@ Regira.Entities.Validation.FluentValidation ← optional — AbstractValidator r
 | `Microsoft.EntityFrameworkCore.*` (+ provider) | major must equal the TFM's EF Core major (`net10.0` → **10.x**, `net11.0` → **11.x**, see Checklist 0.5); resolve the patch at add time |
 | `Microsoft.AspNetCore.OpenApi` | major must equal your TFM (`net10.0` → **10.x**, `net11.0` → **11.x**); resolve the patch at add time. ⚠️ `dotnet new webapi` pins the patch its SDK shipped with, which can sit below the floor **`Regira.Security.Authentication.Web`** sets (SDK 10.0.400 writes `10.0.11`; the floor is `10.0.15` on `net10.0`, `11.0.0` on `net11.0`) — adding sign-in then trips NU1605 until you raise the pin |
 | `Scalar.AspNetCore` | major **2**; resolve the patch at add time |
-| `Serilog.AspNetCore`, `Serilog.Settings.Configuration`, `Serilog.Sinks.Console` | latest **stable** major — never a preview; resolve the patch at add time. The console/file sinks arrive transitively with `Serilog.AspNetCore`, so add them explicitly only if you pin them |
+| `Serilog.AspNetCore`, `Serilog.Settings.Configuration` | major = the TFM's (`net10.0` → **10.x**, `net11.0` → **11.x**) — never a preview; resolve the patch at add time. Unversioned, `dotnet add package` takes the newest major, which on `net10.0` lifts the app onto .NET 11's packages |
+| `Serilog.Sinks.Console`, `Serilog.Sinks.File` | latest **stable** major — never a preview. They arrive transitively with `Serilog.AspNetCore`, so add them explicitly only if you pin them |
 
 **Add them as commands, not as hand-written XML.** Which rows you may type by hand is then structural rather than a rule to remember: only the conditional pin below is XML, and every major-constraint row resolves its own patch.
 
@@ -309,8 +310,8 @@ dotnet add package Regira.Entities.Web            # resolves the newest stable a
 dotnet add package Regira.Entities.Mapping.Mapster    # its own newest 6.x; the patch may differ from the row above
 dotnet add package Microsoft.EntityFrameworkCore.Sqlite --version "10.*"   # the TFM's major; unversioned it takes 11.x → NU1202
 dotnet add package Scalar.AspNetCore --version "2.*"   # the table's major; unversioned it takes 3.x
-dotnet add package Serilog.AspNetCore
-dotnet add package Serilog.Settings.Configuration
+dotnet add package Serilog.AspNetCore --version "10.*"   # the TFM's major, as EF Core above
+dotnet add package Serilog.Settings.Configuration --version "10.*"
 ```
 
 A `Microsoft.AspNetCore.*` or `Microsoft.EntityFrameworkCore.*` package, or another EF Core provider (Npgsql, MySql), is added with the TFM's major (`--version "10.*"` on `net10.0`, `"11.*"` on `net11.0`): unversioned, it takes the newest major once that ships, and .NET 11's packages restore into `net10.0` silently (OpenApi) or fail with NU1202 (EF Core, Identity). Then pin the patch restore resolved (`dotnet list package`), so nothing resolves from `*`.

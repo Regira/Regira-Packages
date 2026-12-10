@@ -49,7 +49,7 @@ Store paid keys under `Regira:LicenseKeys` in configuration: user-secrets in dev
 dotnet user-secrets set "Regira:LicenseKeys:0" "<key>"   # Regira__LicenseKeys__0 in the environment
 ```
 
-The keys are read when the first `For<>()` runs. A key that was not registered by then — `UseRegira()` after `UseEntities()`, a misspelled section, a single string under `LicenseKeys`, which must be an array — leaves the free tier, and the startup error opens with *No Regira license key covering regira.entities was registered*.
+The keys are read when the first `For<>()` runs. A key that was not registered by then — `UseRegira()` after `UseEntities()`, a misspelled section, a single string under `LicenseKeys`, which must be an array, user secrets that were not loaded (an assembly built before `dotnet user-secrets init`, started with `--no-build`) — leaves the free tier, and the startup error opens with *No Regira license key covering regira.entities was registered*.
 
 `UseRegira` reports each registered key in one line, on the console when it runs and through `ILogger` (category `Regira.Licensing`, `Information`) when the host starts, so a file sink holds it too: `[Regira] License — Customer: … | Products: … | Version: 6 | Issued: … | Expires: … | Limits: …`. `Version` is the major the key is bound to: `any` for a key without a version, `unreadable` for a version that cannot be read. `UseEntities` then logs `Regira.Entities: n simple / n complex registered → tier = …`, the tier the registrations run under: registrations that fit the free limits report `free`, with a loaded key's own tier in brackets (`tier = free (fits the free limits; key: paid)`), so a key is not what makes such an app run.
 
@@ -880,6 +880,8 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
   `SaveChanges()` returns before anything reacts; the `Dispose()` that ends a completed `TransactionScope`, which
   runs them synchronously. Hand slow or retryable work to a job system: the reactor only enqueues it
   (`IJobScheduler.Enqueue<TJob, TInput>(input)`, the scheduling contract of `Regira.System`).
+- **In the saving code's culture** — inline, so `CultureInfo.CurrentCulture` is the request's for an API save and the
+  host's for a seeder's or a job's. A reactor that formats for a fixed audience (a mail) sets its own culture.
 - **Reactor by reactor, in registration order; the reactions of one commit share one DI scope of their own**
   (a fresh one after a reactor throws), with a fresh `DbContext`: each reactor gets the changes it covers in the
   order they were saved — row by row, or in one call for a batch reactor — before the next reactor starts. A reactor
@@ -1140,7 +1142,7 @@ Rows scoped to a user/tenant, or endpoints gated by role? One more check applies
 > **Three traps:** name the token — `List(null, token: token)` — or it binds as the *search object* and filters nothing; `SaveChanges()` clears the change tracker (saved entities detach); `e.Related()` owned/join rows have no service of their own.
 
 - **Seed between `builder.Build()` and `app.Run()`.** `app.Run()` blocks until shutdown, so seeding code placed after it never executes — and the app looks empty with no error anywhere.
-- **Reactors fire for seeded rows too** — every committed save runs them, so a reactor that mails on create mails every seeded row. There is no built-in switch: a singleton flag the seeder sets around its waves, checked in the reactor's `CanReact` (`change => !seeding.IsRunning && …`), keeps the side effects out. A reactor, a job and a seeder run outside a request, in the host's culture, not a request's: set `CultureInfo.DefaultThreadCurrentCulture` at startup, or pass a culture to `ToString`, when they format dates or numbers (HTML for a PDF or a mail included).
+- **Reactors fire for seeded rows too** — every committed save runs them, so a reactor that mails on create mails every seeded row. There is no built-in switch: a singleton flag the seeder sets around its waves, checked in the reactor's `CanReact` (`change => !seeding.IsRunning && …`), keeps the side effects out. A job and a seeder run outside a request, in the host's culture; a reactor runs in the culture of whatever saved — the request's for an API save, the host's during seeding. Set `CultureInfo.DefaultThreadCurrentCulture` at startup, or pass a culture to `ToString`, when they format dates or numbers (HTML for a PDF or a mail included).
 - Every `.For<>()` registers `IEntityService<TEntity, TKey>` — resolve that shape (e.g. `IEntityService<Product, int>`) in a scope for seeding/jobs, whatever the builder overload.
 - A job that wants one endpoint's answer — DTO in, re-read DTO out — sends that endpoint's request instead: [`entities.patterns.md`](./entities.patterns.md) → *Entity operations outside a controller*.
 - On that universal interface, `List`/`Count` take `object? so` **first** — a positionally-passed `CancellationToken` binds as the *search object* and silently filters nothing. Name the token: `List(null, token: token)`.

@@ -567,7 +567,7 @@ public class OrderPricingPrepper(WebshopDbContext dbContext) : EntityPrepperBase
                 : 0m;
             return;
         }
-        // original is read like Details, and Includes below loads the lines on every read
+        // original is read like Details (every include flag), so it carries the lines whether Includes gates them or not
         var stored = original?.OrderLines?.ToDictionary(l => l.Id) ?? [];
         var productIds = modified.OrderLines.Select(l => l.ProductId).Distinct().ToList();
         var prices = await dbContext.Products

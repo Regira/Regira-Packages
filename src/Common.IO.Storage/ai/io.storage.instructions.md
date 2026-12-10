@@ -510,6 +510,10 @@ var items   = await zipManager.Unzip(archive, password);      // a BinaryFileCol
   back with `/` separators; one that would leave the folder it is extracted into (a `..` segment, a leading separator
   or a drive) throws `UnauthorizedAccessException` before anything of it is read. `Zip` drops a leading separator
   or drive from a file name and refuses a `..` segment the same way, so it never writes an archive `Unzip` refuses.
+- `Unzip` returns file entries only. A directory entry — an empty folder such as `docs/`, which `Zip` writes for a
+  file named with a trailing `/` — is skipped, so empty folders do not survive a round trip. `ZipUtility.Unzip(IBinaryFile)`
+  returns one as an empty item whose `Identifier` ends in `/`, for an archive without a password; it neither refuses a
+  `..` name nor caps the size (*Path containment* above), so check each `Identifier` before using it as a path.
 - `MaxUnzippedSize` caps the bytes `Unzip` extracts, all entries together, counted while reading:
   `InvalidDataException` past it. Set it for an archive from an untrusted source, such as an upload.
 

@@ -48,7 +48,7 @@ These rules apply to all templates.
 
 ### Framework & language
 
-- **TFM:** `net10.0` — do not change unless explicitly asked. Regira also builds for `net11.0`. An app on it takes major 11 for every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package and its EF Core provider, which rules out MySQL until a stable EF Core 11 provider ships. Its x64 hosts need an x86-64-v2 CPU.
+- **TFM:** `net10.0` — do not change unless explicitly asked. Regira also builds for `net11.0`. An app on it takes major 11 for every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package and its EF Core provider, which rules out MySQL until a stable EF Core 11 provider ships. Its x64 hosts need an x86-64-v2 CPU. `dotnet new` writes its own SDK's TFM (SDK 11: `net11.0`): set `<TargetFramework>net10.0</TargetFramework>` right after creating the project.
 - **Solution file:** on .NET 10, `dotnet new sln` emits the XML **`.slnx`** format — target `MyProject.slnx` in `dotnet build` / `dotnet sln` commands; do not assume a `.sln` exists.
 - **C# 14** — use modern features (primary constructors, collection expressions `[..]`, raw string literals `"""`, file-scoped namespaces) where appropriate.
 - `<ImplicitUsings>enable</ImplicitUsings>` and `<Nullable>enable</Nullable>` are always on.
@@ -99,13 +99,16 @@ All templates use Serilog with console + rolling file sinks configured from `app
 **Packages**
 
 Add each package with `dotnet add package`, which writes the version it resolves; never commit `Version="*"`
-(`entities.setup` → *Known-good package versions*).
+(`entities.setup` → *Packages*, the *Known-good package versions* table). A package versioned with .NET — the
+`Microsoft.Extensions.*` ones, and `Serilog.AspNetCore`, `Serilog.Extensions.Hosting` and
+`Serilog.Settings.Configuration`, whose majors follow it — takes the TFM's major (`--version "10.*"` on `net10.0`,
+`"11.*"` on `net11.0`): unversioned, it resolves the newest major and lifts a `net10.0` app onto .NET 11's packages.
 
 ```bash
-dotnet add package Microsoft.Extensions.Configuration.UserSecrets
-dotnet add package Microsoft.Extensions.Hosting
-dotnet add package Serilog.Extensions.Hosting
-dotnet add package Serilog.Settings.Configuration
+dotnet add package Microsoft.Extensions.Configuration.UserSecrets --version "10.*"
+dotnet add package Microsoft.Extensions.Hosting --version "10.*"
+dotnet add package Serilog.Extensions.Hosting --version "10.*"
+dotnet add package Serilog.Settings.Configuration --version "10.*"
 dotnet add package Serilog.Sinks.Console
 dotnet add package Serilog.Sinks.File
 ```
@@ -113,7 +116,7 @@ dotnet add package Serilog.Sinks.File
 **Packages — Web APIs**
 
 ```bash
-dotnet add package Serilog.AspNetCore
+dotnet add package Serilog.AspNetCore --version "10.*"
 ```
 
 **Bootstrap pattern (web APIs)**
@@ -271,7 +274,7 @@ All API templates include this launch profile, opening the Scalar UI on start.
 Enrich console apps with appsettings, user secrets and environment variables.
 (Not applicable to APIs since they implement user secrets by default.)
 
-**.csproj file — Console App** — add the package with `dotnet add package Microsoft.Extensions.Configuration.UserSecrets`, then:
+**.csproj file — Console App** — add the package with `dotnet add package Microsoft.Extensions.Configuration.UserSecrets --version "10.*"` (the TFM's major), then:
 ```xml
   <!-- include appsettings.json in output for console apps -->
   <ItemGroup>
