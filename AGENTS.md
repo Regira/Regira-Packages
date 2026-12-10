@@ -53,61 +53,21 @@ Read the hub's `*.instructions.md` before touching a module's source; `*.signatu
 when a task reveals a durable lesson or a pitfall too small for a guide section. After a source change,
 `/update-guide` proposes the guide patch.
 
-### Adding a module
+### Adding a module, and developer docs
 
-**Guides live on the hub, not on every package.** A hub's guide documents every provider behind it —
-`office.pdf.instructions.md` covers all seven PDF backends — so most providers have no `ai/` folder.
+Before adding a provider or a hub, read [CONTRIBUTING.md § Adding a module](CONTRIBUTING.md#adding-a-module):
+a provider is documented in its hub's guide, and several lists change together. Before writing or moving a
+`README.md` or a `docs/` page, read [§ Developer docs](CONTRIBUTING.md#developer-docs).
 
-**A new provider in an existing family** (`PDF.NewBackend`, `Mail.NewSender`):
+Three rules hold for every `.md` edit here:
 
-1. Create `src/{Family}.{Provider}/` with a `.csproj` and source files
-2. Document it **in the hub's guide** — the provider table in `{family}.instructions.md`, its
-   registration call, and anything that behaves unlike its siblings. Do not start a second guide
-3. Add it to the `Main packages and defaults` column of the routing table in `ai/AGENTS.md`, saying when to
-   pick it
-4. Give it its own `ai/` only for what the hub guide cannot carry — the `using` set of a provider-only
-   namespace (`Entities.EFcore`, `Entities.Web` ship just a `namespaces.md`) or a package card
-   (`Security.Authentication*`). A provider `build/` folder is for unrelated MSBuild work, such as
-   carrying a native companion file into the output (`PDF.SelectPdf`, `OCR.Tesseract`)
-
-**A new hub** (a new family, or a standalone package like `TreeList`):
-
-1. Create `src/{ModuleName}/` with a `.csproj`, source files, `ai/` and `build/`
-2. Write at least `{module}.instructions.md` and `{module}.examples.md` in `ai/`
-3. Add `build/Regira.{ModuleName}.props` and `.targets`, copying an existing pair (the props sets
-   `DefaultItemExcludes` so `.regira\**` and `.claude\**` don't appear as project items)
-4. Pack the props/targets under `buildTransitive\` and the AI files under `ai\` in the `.csproj`
-5. Add the module to both routing tables
-6. Add a snippet group to `tools/GuideVerifier/projects.json` listing the guide files and the src
-   projects they compile against
-
-### Documentation
-
-Two layers that never refer to each other: `ai/` for AI agents, `README.md` + `docs/` for developers.
-
-- **The README is an index, not the manual** — projects table, installation, a short "which one do I
-  want", the `## Overview` link list and the licence; each subject gets its own `docs/` page
-  (`Common.Entities` and `Common.Security` are the shape to copy). The README is also the nuget.org
-  package page (`PackageReadmeFile`), so length there costs every listing.
-- **Every project folder has a `README.md`** — Pages serves a folder only when it holds one, so a link to
-  a README-less folder 404s.
-- **Links:** the README's `## Overview` uses absolute `https://regira.github.io/Regira-Packages/…` URLs;
-  a `docs/` page repeats the list with relative links (`../README.md`, `jwt.md`) and bolds itself. A
-  cross-module link from any README is absolute — nuget.org resolves relative paths to nothing.
-- **Snippets in both layers are compiled** by `tools/GuideVerifier`; register new guide files in
-  `projects.json`. Mark a genuine fragment with a `<!-- no-compile -->` line directly above its fence,
-  never in the info string: Kramdown (the Pages parser) only accepts a single-token info string, so
-  ```` ```csharp no-compile ```` stops being a fence and swallows the prose after it.
-- **Liquid:** the Pages site is a legacy Jekyll build of `main` that runs Liquid over every `.md` file
-  before Kramdown, even inside backticks or a fence. A Liquid opener — two opening curly braces, or an
-  opening curly brace followed by `%` — makes a template placeholder vanish, and an unknown tag fails the
-  whole site build. A page that shows either wraps everything below its H1 in a `raw` block hidden in
-  HTML comments — copy the second and the last line of `src/Common.Web/README.md`; this file cannot spell
-  them out for the same reason. The H1 stays the file's first line (no BOM): Pages takes the title from it.
-- **Diagrams** are ```` ```mermaid ```` fences in a `docs/` page: github.com renders them natively and
-  `_includes/head-custom.html` renders them on the Pages site. Keep them out of a README, whose fence nuget.org shows
-  as source. In a label, type arguments in angle brackets read as HTML and vanish, so write `IEntityService`, not
-  its generic form.
+- **Two layers that never refer to each other:** `ai/` for AI agents, `README.md` + `docs/` for developers.
+- **Snippets in both layers are compiled** by `tools/GuideVerifier`. Register a new guide file in
+  `projects.json`, and mark a genuine fragment with a `<!-- no-compile -->` line directly above its fence,
+  never in the info string.
+- **Liquid runs over every `.md` file**, even inside backticks or a fence, because the Pages site is a Jekyll
+  build. Never write two opening curly braces, or an opening curly brace followed by `%`, outside the `raw`
+  block that § Developer docs describes.
 
 ### Ship the shape, not the case that reported it
 
@@ -127,6 +87,32 @@ general shape behind it.
 
 `Excel.EPPlus` and `PDF.DocNET` take fixes for crashes, data loss and security holes only. Any other gap becomes an ignored test
 that says why, and a line in the backend's docs.
+
+---
+
+## Scope of a fix or an improvement
+
+For working out a fix or improvement from a report, and for reviewing a change. A report usually comes from
+an app built on Regira: the app is the evidence, not the yardstick.
+
+**Regira owns the plumbing; the app owns its decisions:** policy (lockout, retention, who may see what),
+workflows, and anything tied to one database or provider beyond what a backend wraps. An app that replaces a
+default through an option, an override or a registration of its own is the design working. Only an app that
+has to patch around the library is a finding.
+
+Ask in order and stop at the first yes:
+
+1. **A defect in what ships** (code, a guide or example, a `build/` target)? Fix it.
+2. **Does the app go around the library for lack of a seam** (a filter that rewrites a result, reflection, a
+   copied class)? Add the smallest seam: opt-in, additive, every default unchanged.
+3. **A policy, a workflow or a new capability?** It stays in the app. A guide recipe if apps keep rebuilding
+   it; a new extension point is a proposal under `proposals/`, for the owner.
+4. **Would it change a default or a documented answer?** Not before the next major (`proposals/v7.md`). A
+   security fix may change behaviour in a patch; its changelog bullet says what a caller sees change.
+
+What a .NET developer would know or look up is not a finding, unless a guide or a default points the wrong
+way. A review asks the same of the diff (which of the four, and does it stay that size?) before the sync
+table, the version and the changelog.
 
 ---
 
