@@ -17,7 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Commercial: without a licence the output is watermarked and truncated (see AsposeWordConfig) -->
-    <PackageReference Include="Aspose.Words" Version="26.11.0" />
+    <PackageReference Include="Aspose.Words" Version="26.12.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common.Office\Common.Office.csproj" />

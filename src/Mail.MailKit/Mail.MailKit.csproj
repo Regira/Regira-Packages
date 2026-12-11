@@ -22,7 +22,7 @@
     <ProjectReference Include="..\Common.Office\Common.Office.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="MailKit" Version="5.0.0" />
+    <PackageReference Include="MailKit" Version="5.1.0" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="$(DotNetPackagesVersion)" />
   </ItemGroup>
   <ItemGroup>

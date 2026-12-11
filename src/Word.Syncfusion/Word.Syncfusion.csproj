@@ -20,13 +20,13 @@
        Cryptography.Pkcs to 10.x, as the entities setup guide does, fails restore with NU1605. So only net11.0 takes
        35.2; net8.0 and net10.0 stay on 35.1 (Cryptography.Xml 10.x). -->
   <ItemGroup Condition="$(TargetFramework) != 'net11.0'">
-    <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.1.46" />
+    <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.2.17" />
     <!-- SkiaSharp-based renderer: required for PDF conversion and page rasterization -->
-    <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.1.46" />
+    <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.2.17" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework) == 'net11.0'">
-    <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.2.15" />
-    <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.2.15" />
+    <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.2.17" />
+    <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.2.17" />
   </ItemGroup>
   <!-- net8.0: Syncfusion's System.Security.Cryptography.Xml 10.0.13 brings Microsoft.Bcl.Cryptography 10.0.13
        (GHSA-jhxf-6qff-p2jg); the pin lifts it to the patched line. -->

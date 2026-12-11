@@ -35,13 +35,13 @@
        on Microsoft.Bcl.Cryptography 10.0.2 (GHSA-jhxf-6qff-p2jg). The pin lifts it to the patched line of the target's
        .NET major; net8.0's graph does not contain the package. -->
   <ItemGroup Condition="$(TargetFramework) == 'net10.0'">
-	<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
-	<PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
+	<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
+	<PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
 	<PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(DotNetPackagesVersion)" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework) == 'net11.0'">
-	<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
-	<PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.0" />
+	<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />
+	<PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.1" />
 	<PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(DotNetPackagesVersion)" />
   </ItemGroup>
   <ItemGroup>
