@@ -19,6 +19,9 @@
     <ProjectReference Include="..\Common.Office\Common.Office.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="CsvHelper" Version="34.1.0" />
+    <PackageReference Include="CsvHelper" Version="33.1.0" />
+  </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework) == 'net8.0' OR $(TargetFramework) == 'net9.0'">
+    <PackageReference Include="System.Interactive.Async" Version="7.0.1" />
   </ItemGroup>
 </Project>
