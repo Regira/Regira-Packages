@@ -117,4 +117,4 @@ Two layers that never refer to each other: `ai/` for AI agents, `README.md` + `d
 
 ## Versioning
 
-Every shipped change bumps the affected project's `<Version>` and adds a bullet under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) (format: `` `PackageId` x.y.z — summary ``). Do not bump packages you did not change — dependents are re-versioned by the release tooling. See [AGENTS.md](AGENTS.md) for the full contributor guide.
+Every shipped change bumps the affected project's `<Version>` and adds a bullet under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) (format: `` `PackageId` x.y.z — summary ``); the release consolidates that block into sections, as [AGENTS.md](AGENTS.md) § Versioning describes. Do not bump packages you did not change — dependents are re-versioned by the release tooling. See [AGENTS.md](AGENTS.md) for the full contributor guide.

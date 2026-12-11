@@ -133,7 +133,19 @@ nuget.org** — never overwritten or reused.
   re-versions dependents at publish (run from outside this repo) — but follow the rules above so a
   changed package is publishable at any moment.
 - **Record every shipped change in [CHANGELOG.md](CHANGELOG.md)** in the same change: one bullet under
-  `## Unreleased` — `` `PackageId` x.y.z — one-line summary``. Don't date the heading; publishing does.
+  `## Unreleased` — `` `PackageId` x.y.z — one-line summary``. Don't date the heading; the release does.
+- **The release consolidates the Unreleased block as it dates it**, because the block becomes the release
+  page's notes. It opens with one line on the aligned version: the new packages, and the packages that ship
+  only dependency moves. Then come these sections, in this order, each left out when empty:
+  - `### ⚠️ Upgrade notes`: every change that can break an existing app or that the app has to act on, one
+    bullet each, saying what the app sees and what to do. Such a change appears here only.
+  - `### New` and `### Fixes`: one bullet per change, `` `PackageId` — summary``, without the version the
+    heading already carries. A change's guide and doc edits fold into its bullet.
+  - `### Dependencies and security`: advisories, majors and per-target lines, with the minor moves on one line.
+  - `### Guides`: one bullet per package for the guide-only changes, listing the topics.
+
+  A bullet says what changes for the consumer, not how it is built or tested. An internal change with no
+  visible effect gets no bullet.
 - **The tag and GitHub release come last, from this repo.** `.github/workflows/release.yml` tags a `main`
   commit and publishes the release page with notes from that version's `CHANGELOG.md` block. It publishes
   nothing to nuget.org, so it refuses a version the registry lacks, an undated changelog heading, and a
