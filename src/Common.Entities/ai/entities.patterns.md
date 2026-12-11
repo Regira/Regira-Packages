@@ -127,7 +127,7 @@ await links.SaveChanges(); // pipeline writes the file, fills Path/Length, assig
 and `get_package(id: "Regira.Entities", section: "examples", heading: "Attachments")`.
 
 ### Transform uploaded files before they are stored (resize photos)
-<!-- how_to: key=transform-uploads aliases=resize,orient,exif,compress,photo,image,upload,thumbnail -->
+<!-- how_to: key=transform-uploads aliases=resize,orient,exif,compress,photo,image,upload,thumbnail,profile,avatar,picture -->
 A prepper changes a file before it is stored: every prepper runs in `Add`/`Modify`/`Save`, and `AttachmentPrimer`
 stores the file after them, inside `SaveChanges()`. Which preppers run, and where they find the content, depends on
 the route; the attachment routes sit under the owner's:
@@ -327,12 +327,18 @@ return await this.Details<CreditRequest, CreditRequestDto>(id) ?? NotFound();   
   service every path calls.
 - **An append-only history** is its own entity with the workflow service as only writer: a validator refusing
   any create or update without the trusted-writer flag, no collection on the parent's input DTO, no `DELETE`.
+- **A race on the state.** The token is compared at `SaveChanges`, after the action's own state check, so the loser
+  of a race gets that check's 400. Compare the client's token with the loaded row first
+  (`throw new EntityConcurrencyException(EntityConcurrencyException.ClientMessage)`, 409), then copy it onto `item`
+  for the save.
 
 **See:** `get_package(id: "Regira.Entities", section: "patterns", heading: "Domain actions on an entity resource")`
-— *Role-gated transitions* is its sub-section.
+— *Role-gated transitions* is its sub-section. Vue SPA side: `regira_modules.vue.entities` → `entities.patterns` →
+*State toggle* (the service method) and *Refresh the form after a custom endpoint* (the pool update); a 409 there is
+*Form validation & error handling* → Reload.
 
 ### React to a committed change (status pipelines, mail, jobs)
-<!-- how_to: key=after-commit aliases=reactor,reactors,react,after-save,aftersave,committed,commit,side-effect,side-effects,event,events,trigger,pipeline,notify,notification,mail,email,send,sends,hangfire,background-job,status-changed,schedule,scheduled,reminder,reminders,hosted,hostedservice,backgroundservice,periodic,periodictimer,timer -->
+<!-- how_to: key=after-commit aliases=reactor,reactors,react,after-save,aftersave,committed,commit,side-effect,side-effects,event,events,trigger,pipeline,notify,notification,mail,email,send,sends,hangfire,background-job,status-changed,schedule,scheduled,reminder,reminders,hosted,hostedservice,backgroundservice,periodic,periodictimer,timer,cron,recurring,scheduling,addscheduling,job,jobs,quartz,daily,nightly -->
 What must *follow* a change — mail the customer, start a follow-up workflow, enqueue a background job — is a
 **reactor**. It runs once the save is committed (never for a failed save or a rolled-back transaction), on
 every write path that reaches the row — CRUD PATCH, a domain action, an import, a raw `DbContext` writer:
@@ -340,78 +346,60 @@ every write path that reaches the row — CRUD PATCH, a domain action, an import
 <!-- no-compile -->
 ```csharp
 e.React(x => x.Status, OrderStatus.Shipped, (change, services, token) =>
-{
-    // hand the work to a job system; the reactor itself runs inside the call that commits —
-    // SaveChanges(), or Commit() when the save ran inside a transaction
-    services.GetRequiredService<IBackgroundJobClient>().Enqueue<IOrderMailer>(m => m.SendShipped(change.Entity.Id, CancellationToken.None));
-    return Task.CompletedTask;
-});
+    // hand the work to a job (ShippedMailJob : IJobHandler<int>); the reactor itself runs inside the call that
+    // commits — SaveChanges(), or Commit() when the save ran inside a transaction
+    services.GetRequiredService<IJobScheduler>().Enqueue<ShippedMailJob, int>(change.Entity.Id, token));
 ```
 
 `change.Original` holds the stored row beside the committed `change.Entity`; a reactor runs in a DI scope of its
 own, and one that throws is logged while the save stands. Don't put this after `SaveChanges()` in a controller
-action: the other paths to the same state would skip it.
+action: the other paths to the same state would skip it. `IJobScheduler` is the scheduling contract of
+`Regira.System` (`AddScheduling`, below), whichever backend runs it: the built-in one, Quartz.NET or Hangfire.
 
 **Not for a time-based trigger** (a reminder N minutes before a start): a reactor fires on a commit, never at a
-moment. Poll from a hosted service: a `BackgroundService` with a `PeriodicTimer`, whose every tick opens a scope of
-its own (`CreateAsyncScope()`, so a fresh `DbContext`), queries what is due, sends, and stamps a sent column per row.
-Declare that column `[ServerOwned]`, so a client's edit cannot clear it and send again, and stamp it through the
-`DbContext`: on the `IEntityService` path the guard restores it.
+moment. Make it a recurring job: `builder.Services.AddScheduling(s => s.AddRecurring<DueNoticeJob>("due-notices",
+"* * * * *"))` from `Regira.System.Hosting`, a class implementing `IJobHandler` that runs in a scope of its own, so
+it may inject the `DbContext` (`get_package(id: "Regira.System", section: "system.instructions")` → *Scheduling*).
+Each run queries what is due and, per row, stamps a sent column and then sends. Declare that column
+`[ServerOwned]`, so a client's edit cannot clear it and send again, and stamp it through the `DbContext`: on the
+`IEntityService` path the guard restores it.
 
 <!-- no-compile -->
 ```csharp
-public class DueNoticeJob(IServiceScopeFactory scopes, ILogger<DueNoticeJob> logger) : BackgroundService
+public class DueNoticeJob(AppDbContext db, IOrderMailer mailer) : IJobHandler
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public async Task Execute(JobContext context, CancellationToken token)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        var now = DateTime.UtcNow;
+        var due = await db.Orders.Where(x => x.NoticeSentAt == null && x.NoticeDueAt <= now)
+            .Select(x => x.Id).ToListAsync(token);
+        foreach (var id in due)
         {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();                 // a fresh DbContext per tick
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var mailer = scope.ServiceProvider.GetRequiredService<IOrderMailer>();
-                var now = DateTime.UtcNow;
-                var due = await db.Orders.Where(x => x.NoticeSentAt == null && x.NoticeDueAt <= now)
-                    .Select(x => x.Id).ToListAsync(stoppingToken);
-                foreach (var id in due)
-                {
-                    await mailer.SendNotice(id, stoppingToken);
-                    await db.Orders.Where(x => x.Id == id)                         // the DbContext: IEntityService would restore a [ServerOwned] column
-                        .ExecuteUpdateAsync(s => s.SetProperty(x => x.NoticeSentAt, DateTime.UtcNow), CancellationToken.None);
-                }
-            }
-            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)     // an HttpClient timeout is an OperationCanceledException too
-            {
-                logger.LogError(ex, "A due-notice tick failed");                   // left unhandled, it stops the host
-            }
+            var claimed = await db.Orders.Where(x => x.Id == id && x.NoticeSentAt == null) // the DbContext: IEntityService would restore a [ServerOwned] column
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.NoticeSentAt, DateTime.UtcNow), token);
+            if (claimed == 1)                                                            // another run stamped it first
+                await mailer.SendNotice(id, token);
         }
     }
 }
-// builder.Services.AddHostedService<DueNoticeJob>();
+// builder.Services.AddScheduling(s => s.AddRecurring<DueNoticeJob>("due-notices", "* * * * *"));
 ```
 
-The stamp takes `CancellationToken.None`, so a shutdown that lands after the send still records it. Stamped after
-the send, a crash between the two sends that row again; stamp first instead — the update filtered on
-`NoticeSentAt == null` and reporting 1 row — for at most once, or when several instances run the job.
+Stamp first: a run may happen twice (a retry, a recovery after a crash), and the built-in backend runs a
+recurring job on every node, so only the run whose update reports 1 row sends. A crash between the stamp and the
+send loses that notice; stamp after the send instead when a rare duplicate is better than a lost one. A run that
+throws is the backend's to log or retry, and the next occurrence picks up what is still due.
 
-**At a time of day** (a nightly backup, a 07:00 mail), sleep until the next run instead of ticking:
+**At a time of day** (a nightly backup, a 07:00 mail), give the cron expression the hour and the time zone it is
+read in:
 
 <!-- no-compile -->
 ```csharp
-// in ExecuteAsync, in place of the PeriodicTimer loop
-var at = new TimeOnly(7, 0);
-while (!stoppingToken.IsCancellationRequested)
-{
-    var next = DateTime.Today + at.ToTimeSpan();
-    if (next <= DateTime.Now) next = next.AddDays(1);
-    // slices of at most an hour, so a clock or daylight-saving change is picked up
-    for (var wait = next - DateTime.Now; wait > TimeSpan.Zero; wait = next - DateTime.Now)
-        await Task.Delay(wait < TimeSpan.FromHours(1) ? wait : TimeSpan.FromHours(1), stoppingToken);
-    // then the tick's body above: its own scope, the work, the try/catch
-}
+builder.Services.AddScheduling(s => s.AddRecurring<DailyReportJob>("daily-report", "0 7 * * *",
+    o => o.TimeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Brussels")));
 ```
+
+A 07:00 missed while the application was down runs once when it is back, unless `o.Misfire = MisfirePolicy.Skip`.
 
 **See:** `get_package(id: "Regira.Entities", section: "instructions", heading: "Reactors — after the commit")`.
 
@@ -930,6 +918,9 @@ keeping `Status` on `TInputDto` hands every PATCH caller a state pen. Invert the
 2. **Restore them in a prepper** so ordinary PUT/PATCH round-trips them untouched instead of resetting them, and
    start a create in the initial state, so no `Add` — an import, a job — creates a request already decided. It is
    guarded by a scoped flag the trusted writer flips, or the restore would also undo the action's own write.
+   (A seeder that needs a later state seeds it in a second wave, as a trusted writer: flip the flag, re-read the
+   rows `AsNoTracking()` and `Modify` them, not `Details(id)`: `entities.instructions` → *Seeding via
+   IEntityService*.)
    That flag is why these fields are not `[ServerOwned]`: its restore has no bypass, so the action's
    `Modify` would be reverted too. A field only a trusted writer may set **on create** (a series id) takes the same
    guard: clear it on a create unless the flag is set, and restore it from `original` on every update.
@@ -1683,7 +1674,7 @@ public static class ProductDeleteLogging
   (`IServiceScopeFactory.CreateAsyncScope()`, so its own `DbContext`), not the request's. A save refused at
   `SaveChanges()`, a 409, leaves the request's `DbContext` tracking the refused change, so a `SaveChanges()` there
   sends it again: the audit row fails with it, and a raw `DbContext.SaveChangesAsync()` turns the 409 into a 500. (A
-  validator's refusal, a 400, is taken back before anything is tracked.) Its own scope also keeps the audit row of an
+  400 from a validator or a prepper is taken back before anything is tracked.) Its own scope also keeps the audit row of an
   operation that failed, which is usually what an audit is for.
 
 ### Dispatching through a mediator library
@@ -2052,6 +2043,10 @@ honours `[AllowAnonymous]` only on the action itself: a write to that controller
 anonymous caller gets a 401 and a signed-in one without the role a 403. Never widen the exemption to
 `EndpointMetadata`, which carries the controller's attribute too.
 
+⚠️ **An API key is signed in too.** `RequireAuthorization()` admits every authenticated scheme, so an API-key caller
+reads whatever this filter lets readers read. Scope it as the app needs, for example by a role of the key's own
+(`ApiKeyOwner.Roles`).
+
 ⚠️ **Attachment controllers do not share the entity controller's entry.** `ProductAttachmentController` is
 its own controller, so it needs its own entry for file upload (`POST {objectId}/files`), file replace
 (`PUT {objectId}/files/{id}`), the link's update (`PUT {objectId}/attachments/{id}`) and its delete
@@ -2223,21 +2218,25 @@ The typed `e.Prepare(async (entity, dbContext) => …)` overload (Step 8) hands 
 ```csharp
 e.Prepare(async (order, dbContext) =>
 {
+    var passed = new List<(Product Product, int Quantity)>();
     foreach (var line in order.Lines ?? [])
     {
         var product = await dbContext.Set<Product>().FindAsync(line.ProductId)
             ?? throw new EntityInputException<Order>($"Product {line.ProductId} not found");
         if (product.StockQuantity < line.Quantity)
             throw new EntityInputException<Order>($"Insufficient stock for {product.Title}");
-        product.StockQuantity -= line.Quantity;   // tracked → saved with the order
+        passed.Add((product, line.Quantity));
     }
+    foreach (var (product, quantity) in passed)
+        product.StockQuantity -= quantity;   // every line passed → tracked, saved with the order
 });
 ```
 
 - Throw `EntityInputException<Order>` on a rule breach — parameterized by the **serviced** entity (`Order`, the one with the `.For<>()`/controller), **not** the related `Product`, so its `Item` can carry the entity being written. Either answers 400 on every surface, since the mapping matches the non-generic base, and a `catch` you write should be on that base too: a closed `EntityInputException<Order>` misses the `EntityInputException<Product>` another prepper throws.
+- ⚠️ A throw from a prepper takes back the rows the write started tracking, a product it loaded here among them, but not an edit to a row the scope already tracked — an earlier order of the same batch may have loaded that product ([§Validators — refusing a write](./entities.instructions.md#validators--refusing-a-write), *What a refusal leaves behind*). A decrement made before the throw would then be saved by the scope's next `SaveChanges()`, so apply stock changes only after every line has passed, as above.
 - On **update** the decrement would compound — diff against the original quantities (prepper-with-original, or a primer branching on `EntityState.Modified`) and apply only the delta.
 - ⚠️ Two concurrent orders can read the same stock and lose a decrement; where that matters, give `Product` `IHasConcurrencyToken` so the losing save answers 409 (§Optimistic concurrency (stale-write detection)).
-- To insert a related row on update, `dbContext.Add(row)` with its FK set; it is saved with the parent and taken back if a validator refuses the write.
+- To insert a related row on update, `dbContext.Add(row)` with its FK set; it is saved with the parent and taken back if a validator refuses the write or a prepper throws.
 
 ## Server-owned / immutable fields on update
 
@@ -2428,7 +2427,7 @@ What each write is checked against:
 
 | Write | Checked against |
 |---|---|
-| `PUT` carrying the token, a `SaveCommand` your own code sends with the token it read, or `IEntityService.Modify(item)` in a domain action after copying the client's token onto `item` | the client's token — a stale one answers 409, whose detail is always `EntityConcurrencyException.ClientMessage` (the message you throw it with is not sent; a refusal of your own is an `EntityInputException`, 400) |
+| `PUT` carrying the token, a `SaveCommand` your own code sends with the token it read, or `IEntityService.Modify(item)` in a domain action that first compares the client's token with the loaded row (a stale one throws `EntityConcurrencyException`, before the action's own checks), then copies it onto `item` | the client's token — a stale one answers 409, whose detail is always `EntityConcurrencyException.ClientMessage` (the message you throw it with is not sent; a refusal of your own is an `EntityInputException`, 400) |
 | `PUT` without it (`null`, empty, `Guid.Empty`, `0`) | nothing the client read: it writes, only a write racing it is caught, and the empty value never overwrites the token (the marker's primer still mints a new one). `[VersionStamp(Required = true)]` on the token refuses it instead — 400 naming the token (below), before anything is attached — for a client that must always prove what it read; on the marker, put the attribute on the implementing `ConcurrencyToken` property. An insert is never refused |
 | `PATCH`, or a `PatchCommand` | the token in the body when it carries one; otherwise the merge base supplies the value read at `PATCH` time |
 | `DELETE`, and child rows a save drops | no client token reaches them — only a write racing them is caught |
@@ -2787,7 +2786,7 @@ Add Parent, and Children navigation properties. Filter on `ParentId` or `ChildId
 > ```
 > A nullable `ParentId` is the other valid answer: orphaned children survive as new roots.
 
-> **Beyond direct relations** — *"everything under X, any depth"* filters (`AncestorId`/`OffspringId` on the SearchObject), tree endpoints, and in-memory tree assembly with `Regira.TreeList`: see [`entities.blueprints.md`](./entities.blueprints.md) — Recursive entities (mapped recursive-CTE table-valued functions composed inside query filters).
+> **Beyond direct relations** — *"everything under X, any depth"* filters (`AncestorId`/`OffspringId` on the SearchObject), tree endpoints, and in-memory tree assembly with `Regira.TreeList`: see [`entities.blueprints.md`](./entities.blueprints.md) — Recursive entities (layer 2, `Regira.TreeList`, on SQLite; layer 3, recursive-CTE functions composed inside query filters, on SQL Server).
 
 > **→ See:** [`entities.examples.md`](./entities.examples.md) — Category entity
 

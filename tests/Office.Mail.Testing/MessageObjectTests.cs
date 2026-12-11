@@ -26,11 +26,50 @@ public class MessageObjectTests
     }
 
     [Test]
-    public void Error_Named_Email_Names_The_Input()
+    public void Convert_Bare_Address()
+    {
+        MailAddress address = "no-reply@example.com";
+        Assert.That(address.Email, Is.EqualTo("no-reply@example.com"));
+        Assert.That(address.DisplayName, Is.Null);
+    }
+
+    [TestCase("My App <no-reply@example.com>")]
+    [TestCase("  My App   <no-reply@example.com>  ")]
+    [TestCase("\"My App\" <no-reply@example.com>")]
+    public void Convert_Named_Address(string value)
+    {
+        MailAddress address = value;
+        Assert.That(address.Email, Is.EqualTo("no-reply@example.com"));
+        Assert.That(address.DisplayName, Is.EqualTo("My App"));
+        Assert.That(address.ToString(), Is.EqualTo("My App <no-reply@example.com>"));
+    }
+
+    [Test]
+    public void Convert_Angle_Address_Without_Name()
+    {
+        MailAddress address = "<no-reply@example.com>";
+        Assert.That(address.Email, Is.EqualTo("no-reply@example.com"));
+        Assert.That(address.DisplayName, Is.Null);
+    }
+
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("My App")]
+    [TestCase("My App <bad_email>")]
+    [TestCase("My App <no-reply@example.com> trailing")]
+    [TestCase("My App <>")]
+    public void Error_Convert_Invalid(string? value)
     {
         MailAddress Convert(string value) => value;
-        var ex = Assert.Throws<EmailFormatException>(() => Convert("BlogAdv <no-reply@example.com>"))!;
-        Assert.That(ex.Message, Does.Contain("'BlogAdv <no-reply@example.com>'").And.Contain("DisplayName"));
+        Assert.Throws<EmailFormatException>(() => Convert(value!));
+    }
+
+    [Test]
+    public void Error_Convert_Names_The_Input()
+    {
+        MailAddress Convert(string value) => value;
+        var ex = Assert.Throws<EmailFormatException>(() => Convert("BlogAdv <bad_email>"))!;
+        Assert.That(ex.Message, Does.Contain("'BlogAdv <bad_email>'"));
     }
 
     [Test]

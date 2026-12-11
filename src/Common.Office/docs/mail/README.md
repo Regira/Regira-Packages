@@ -140,6 +140,7 @@ are implemented explicitly and convert to/from the concrete types.
 using Regira.Office.Mail.Models;                        // MailAddress, MailRecipient
 
 MailAddress addr  = "alice@example.com";
+MailAddress text  = "Alice <alice@example.com>";  // DisplayName = "Alice"; the name may be in double quotes
 MailAddress named = new() { Email = "alice@example.com", DisplayName = "Alice" };
 ```
 
@@ -298,7 +299,8 @@ server without STARTTLS, or a `UserName` for a server that offers no AUTH), `Tim
 
 ### EmailFormatException
 
-Thrown when an invalid email address is assigned to `MailAddress.Email`.
+Thrown when an invalid email address is assigned to `MailAddress.Email`, or converted from a string that holds no
+valid address, bare or as `Name <address>`.
 
 | Property | Type | Description |
 |----------|------|-------------|
@@ -373,6 +375,9 @@ services.AddSingleton<IEmailSender>(provider =>
         new IdentityMailerOptions { Sender = "no-reply@example.com", FormatPlainText = true }
     ));
 ```
+
+A display name may be given as `Sender = "My App <no-reply@example.com>"` or as
+`new MailAddress { Email = "no-reply@example.com", DisplayName = "My App" }`.
 
 `FormatPlainText` reads each message as plain text, the form the Regira account controllers write their mails in: each
 `http://` or `https://` link becomes an anchor, each line break a `<br>`, and all of the text, each link in its `href`

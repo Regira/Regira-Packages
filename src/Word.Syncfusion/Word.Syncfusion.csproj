@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
@@ -11,14 +11,27 @@
     <AssemblyName>Regira.Office.Word.Syncfusion</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.6.3</Version>
+    <Version>6.7.0</Version>
     <Description>Word document processing using Syncfusion DocIO for Regira Office.</Description>
     <PackageTags>regira;office;word;syncfusion;docio;docx</PackageTags>
   </PropertyGroup>
-  <ItemGroup>
+  <!-- From 35.2, Syncfusion.Compression.Net.Core depends on System.Security.Cryptography.Xml 11.x (and through it
+       .Pkcs and Formats.Asn1 11.x) on net10.0, so a net10.0 app that pins Cryptography.Pkcs to 10.x, as the entities
+       setup guide does, fails restore with NU1605. So only net11.0 takes 35.2; net8.0 and net10.0 stay on 35.1
+       (Cryptography.Xml 10.x). -->
+  <ItemGroup Condition="$(TargetFramework) != 'net11.0'">
     <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.1.46" />
     <!-- SkiaSharp-based renderer: required for PDF conversion and page rasterization -->
     <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.1.46" />
+  </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework) == 'net11.0'">
+    <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="35.2.17" />
+    <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="35.2.17" />
+  </ItemGroup>
+  <!-- net8.0: Syncfusion's System.Security.Cryptography.Xml 10.0.13 brings Microsoft.Bcl.Cryptography 10.0.13
+       (GHSA-jhxf-6qff-p2jg); the pin lifts it to the patched line. -->
+  <ItemGroup Condition="$(TargetFramework) == 'net8.0'">
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(DotNetPackagesVersion)" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common.Office\Common.Office.csproj" />

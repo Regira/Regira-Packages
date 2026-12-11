@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
@@ -11,7 +11,7 @@
     <AssemblyName>Regira.IO.Storage.Azure</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.6.3</Version>
+    <Version>6.7.0</Version>
     <Description>Azure Blob Storage implementation of Regira's IO storage abstractions.</Description>
     <PackageTags>regira;io;storage;azure;blobs</PackageTags>
   </PropertyGroup>
@@ -19,7 +19,11 @@
     <ProjectReference Include="..\Common.IO.Storage\Common.IO.Storage.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Azure.Storage.Blobs" Version="12.30.1" />
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />
+  </ItemGroup>
+  <!-- net8.0: Azure.Core brings System.Text.Json 10.0.9 (GHSA-jhxf-6qff-p2jg); the pin lifts it to the patched line. -->
+  <ItemGroup Condition="$(TargetFramework) == 'net8.0'">
+    <PackageReference Include="System.Text.Json" Version="$(DotNetPackagesVersion)" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="IO.Testing" />

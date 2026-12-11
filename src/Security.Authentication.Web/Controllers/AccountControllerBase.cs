@@ -61,12 +61,16 @@ public abstract class AccountControllerBase<TUser>(ITokenHelper tokenHelper, Use
     [HttpPost]
     [Route("", Name = RouteNames.Authenticate)]
     [RequestSizeLimit(AccountInputLimits.RequestBody)]
-    public virtual async Task<IActionResult> Authenticate([FromBody] AuthenticateInput model, [FromQuery] string clientApp)
+    public virtual async Task<IActionResult> Authenticate([FromBody] AuthenticateInput model, [FromQuery] string? clientApp = null)
     {
-        // checked before the user is looked up, so the answer says nothing about the account
+        // optional: without it the token carries the configured audience (Jwt:Audience), where a token for that one
+        // validates. Checked before the user is looked up, so the answer says nothing about the account
+        clientApp = string.IsNullOrWhiteSpace(clientApp) ? null : clientApp;
         if (!IsAllowedAudience(clientApp))
         {
-            ModelState.AddModelError(nameof(clientApp), "The client application is not an audience of this API.");
+            ModelState.AddModelError(nameof(clientApp), clientApp == null
+                ? "Name one of the API's audiences in clientApp."
+                : "The client application is not an audience of this API.");
             return BadRequest(ModelState);
         }
 

@@ -14,6 +14,7 @@ using Regira.Entities.DependencyInjection.ServiceCollections;
 using Regira.Entities.DependencyInjection.ServiceCollections.Models;
 using Regira.Entities.DependencyInjection.Validators;
 using Regira.Entities.EFcore.Attachments;
+using Regira.Entities.EFcore.Preppers;
 using Regira.Entities.EFcore.Services;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
@@ -69,6 +70,13 @@ public class ValidatorTests
         [MaxLength(64)] public string? Name { get; set; }
     }
 
+    public class Product : IEntityWithSerial
+    {
+        public int Id { get; set; }
+        [MaxLength(64)] public string? Title { get; set; }
+        public int StockQuantity { get; set; }
+    }
+
     public abstract class Party : IEntityWithSerial, IHasTenantId
     {
         public int Id { get; set; }
@@ -89,6 +97,7 @@ public class ValidatorTests
         public DbSet<Order> Orders => Set<Order>();
         public DbSet<OrderLine> OrderLines => Set<OrderLine>();
         public DbSet<Customer> Customers => Set<Customer>();
+        public DbSet<Product> Products => Set<Product>();
         public DbSet<Party> Parties => Set<Party>();
         public DbSet<Person> Persons => Set<Person>();
         public DbSet<Organization> Organizations => Set<Organization>();
@@ -163,6 +172,19 @@ public class ValidatorTests
     public class LegacyPartyWriteService(ShopContext dbContext, IEntityReadService<Party, int> readService,
         IEnumerable<IEntityPrepper> preppers, ILoggerFactory? loggerFactory = null)
         : EntityWriteService<ShopContext, Party>(dbContext, readService, preppers, loggerFactory);
+
+    /// <summary>A write service whose own preparation marks a row, then throws.</summary>
+    public class ThrowingOrderWriteService(ShopContext dbContext, IEntityReadService<Order, int> readService,
+        IEnumerable<IEntityPrepper> preppers, IEnumerable<IEntityValidator> validators)
+        : EntityWriteService<ShopContext, Order>(dbContext, readService, preppers, validators)
+    {
+        public override async Task PrepareItem(Order item, Order? original, CancellationToken token = default)
+        {
+            await base.PrepareItem(item, original, token);
+            DbContext.Customers.Add(new Customer { Name = "Marked" });
+            throw new InvalidOperationException("Preparation failed.");
+        }
+    }
 
     /// <summary>Implements the typed interface directly, without <see cref="EntityValidatorBase{TScope}"/>.</summary>
     public class DirectOrderValidator : IEntityValidator<Order>
@@ -258,6 +280,20 @@ public class ValidatorTests
         db.Orders.Add(order);
         await db.SaveChangesAsync();
         return order.Id;
+    }
+
+    private async Task SeedProduct(int stock)
+    {
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ShopContext>();
+        db.Products.Add(new Product { Title = "Book", StockQuantity = stock });
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<int> StoredStock()
+    {
+        using var scope = _sp.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ShopContext>().Products.Select(x => x.StockQuantity).SingleAsync();
     }
 
     private static Order NewOrder(string? code = "ORD-1", string? tenant = "acme")
@@ -831,6 +867,145 @@ public class ValidatorTests
         using var check = _sp.CreateScope();
         var stored = await check.ServiceProvider.GetRequiredService<ShopContext>().Customers.SingleAsync();
         Assert.That(stored.Name, Is.EqualTo("Renamed by the job"));
+    }
+
+    [Test]
+    public async Task A_Prepper_Throwing_After_The_Related_Sync_On_Add_Takes_Back_What_The_Sync_Marked()
+    {
+        Build(s => s.For<Order>(e => e
+            .Related(x => x.Lines)
+            .Prepare(order =>
+            {
+                if (order.Code == "BAD")
+                {
+                    throw new EntityInputException<Order>("Rejected by a prepper.");
+                }
+            })));
+
+        // a seeding batch saving several orders in one scope, skipping the ones a prepper throws for
+        using (var scope = _sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            var service = scope.ServiceProvider.GetRequiredService<IEntityService<Order>>();
+            var rejected = NewOrder("BAD");
+            rejected.Lines = [new OrderLine { Product = "Book", Quantity = 1 }];
+
+            await Assert.ThrowsAsync<EntityInputException<Order>>(() => service.Add(rejected));
+            Assert.That(db.ChangeTracker.Entries(), Is.Empty);
+
+            await service.Add(NewOrder("ORD-2"));
+            await service.SaveChanges();
+        }
+
+        using var check = _sp.CreateScope();
+        var checkDb = check.ServiceProvider.GetRequiredService<ShopContext>();
+        var codes = await checkDb.Orders.Select(x => x.Code).ToListAsync();
+        var lines = await checkDb.OrderLines.CountAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(codes, Is.EqualTo(new[] { "ORD-2" }));
+            Assert.That(lines, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task A_Prepper_Throwing_After_The_Related_Sync_On_Modify_Takes_Back_What_The_Sync_Marked()
+    {
+        Build(s => s.For<Order>(e => e
+            .Related(x => x.Lines)
+            .Prepare(_ => throw new EntityInputException<Order>("Rejected by a prepper."))));
+        var id = await SeedOrder();
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ShopContext>();
+        var service = scope.ServiceProvider.GetRequiredService<IEntityService<Order>>();
+        // drops the stored line and adds another: the sync marks one row Deleted and one Added
+        var modified = NewOrder("ORD-9");
+        modified.Id = id;
+        modified.Lines = [new OrderLine { Product = "Pen", Quantity = 2 }];
+        modified.Lines.Single().Order = modified;
+
+        await Assert.ThrowsAsync<EntityInputException<Order>>(() => service.Modify(modified));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(db.ChangeTracker.Entries().Where(x => x.State != EntityState.Unchanged), Is.Empty);
+            Assert.That(db.Entry(modified).State, Is.EqualTo(EntityState.Detached));
+        });
+        Assert.That(await service.SaveChanges(), Is.Zero);
+    }
+
+    [Test]
+    public async Task A_Prepper_Throw_Takes_Back_A_Row_The_Prepper_Loaded_With_Its_Edit()
+    {
+        Build(s => s.For<Order>(e => e.Prepare(async (order, db) =>
+        {
+            var product = (await db.Products.FindAsync(1))!;
+            product.StockQuantity -= 1;
+            throw new EntityInputException<Order>("Rejected after the decrement.");
+        })));
+        await SeedProduct(stock: 5);
+
+        using (var scope = _sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            var service = scope.ServiceProvider.GetRequiredService<IEntityService<Order>>();
+
+            await Assert.ThrowsAsync<EntityInputException<Order>>(() => service.Add(NewOrder()));
+            Assert.That(db.ChangeTracker.Entries(), Is.Empty, "the product the prepper loaded left the tracker");
+            await service.SaveChanges();
+        }
+
+        Assert.That(await StoredStock(), Is.EqualTo(5));
+    }
+
+    [Test]
+    public async Task A_Prepper_Throw_Keeps_Its_Edit_To_A_Row_The_Scope_Tracked_Before_The_Write()
+    {
+        Build(s => s.For<Order>(e => e.Prepare(async (order, db) =>
+        {
+            var product = (await db.Products.FindAsync(1))!;
+            product.StockQuantity -= 1;
+            throw new EntityInputException<Order>("Rejected after the decrement.");
+        })));
+        await SeedProduct(stock: 5);
+
+        using (var scope = _sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            // tracked before the write, as an earlier order of the same batch would leave it
+            await db.Products.SingleAsync();
+            var service = scope.ServiceProvider.GetRequiredService<IEntityService<Order>>();
+
+            await Assert.ThrowsAsync<EntityInputException<Order>>(() => service.Add(NewOrder()));
+            await service.SaveChanges();
+        }
+
+        Assert.That(await StoredStock(), Is.EqualTo(4), "EF notices a plain edit of a row it already tracked only at SaveChanges()");
+    }
+
+    [Test]
+    public async Task A_Write_With_Neither_A_Prepper_Nor_A_Validator_Keeps_No_Log()
+    {
+        Build(s => s.For<Order>());
+
+        using var scope = _sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ShopContext>();
+        var readService = scope.ServiceProvider.GetRequiredService<IEntityReadService<Order, int>>();
+        var bare = new ThrowingOrderWriteService(db, readService, [], []);
+        var prepared = new ThrowingOrderWriteService(db, readService, [new EntityPrepper<Order>(_ => { })], []);
+
+        // the row the service's own preparation marks before it throws: left marked without a log, taken back with one
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bare.Add(NewOrder()));
+        var marked = db.ChangeTracker.Entries<Customer>().Select(x => x.State).ToList();
+        db.ChangeTracker.Clear();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => prepared.Add(NewOrder()));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(marked, Is.EqualTo(new[] { EntityState.Added }));
+            Assert.That(db.ChangeTracker.Entries(), Is.Empty);
+        });
     }
 
     [Test]

@@ -327,6 +327,9 @@ The keys themselves belong in user-secrets or the environment (`Authentication:A
 `appsettings.json`; configuration merges the entries by index. A key never set throws at startup, naming the path to
 set.
 
+An API-key caller is an authenticated principal: a policy or filter that lets 'any signed-in user' read lets the key
+read too.
+
 ### API keys from your own store
 
 `AddApiKeyAuthentication()` registers no `IApiKeyOwnerService`; the handler resolves whichever is registered, and
@@ -366,7 +369,8 @@ which each scheme already resolves correctly.
 
 ### Claim normalization — `RegiraClaimTypes` / `ClaimsNormalizer`
 
-`Regira.Security.Authentication.Core`. The mechanism that stops the table above growing a row per scheme: a
+`Regira.Security.Authentication.Core.Services` (`ClaimsNormalizer`); `RegiraClaimTypes` is in
+`Regira.Security.Authentication.Core.Models`. The mechanism that stops the table above growing a row per scheme: a
 handler hands its claims to `ClaimsNormalizer.Normalize(...)` and gets an identity carrying the canonical
 spellings as well.
 
@@ -929,7 +933,7 @@ Users in the same DB, no roles — the happy path (details in the sections below
 
 1. `AppUser : IdentityUser`; make the app `DbContext : IdentityDbContext<AppUser>` (users in the same DB).
 2. `services.AddIdentityCore<AppUser>().AddEntityFrameworkStores<AppDbContext>().AddSignInManager().AddDefaultTokenProviders();`
-3. `services.AddJwtAuthentication(o => configuration.GetSection(AuthenticationSections.Jwt).Bind(o));` — set `Authentication:Jwt:Secret` (**≥ 64 ASCII characters for the HS512 default**, such as the Base64 of 64 random bytes: startup throws for a shorter one, and for a character outside ASCII) and **`Authentication:Jwt:Audience` = the SPA's `clientApp`**. `Authentication:Jwt:Authority` is optional for these self-issued tokens: it is written into each token as its issuer and checked on the way in, and left unset, tokens carry no issuer and none is checked. Give each application a secret of its own, and set `Authority` (any string of the application's own) so a token from another application is refused even where a secret is shared (*JWT Authentication* → `JwtTokenOptions`). Leave `Algorithm` unset (or `"HS512"`). Add `.AddRefreshTokens()` only for a client that calls `auth/refresh-token` (`@regira/modules` does not: it renews through `auth/refresh`), and `.AddSchemeSelector()` last if more than one scheme is registered.
+3. `services.AddJwtAuthentication(o => configuration.GetSection(AuthenticationSections.Jwt).Bind(o));` (`AuthenticationSections`: `using Regira.Security.Authentication.Core.Models;`) — set `Authentication:Jwt:Secret` (**≥ 64 ASCII characters for the HS512 default**, such as the Base64 of 64 random bytes: startup throws for a shorter one, and for a character outside ASCII) and **`Authentication:Jwt:Audience` = the SPA's `clientApp`**. `Authentication:Jwt:Authority` is optional for these self-issued tokens: it is written into each token as its issuer and checked on the way in, and left unset, tokens carry no issuer and none is checked. Give each application a secret of its own, and set `Authority` (any string of the application's own) so a token from another application is refused even where a secret is shared (*JWT Authentication* → `JwtTokenOptions`). Leave `Algorithm` unset (or `"HS512"`). Add `.AddRefreshTokens()` only for a client that calls `auth/refresh-token` (`@regira/modules` does not: it renews through `auth/refresh`), and `.AddSchemeSelector()` last if more than one scheme is registered.
 4. Register an `IEmailSender` — the interface is **`Microsoft.AspNetCore.Identity.UI.Services.IEmailSender`** (ASP.NET Core shared framework, no package to add; not a Regira type). Use Regira's `IdentityMailer`, which needs a registered Regira `IMailService` and an `IdentityMailerOptions` (`Regira.Office` → `office.mail.instructions` → *ASP.NET Identity Integration*), or, **in Development only**, a logger that prints the link: the body carries a live reset or confirmation token, so register it under `builder.Environment.IsDevelopment()` and give every other environment `IdentityMailer`. No `ISerializer` needed.
 5. List the SPA's origin for the mailed links: bind `AccountEmailOptions` from `Authentication:AccountEmails`, validated on start, with `AllowedOrigins: [ "https://app.example.com" ]` and the app's `SiteName` — the snippet is in *Mailed links: allowed origins* below. ⚠️ Without an origin, password recovery throws.
 6. Subclass the three base controllers with forwarding ctors (below).
@@ -950,6 +954,7 @@ factory. To carry an Identity role into the token and through every gate:
 
    <!-- no-compile -->
    ```csharp
+   // using Regira.Security.Authentication.Core.Models;   ← RegiraClaimTypes
    services.AddIdentityCore<AppUser>(o =>
        {
            // Identity's default RoleClaimType is the ClaimTypes.Role URI. The JWT scheme validates roles
@@ -1265,8 +1270,12 @@ user's `EmailConfirmed` is `true` (it answers `200` for an unknown user too), or
 | `POST auth/refresh-token` | ✅ | `{ refreshToken }` | `200 { isAuthenticated, token, refreshToken, expiresAt }` | `401`, also for a locked-out account or one the sign-in options refuse; `404` when refresh tokens are not registered |
 | `GET auth/personal-data` |  | *(bearer)* | `200 { given_name, family_name }` | `401` |
 
-`clientApp` = token audience — **set the API's `Jwt:Audience` (or `Audiences`) equal to the SPA's `clientApp`**.
-Sign-in answers `400`, a field error on `clientApp` as the body, for a value that is not one of the configured
+`clientApp` = token audience, an optional query-string parameter (`POST auth?clientApp=…`), never a JSON body field
+(a body field is ignored: the body's members are `username` and `password` only) — **set the API's `Jwt:Audience` (or `Audiences`) equal to the
+SPA's `clientApp`**. Without it (or with only whitespace) the token carries the configured `Jwt:Audience`, where a token
+for that audience validates. An `Audiences` list replaces `Audience` when a token is validated, so with only a list, or an
+`Audience` the list leaves out, a sign-in without `clientApp` answers `400` "Name one of the API's audiences in
+clientApp.". Sign-in answers `400`, a field error on `clientApp` as the body, for a value that is not one of the configured
 audiences: compared case-sensitively and before the user is looked up, so the answer says nothing about the account,
 and applications that share a signing secret cannot have this one mint a token for another. With no audience
 configured, any `clientApp` is written into the token and none is checked. A token issued for an audience the API no
@@ -1373,7 +1382,7 @@ public class AccountController(ITokenHelper tokenHelper, UserManager<AppUser> us
     : AccountControllerBase<AppUser>(tokenHelper, userManager, claimsFactory, logger)
 {
     [EnableRateLimiting("account")]                     // sign-in
-    public override Task<IActionResult> Authenticate([FromBody] AuthenticateInput model, [FromQuery] string clientApp)
+    public override Task<IActionResult> Authenticate([FromBody] AuthenticateInput model, [FromQuery] string? clientApp = null)
         => base.Authenticate(model, clientApp);
 
     [EnableRateLimiting("account")]

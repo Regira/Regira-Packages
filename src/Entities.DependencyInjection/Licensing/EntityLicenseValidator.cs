@@ -35,6 +35,13 @@ internal class EntityLicenseValidator
     // The license's own tier string ("free", "trial", "paid", "pro", …). Stays "free" until a valid signed
     // key is resolved; a validated key with no explicit tier value reports "paid".
     internal string Tier => _tier ?? "free";
+    // The tier the startup line reports. A key's tier tells what the key allows; registrations that fit the free
+    // limits run on the free tier whatever the key says, so a reader is not led to think the key is what makes the
+    // app run. The key's tier is still named, so the line also confirms which key was picked up.
+    internal string ReportedTier =>
+        _keyLoaded && Tier != "free" && FitsFreeLimits ? $"free (fits the free limits; key: {Tier})" : Tier;
+    private bool FitsFreeLimits =>
+        SimpleCount <= FreeLimit(null, "entities.simple") && ComplexCount <= FreeLimit(null, "entities.complex");
 
     internal void TrackSimple(IServiceCollection services, Type entityType)
     {
@@ -116,7 +123,9 @@ internal class EntityLicenseValidator
             throw new LicenseException(
                 (_keyLoaded ? "" :
                     $"No Regira license key covering {LicenseDefaults.Products.Entities} was registered when the first For<>() ran, so the free tier applies. " +
-                    "UseRegira(configuration) reads the Regira:LicenseKeys array and must run before UseEntities().\n") +
+                    "UseRegira(configuration) reads the Regira:LicenseKeys array and must run before UseEntities(). " +
+                    "If it does, that array was empty when it ran: in Development, user secrets load only into an assembly built after " +
+                    "'dotnet user-secrets init', so 'dotnet run --no-build' on an older build reads none.\n") +
                 $"Your Regira license allows {_simpleLimit} simple and {_complexLimit} complex entity registrations, " +
                 $"but this application registers {_simpleEntities.Count} simple and {_complexEntities.Count} complex.\n" +
                 $"- Simple ({_simpleEntities.Count}): {FormatNames(_simpleEntities)}\n" +

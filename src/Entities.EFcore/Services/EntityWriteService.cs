@@ -64,10 +64,9 @@ public class EntityWriteService<TContext, TEntity, TKey>(
 
     public virtual async Task Add(TEntity item, CancellationToken token = default)
     {
-        using (var marked = CanBeRefused(item) ? new ChangeTrackerLog(DbContext) : null)
+        using (var marked = CanMarkAndFail(item) ? new ChangeTrackerLog(DbContext) : null)
         {
-            await PrepareItem(item, null, token);
-            await ValidateMarked(marked, item, null, EntityWriteOperation.Add, token);
+            await PrepareAndValidate(marked, item, null, EntityWriteOperation.Add, token);
         }
 
         Logger?.LogDebug("Adding new {EntityType}", typeof(TEntity).FullName);
@@ -104,15 +103,10 @@ public class EntityWriteService<TContext, TEntity, TKey>(
             ConcurrencyTokenExtensions.RequireSuppliedStamps(item, clientTokens);
         }
 
-        // no stored row, no validation (below): nothing refuses the write, so there is no log to keep
-        using (var marked = original != null && CanBeRefused(item) ? new ChangeTrackerLog(DbContext) : null)
+        // no stored row: no validator runs and Modify answers null (not found); this path keeps no log
+        using (var marked = original != null && CanMarkAndFail(item) ? new ChangeTrackerLog(DbContext) : null)
         {
-            await PrepareItem(item, original, token);
-            // no stored row, no update to check: Modify answers null (not found)
-            if (original != null)
-            {
-                await ValidateMarked(marked, item, original, EntityWriteOperation.Modify, token);
-            }
+            await PrepareAndValidate(marked, item, original, EntityWriteOperation.Modify, token);
         }
 
         if (original != null)
@@ -124,16 +118,21 @@ public class EntityWriteService<TContext, TEntity, TKey>(
     }
 
     /// <summary>
-    /// Runs <see cref="ValidateItem"/> after the preppers, before the entity is tracked. A <c>Related()</c> sync has already
-    /// marked child rows by then, so a refused write takes back every row <paramref name="marked"/> saw tracked or change
-    /// state, and stops tracking <paramref name="item"/> itself should the caller have tracked it. No log (<c>null</c>):
-    /// nothing can refuse the write.
+    /// Runs <see cref="PrepareItem"/>, then <see cref="ValidateItem"/>, before the entity is tracked — the validators only
+    /// on <see cref="Add"/> and on a <see cref="Modify"/> that found its stored row. A <c>Related()</c> sync marks child rows
+    /// on the way, so a throw from either stage (a prepper's exception or the validators' refusal) takes back every row
+    /// <paramref name="marked"/> saw tracked or change state, and stops tracking <paramref name="item"/> itself should the
+    /// caller have tracked it. No log (<c>null</c>): neither a prepper nor a validator runs for the item.
     /// </summary>
-    private async Task ValidateMarked(ChangeTrackerLog? marked, TEntity item, TEntity? original, EntityWriteOperation operation, CancellationToken token)
+    private async Task PrepareAndValidate(ChangeTrackerLog? marked, TEntity item, TEntity? original, EntityWriteOperation operation, CancellationToken token)
     {
         try
         {
-            await ValidateItem(item, original, operation, token);
+            await PrepareItem(item, original, token);
+            if (operation == EntityWriteOperation.Add || original != null)
+            {
+                await ValidateItem(item, original, operation, token);
+            }
         }
         catch when (marked != null)
         {
@@ -142,10 +141,17 @@ public class EntityWriteService<TContext, TEntity, TKey>(
         }
     }
     /// <summary>
-    /// Whether a validator runs for <paramref name="item"/>, so that the write can be refused. Only then do <see cref="Add"/>
-    /// and <see cref="Modify"/> record what the write marks, for a refusal to take back.
+    /// Whether a validator runs for <paramref name="item"/>, so that the write can be refused.
     /// </summary>
     private bool CanBeRefused(TEntity item) => validators.AnyApplyTo(item.GetType());
+    /// <summary>
+    /// Whether a prepper or a validator runs for <paramref name="item"/>: a prepper can mark rows and then throw, a validator
+    /// can refuse what the preppers marked. Only then do <see cref="Add"/> and <see cref="Modify"/> record what the write
+    /// marks, for the throw to take back. A prepper matches as in <see cref="PrepareItem"/>.
+    /// </summary>
+    private bool CanMarkAndFail(TEntity item) => (_anyPrepper ??= preppers.Any(prepper => prepper.IsMatch(typeof(TEntity)))) || CanBeRefused(item);
+    // whether a prepper matches TEntity: fixed for this service instance, so it is worked out once
+    private bool? _anyPrepper;
     public virtual Task Save(TEntity item, CancellationToken token = default)
         => item.IsNew() ? Add(item, token) : Modify(item, token);
     public virtual async Task Remove(TEntity item, CancellationToken token = default)
@@ -189,6 +195,11 @@ public class EntityWriteService<TContext, TEntity, TKey>(
         }
     }
 
+    /// <summary>
+    /// Runs the preppers that match <typeparamref name="TEntity"/>, in the order they are registered. When it throws,
+    /// <see cref="Add"/> and <see cref="Modify"/> take back what it marked, provided a prepper or a validator runs for the
+    /// item: an override on a service with neither keeps no undo log.
+    /// </summary>
     public virtual async Task PrepareItem(TEntity item, TEntity? original, CancellationToken token = default)
     {
         var matchingPreppers = preppers.FindMatchingServices(item);
@@ -204,7 +215,8 @@ public class EntityWriteService<TContext, TEntity, TKey>(
     /// <typeparamref name="TEntity"/> holding every error they added. <see cref="Add"/> and <see cref="Modify"/> call it
     /// after the preppers — <see cref="Modify"/> only when the stored row was found — and <see cref="Remove"/> before
     /// anything is marked, with the stored row. Not an override point: validators are the one way to refuse a write, and
-    /// whether one runs for the item decides whether <see cref="Add"/> and <see cref="Modify"/> record what a refusal takes back.<br />
+    /// whether one runs for the item is part of what decides whether <see cref="Add"/> and <see cref="Modify"/> record what a
+    /// refusal takes back.<br />
     /// A validator's queries on this write's context track nothing, <c>Find</c> / <c>FindAsync</c> included: a tracked copy
     /// of the row being written would keep the write from tracking its own. Only an explicit <c>AsTracking()</c> opts back in.
     /// </summary>

@@ -8,7 +8,7 @@ PDF printing backend for [Regira Office](https://regira.github.io/Regira-Package
 <PackageReference Include="Regira.Office.PDF.PockyBum522" Version="6.*" />
 ```
 
-Windows only: the package targets `net8.0-windows` and `net10.0-windows`.
+Windows only: the package targets `net8.0-windows`, `net10.0-windows` and `net11.0-windows`.
 
 ## Documentation
 

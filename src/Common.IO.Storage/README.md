@@ -388,6 +388,11 @@ as the ZIP format requires, so an archive made on Windows unzips into the same f
 Neither `ZipUtility.Unzip` nor `ZipFileService` caps what an archive unpacks to. For one from an untrusted source, such
 as an upload, use `ZipManager` with `MaxUnzippedSize` ([Compression](https://regira.github.io/Regira-Packages/src/Common.IO.Storage/docs/compression.html)).
 
+On .NET 11, reading an entry to its end checks the entry against the CRC-32 its archive records. This applies to
+`ZipUtility.Unzip`, `ExtractFiles` and `ZipFileService.GetBytes`, which throw `InvalidDataException` for a damaged
+entry. On .NET 8 and .NET 10, the same read returns the damaged bytes without an error. Catch `InvalidDataException`
+where an archive comes from outside, as you would for a file that is not a zip at all.
+
 ## Helpers
 
 ### FileProcessor — recursive processing

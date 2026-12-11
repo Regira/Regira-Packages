@@ -1,5 +1,7 @@
 using Entities.DependencyInjection.Testing.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Regira.Entities.DependencyInjection.Attachments;
 using Regira.Entities.DependencyInjection.Extensions;
 using Regira.IO.Storage.FileSystem;
@@ -515,5 +517,93 @@ public class LicenseEnforcementTests
                 .For<Instructor>()
                 .For<OfficeAssignment>()
                 .For<Student>()); // 6 entities — allowed because paid license has no limits
+    }
+
+    // --- The startup line ---
+
+    [Test]
+    public async Task StartupLine_WithAPaidKey_And_RegistrationsThatFitTheFreeLimits_ReportsFree_AndNamesTheKeysTier()
+    {
+        var services = new ServiceCollection();
+        services.UseRegira(MakeValidLicenseKey());
+        services.UseEntities<ContosoContext>()
+            .For<Course>()
+            .For<Department>();
+
+        var line = await StartupLine(services);
+
+        Assert.That(line, Does.Contain("2 simple / 0 complex registered → tier = free (fits the free limits; key: paid)"));
+    }
+
+    [Test]
+    public async Task StartupLine_WithAPaidKey_And_RegistrationsBeyondTheFreeLimits_ReportsTheKeysTier()
+    {
+        var services = new ServiceCollection();
+        services.UseRegira(MakeValidLicenseKey());
+        services.UseEntities<ContosoContext>()
+            .For<Course>()
+            .For<Department>()
+            .For<Enrollment>()
+            .For<Instructor>()
+            .For<OfficeAssignment>()
+            .For<Student>();
+
+        var line = await StartupLine(services);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(line, Does.Contain("6 simple / 0 complex registered → tier = paid ("));
+            Assert.That(line, Does.Not.Contain("fits the free limits"));
+        });
+    }
+
+    [Test]
+    public async Task StartupLine_WithoutAKey_ReportsFree()
+    {
+        var services = new ServiceCollection();
+        services.UseEntities<ContosoContext>()
+            .For<Course>();
+
+        var line = await StartupLine(services);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(line, Does.Contain("1 simple / 0 complex registered → tier = free ("));
+            Assert.That(line, Does.Not.Contain("key:"));
+        });
+    }
+
+    // Starts the registered hosted services and returns the one line Regira.Entities logs.
+    private static async Task<string> StartupLine(IServiceCollection services)
+    {
+        var loggers = new CapturingLoggerFactory();
+        services.AddSingleton<ILoggerFactory>(loggers);
+        await using var provider = services.BuildServiceProvider();
+        foreach (var hosted in provider.GetServices<IHostedService>())
+        {
+            await hosted.StartAsync(CancellationToken.None);
+        }
+        return loggers.Lines.Single();
+    }
+
+    private sealed class CapturingLoggerFactory : ILoggerFactory
+    {
+        public List<string> Lines { get; } = [];
+        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
+        public void AddProvider(ILoggerProvider provider) { }
+        public void Dispose() { }
+
+        private sealed class Logger(CapturingLoggerFactory owner, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (category == "Regira.Entities")
+                {
+                    owner.Lines.Add(formatter(state, exception));
+                }
+            }
+        }
     }
 }

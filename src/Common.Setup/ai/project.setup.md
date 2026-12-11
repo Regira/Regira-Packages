@@ -48,7 +48,7 @@ These rules apply to all templates.
 
 ### Framework & language
 
-- **TFM:** `net10.0` — do not change unless explicitly asked.
+- **TFM:** `net10.0` — do not change unless explicitly asked. Regira also builds for `net11.0`. An app on it takes major 11 for every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package and its EF Core provider, which rules out MySQL until a stable EF Core 11 provider ships. Its x64 hosts need an x86-64-v2 CPU. `dotnet new` writes its own SDK's TFM (SDK 11: `net11.0`): set `<TargetFramework>net10.0</TargetFramework>` right after creating the project.
 - **Solution file:** on .NET 10, `dotnet new sln` emits the XML **`.slnx`** format — target `MyProject.slnx` in `dotnet build` / `dotnet sln` commands; do not assume a `.sln` exists.
 - **C# 14** — use modern features (primary constructors, collection expressions `[..]`, raw string literals `"""`, file-scoped namespaces) where appropriate.
 - `<ImplicitUsings>enable</ImplicitUsings>` and `<Nullable>enable</Nullable>` are always on.
@@ -99,13 +99,16 @@ All templates use Serilog with console + rolling file sinks configured from `app
 **Packages**
 
 Add each package with `dotnet add package`, which writes the version it resolves; never commit `Version="*"`
-(`entities.setup` → *Known-good package versions*).
+(`entities.setup` → *Packages*, the *Known-good package versions* table). A package versioned with .NET — the
+`Microsoft.Extensions.*` ones, and `Serilog.AspNetCore`, `Serilog.Extensions.Hosting` and
+`Serilog.Settings.Configuration`, whose majors follow it — takes the TFM's major (`--version "10.*"` on `net10.0`,
+`"11.*"` on `net11.0`): unversioned, it resolves the newest major and lifts a `net10.0` app onto .NET 11's packages.
 
 ```bash
-dotnet add package Microsoft.Extensions.Configuration.UserSecrets
-dotnet add package Microsoft.Extensions.Hosting
-dotnet add package Serilog.Extensions.Hosting
-dotnet add package Serilog.Settings.Configuration
+dotnet add package Microsoft.Extensions.Configuration.UserSecrets --version "10.*"
+dotnet add package Microsoft.Extensions.Hosting --version "10.*"
+dotnet add package Serilog.Extensions.Hosting --version "10.*"
+dotnet add package Serilog.Settings.Configuration --version "10.*"
 dotnet add package Serilog.Sinks.Console
 dotnet add package Serilog.Sinks.File
 ```
@@ -113,7 +116,7 @@ dotnet add package Serilog.Sinks.File
 **Packages — Web APIs**
 
 ```bash
-dotnet add package Serilog.AspNetCore
+dotnet add package Serilog.AspNetCore --version "10.*"
 ```
 
 **Bootstrap pattern (web APIs)**
@@ -228,7 +231,7 @@ dotnet add package Microsoft.AspNetCore.OpenApi --version "10.*"   # the TFM's m
 dotnet add package Scalar.AspNetCore --version "2.*"   # the known-good major; unversioned it takes 3.x
 ```
 
-> **⚠️ On the native `Microsoft.AspNetCore.OpenApi`/Scalar path, `Microsoft.OpenApi` must stay on 2.x** _(while on .NET 10 — remove once the OpenAPI source generator supports 3.x)_. (A `Regira.Web.Swagger` setup stays on 2.x too: it and `Regira.Security.Authentication.Web` reference `Microsoft.OpenApi` 2.13.0.)
+> **⚠️ On the native `Microsoft.AspNetCore.OpenApi`/Scalar path, `Microsoft.OpenApi` must stay on 2.x** _(while on .NET 10 — remove once the OpenAPI source generator supports 3.x)_. (A `Regira.Web.Swagger` setup stays on 2.x too: on `net10.0` it and `Regira.Security.Authentication.Web` reference `Microsoft.OpenApi` 2.13.1.) On `net11.0`, `Microsoft.AspNetCore.OpenApi` 11.x brings 3.x, and so do the `net11.0` builds of both Regira packages.
 > Leave it **transitive**: from **10.0.11** on, `Microsoft.AspNetCore.OpenApi` declares the 2.x range its generator
 > is compatible with, already past the 2.x security advisory (10.0.12 → `[2.12.0, 3.0.0)`), so no direct reference
 > is needed; 10.0.10 and earlier pull the vulnerable 2.0.0 — raise that pin instead. Never
@@ -271,7 +274,7 @@ All API templates include this launch profile, opening the Scalar UI on start.
 Enrich console apps with appsettings, user secrets and environment variables.
 (Not applicable to APIs since they implement user secrets by default.)
 
-**.csproj file — Console App** — add the package with `dotnet add package Microsoft.Extensions.Configuration.UserSecrets`, then:
+**.csproj file — Console App** — add the package with `dotnet add package Microsoft.Extensions.Configuration.UserSecrets --version "10.*"` (the TFM's major), then:
 ```xml
   <!-- include appsettings.json in output for console apps -->
   <ItemGroup>
@@ -348,7 +351,7 @@ dotnet add package Regira.Security.Authentication.Web
 ```
 
 > `Regira.Security.Authentication.Web` references `Microsoft.AspNetCore.OpenApi` and thereby **floors** it
-> (and, through it, `Microsoft.OpenApi`) — it floors them at `10.0.13` and `2.13.0`. Pinning either
+> (and, through it, `Microsoft.OpenApi`) — it floors them at `10.0.15` and `2.13.1` on `net10.0`, and at `11.0.0` and `3.11.0` on `net11.0`. Pinning either
 > lower than the resolved version fails restore with **NU1605 (package downgrade)** — resolve
 > `Microsoft.AspNetCore.OpenApi` to the latest stable patch and leave `Microsoft.OpenApi` transitive.
 >
@@ -670,7 +673,8 @@ finally
 > the authorization services, and `app.UseAuthorization()` throws at start-up without them.
 
 > A browser SPA on `http://` is 307-redirected by `UseHttpsRedirection()`; see *Calling the API in dev*
-> (front-end `regira_modules.vue.entities` → `entities.setup`) to wire the dev SPA to this API.
+> (front-end `regira_modules.vue.entities` → `entities.setup`) to wire the dev SPA to this API; an http-only dev
+> profile skips the redirect in Development (`Regira.Entities` → `entities.setup` → *Local development vs production*).
 
 ---
 

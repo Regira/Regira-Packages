@@ -107,11 +107,7 @@ internal static class TemplateBlocks
     /// deep, or a loop holds a footnote, endnote or comment.
     /// </exception>
     public static IReadOnlyList<Placement> Resolve(IReadOnlyList<string?> children, TemplateScope scope, Func<int, bool>? holdsNote = null)
-    {
-        var placements = new List<Placement>();
-        Place(Parse(children, holdsNote), scope, placements);
-        return placements;
-    }
+        => Place(Parse(children, holdsNote), scope).ToList();
 
     private static List<Node> Parse(IReadOnlyList<string?> children, Func<int, bool>? holdsNote)
     {
@@ -202,31 +198,29 @@ internal static class TemplateBlocks
         return root;
     }
 
-    private static void Place(IEnumerable<Node> nodes, TemplateScope scope, List<Placement> placements)
+    private static IEnumerable<Placement> Place(IEnumerable<Node> nodes, TemplateScope scope)
     {
         foreach (var node in nodes)
         {
-            switch (node)
+            // Node is closed, so the compiler checks that these arms cover every kind of node: no discard arm
+            IEnumerable<Placement> placements = node switch
             {
-                case Child child:
-                    placements.Add(new Placement(child.Index, scope));
-                    break;
-                case Block { IsLoop: false } condition:
-                    Place(scope.Evaluate(condition.Key) != condition.Negated ? condition.Body : condition.Else, scope, placements);
-                    break;
-                case Block loop:
-                    var rows = scope.Rows(loop.Key);
-                    if (rows.Count == 0)
-                    {
-                        Place(loop.Else, scope, placements);
-                    }
-                    foreach (var row in rows)
-                    {
-                        Place(loop.Body, row, placements);
-                    }
-                    break;
+                Child child => [new Placement(child.Index, scope)],
+                Block { IsLoop: false } condition => Place(scope.Evaluate(condition.Key) != condition.Negated ? condition.Body : condition.Else, scope),
+                Block loop => PlaceLoop(loop, scope),
+            };
+            foreach (var placement in placements)
+            {
+                yield return placement;
             }
         }
+    }
+
+    // the body once per row, in the row's scope; the else, in the loop's own scope, when there are no rows
+    private static IEnumerable<Placement> PlaceLoop(Block loop, TemplateScope scope)
+    {
+        var rows = scope.Rows(loop.Key);
+        return rows.Count == 0 ? Place(loop.Else, scope) : rows.SelectMany(row => Place(loop.Body, row));
     }
 
     private static string Opener(bool loop) => loop ? "{{#each}}" : "{{#if}}";
@@ -390,7 +384,8 @@ internal static class TemplateBlocks
         static bool IsPadding(char c) => char.IsWhiteSpace(c) || char.IsControl(c);
     }
 
-    private abstract class Node;
+    /// <summary>A child or a block: <c>closed</c> (C# 15), so these two are its only kinds.</summary>
+    private closed class Node;
 
     private sealed class Child(int index) : Node
     {

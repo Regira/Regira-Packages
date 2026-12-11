@@ -3,8 +3,124 @@
 
 Release summary for the Regira NuGet packages — newest first. Every change that ships in a package
 adds one bullet under **Unreleased** in the same change (format: `` `PackageId` x.y.z — summary ``),
-and leaves that package's `<Version>` higher than its last published version. At publish time the
-Unreleased block becomes a dated release heading.
+and leaves that package's `<Version>` higher than its last published version. At release the
+Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
+and guides ([AGENTS.md](AGENTS.md) § Versioning).
+
+## 6.7.0 — 2026-12-11
+
+Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are new: `Regira.System.Scheduling.Quartz` and `Regira.System.Scheduling.Hangfire`. Thirty more have changes of their own below. Nine ship only dependency moves: `Regira.DAL.MongoDB`, `Regira.IO.Storage.SSH`, `Regira.Office.Barcodes.QRCoder`, `Regira.Office.OCR.PaddleOCR`, `Regira.Office.PDF.MsPlaywright`, `Regira.Office.PDF.PdfPig`, `Regira.Office.Word.Aspose`, `Regira.Security.Hashing.BCryptNet` and `Regira.Web.Analytics.GeoIP2`. The other forty-eight change only by the new target and the per-target framework references. Nothing is published outside the aligned number.
+
+### ⚠️ Upgrade notes
+
+- **`net8.0` is past end of support** (2026-11-10). Its builds stay through 6.x, on the newest dependency lines that still ship a `net8.0` asset, some of them out of support themselves. 7.0 drops `net8.0`.
+- **A lower framework package pinned beside Regira fails restore with NU1605.** The out-of-band packages are referenced per target: `Microsoft.Extensions.*` and `System.*` at 10.0.16 on `net8.0` and `net10.0`, and 11.0.1 on `net11.0`; `Microsoft.EntityFrameworkCore` and `Microsoft.AspNetCore.*` at 10.0.16 on `net10.0`, and 11.0.1 on `net11.0`, `Microsoft.AspNetCore.OpenApi` included. `Regira.Security.Authentication` adds `Microsoft.Bcl.Cryptography`, at 10.0.16 on `net10.0` and 11.0.1 on `net11.0`. Raise any lower pin, such as EF Core 10 or `Microsoft.AspNetCore.OpenApi` 10 in a `net11.0` app.
+- **`net11.0` and MySQL:** no stable EF Core 11 provider exists for MySQL yet, so a MySQL app stays on `net10.0`. PostgreSQL has `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0.
+- **`Regira.IO.Storage` on `net11.0`:** `ZipArchive` checks each entry's CRC-32, so `ZipUtility.Unzip`, `ExtractFiles` and `ZipFileService.GetBytes` throw `InvalidDataException` for a damaged entry. On `net8.0` and `net10.0` they still return the damaged bytes without an error.
+- **`Regira.Media.FFMpeg`** (FFMpegCore 6, from 5.5.0; MIT): a video stream that reports no width or height throws `InvalidOperationException`, where it read as 0. A video's frame rate is ffprobe's `r_frame_rate`.
+- **`Regira.Web.Swagger`:** Swashbuckle.AspNetCore 11.0.1 (Microsoft.OpenApi 3.x) on `net11.0`. `net8.0` and `net10.0` stay on 10.3.1, with Microsoft.OpenApi 2.13.1 on `net10.0`, because `Microsoft.AspNetCore.OpenApi` 10 accepts only 2.x. A filter written against the OpenAPI document model compiles against both only when it keeps to the API they share; the README lists it.
+- **`Regira.Security.Authentication.Web`:** `clientApp` is optional on `POST auth`. A sign-in without it, or with only whitespace, gets a token for the configured audience (`Authentication:Jwt:Audience`), where it answered `400` "The clientApp field is required". Where a token for that audience would not validate (only an `Audiences` list, or an `Audience` the list leaves out), it still answers `400`: "Name one of the API's audiences in clientApp.". A `clientApp` that is sent is checked as before. `AccountSignInService.IsAllowedAudience` answers a `null` or blank audience the same way (`true` only where a token for the configured `Audience` validates, or no audience is configured), where it returned `true` for `null` whatever the configuration.
+- **`Regira.Security.Authentication`:** `JwtTokenHelper.Create` writes the configured `Audience` for an empty or whitespace audience, as for `null`. An empty one gave the token no audience, and a whitespace one was written as it was.
+- **`Regira.Entities.EFcore` reactors:** a snapshot's members are written as EF materializes a row, through the backing field under the default access mode, so a property setter's logic no longer runs on them. `Entity` and `Original` each hold their own copy of every complex and primitive collection: a reactor that changes a collection in `Entity` no longer changes the tracked entity.
+
+### New
+
+- `Regira.System` — a **scheduling contract** (`Regira.System.Scheduling.Abstractions`). A job is a class implementing `IJobHandler` or `IJobHandler<TInput>`. `IJobScheduler` runs it now (`Enqueue`), once at a given time (`Schedule`, `Cancel`) or on a cron schedule (`AddOrUpdateRecurring`, `RemoveRecurring`, `Trigger`), with `RecurringJobOptions` for the time zone, the misfire policy and overlap. `CronSchedule` reads the cron subset every backend fires alike: five fields with optional leading seconds, Sunday as 0, at most one of day-of-month and day-of-week restricted, and a day of month that exists in one of the months. It throws `FormatException` for the rest, including a schedule that never fires such as `0 0 30 2 *`. The package keeps no dependencies, and the System guide and docs have a *Scheduling* section.
+- `Regira.System.Hosting` — `AddScheduling(...)`, whose `AddRecurring` declares the recurring jobs, applied when the host starts on whichever backend is registered. It comes with a **built-in backend** in process and in memory, for development, tests and a single node. Each run gets its own scope, an input is serialized when it is accepted, a recurring job does not overlap itself unless asked to, and a failed run is logged, not retried. Nothing is stored: a job accepted before a restart is lost, and a recurring job runs on every node. New dependency: Cronos 0.13.0 (MIT).
+- `Regira.System.Scheduling.Quartz` (new package) — `AddScheduling(...).UseQuartz()` runs the contract on the Quartz.NET 4 scheduler the app configures. Targets `net10.0` and `net11.0`, as Quartz 4 does.
+- `Regira.System.Scheduling.Hangfire` (new package) — `AddScheduling(...).UseHangfire()` runs the contract on the app's own Hangfire. It references `Hangfire.Core` (LGPL-3.0 or commercial) and Newtonsoft.Json 13.0.4, because Hangfire.Core alone resolves a Newtonsoft.Json with a known advisory.
+- All packages — a **`net11.0` target** beside `net8.0` and `net10.0`. `Regira.Office.PDF.PockyBum522` targets `net11.0-windows`.
+- `Regira.Office` — the implicit `string` → `MailAddress` conversion reads `Name <address>`, the name optionally in double quotes. `IdentityMailerOptions.Sender = "My App <no-reply@example.com>"` now sends from a named address, where it threw `EmailFormatException` on the first mail. A bare address converts as before, and a string with no valid address in either form still throws `EmailFormatException`. The `Email` setter and `MailRecipient`'s conversion are unchanged. The mail guide, examples and docs show both ways to name the sender.
+- `Regira.Globalization.LibPhoneNumber` — `PhoneNumberFormatter.IsValid(input)` says whether the input is a valid number for its region, parsed as `Normalize` parses it. It returns `false` for `null`, whitespace and unparseable input, and never throws. `ParseInput` is `protected`. A number without a country prefix takes its region from the culture's name, so `Normalize` and `IsValid` find one for a culture without a Windows LCID (`en-BE`, and the ICU-only cultures on Linux). The README says a neutral or invariant culture has none, so only a `+`-prefixed number parses there, and that the default constructor takes the host's culture, which is the invariant one in a container without a locale.
+
+### Fixes
+
+- `Regira.Entities.EFcore` — **reactor snapshots carry complex values whole** on `net10.0` and `net11.0`. Before, several shapes arrived incomplete:
+  - complex collections mapped to JSON were empty in `Original`, and in `Entity` on an update;
+  - the members of a complex property mapped to JSON were empty;
+  - complex value types (structs) arrived with default members;
+  - collections nested in a complex property mapped to JSON were missing from `Original`;
+  - on `net11.0`, an optional complex property set from `null` stayed `null`.
+
+  `ChangedProperties` names a changed collection, or an optional complex property set from or to `null`, by its name (`Labels`), and a nested collection by its path (`Customs.Notes`). An entity with an indexer property (a property bag) no longer throws `TargetParameterCountException` after the save, which skipped every reactor. Reading the stored collections costs one more query per entity type for an update or a delete. The reactor guide and the services doc describe each shape.
+- `Regira.Entities.EFcore`, `Regira.Entities` — an `Add` or `Modify` in which a prepper throws takes back what the write marked, as a validator's refusal does. That covers the rows a `Related()` sync added, changed or deleted, a row the prepper added or loaded with tracking, and the item. The scope's next `SaveChanges()` no longer fails on them or saves them, so a batch (a seeder, an import) can catch one item's exception and go on. A prepper's plain edit to a row tracked before the write still stays. The guide, patterns and services doc describe it.
+- `Regira.Entities.DependencyInjection` — `e.AddDefaultService()` registers the app's repository set with `UseRepository()`, as `For<>()` does. It registered the stock `EntityRepository` as `IEntityService<…>`, so the generated endpoints and the Mediator handlers bypassed the app's repository. The guide, signatures and services doc say so.
+- `Regira.Entities.DependencyInjection` — clearer startup messages:
+  - The licence line reports `tier = free (fits the free limits; key: paid)` for registrations within the free limits, where it named the key's tier alone.
+  - The error for registrations past the free tier without a loaded key names user secrets that did not load: in Development they load only into a build made after `dotnet user-secrets init`, so `dotnet run --no-build` on an older build reads none.
+  - The warning for an attachments owner whose input DTO has no `Attachments` collection says it can be ignored when the attachments are written only through the attachment routes (`/{id}/files`, `/{id}/attachments`).
+
+  Validation and the limits are unchanged.
+
+### Dependencies and security
+
+- **Security, GHSA-jhxf-6qff-p2jg:** `System.Text.Json` and `Microsoft.Bcl.Cryptography` are lifted to 10.0.16, or 11.0.1 on `net11.0`, wherever a dependency brought a vulnerable version. Through the per-target references, `Regira.DAL.SqlServer`, `Regira.System.Hosting`, `Regira.System.Scheduling.Hangfire`, `Regira.Media.FFMpeg`, `Regira.Office.Mail.MSGReader`, `Regira.Office.PDF.PDFtoPrinter` and `Regira.Office.Excel.NpoiMapper` no longer resolve one. `Regira.Security.Authentication` lifts the `Microsoft.Bcl.Cryptography` 10.0.2 that `Microsoft.IdentityModel.Tokens` 8.19.2 brings. On `net8.0` a pin lifts `System.Text.Json` to 10.0.16 in `Regira.IO.Storage.Azure`, `Regira.Office.PDF.Puppeteer` and `Regira.Office.PDF.SelectPdf`, and `Microsoft.Bcl.Cryptography` in `Regira.Office.Word.Syncfusion`.
+- **Majors:** `Regira.Office.Mail.MailKit` on MailKit 5.1.0 (from 4.18.2; MIT), `Regira.DAL.MySQL` on MySqlConnector 3.0.0 (from 2.6.2; MIT), `Regira.Office.Excel.MiniExcel` on MiniExcel 2.0.1 (from 1.46.0; Apache-2.0), and `Regira.Office.PDF.Puppeteer` on PuppeteerSharp 26.1.0 (from 25.15.0; MIT). FFMpegCore 6 is under *Upgrade notes*.
+- **Per target:**
+  - `Regira.DAL.PostgreSQL`: Npgsql 11.0.0 on `net11.0`, and 10.0.4, the floor of Npgsql.EntityFrameworkCore.PostgreSQL 10, on `net8.0` and `net10.0`.
+  - `Regira.DAL.SqlServer`: Microsoft.Data.SqlClient 7.1.2, and `System.Security.Cryptography.Pkcs` on each target's patched line. SqlClient 8 ships no `net8.0` asset, and no EF Core provider is built on it.
+  - `Regira.Office.PDF.PdfPig`: PDFtoImage 6.0.0, a major (from 5.4.0; MIT), on `net10.0` and `net11.0`. `net8.0` stays on 5.4.0, because 6 ships no `net8.0` asset.
+  - `Regira.Office.Word.Syncfusion`: DocIO and DocIORenderer 35.2.17 on `net11.0`. `net8.0` and `net10.0` stay on 35.1.46, because 35.2 brings the version-11 cryptography packages to `net10.0`.
+  - `Regira.Security.Authentication.Web`: `Microsoft.AspNetCore.OpenApi` 11.0.1 on `net11.0`, and Microsoft.OpenApi 2.13.1 on `net10.0`.
+- **Minor moves**, in `Regira.DAL.MongoDB`, `Regira.DAL.MySQL`, `Regira.DAL.PostgreSQL`, `Regira.DAL.SqlServer`, `Regira.Drawing.SkiaSharp`, `Regira.Globalization.LibPhoneNumber`, `Regira.IO.Storage.Azure`, `Regira.IO.Storage.SSH`, `Regira.Office.Barcodes.QRCoder`, `Regira.Office.OCR.PaddleOCR`, `Regira.Office.PDF.MsPlaywright`, `Regira.Office.PDF.PdfPig`, `Regira.Office.PDF.SelectPdf`, `Regira.Office.Word.Aspose`, `Regira.Security.Hashing.BCryptNet` and `Regira.Web.Analytics.GeoIP2`: MongoDB.Driver 3.14.1, Dapper 2.1.100, SkiaSharp 4.159.0 (with `SkiaSharp.NativeAssets.Linux.NoDependencies` in `Regira.Office.PDF.PdfPig`), libphonenumber-csharp 9.0.45, Azure.Storage.Blobs 12.30.2, SSH.NET 2026.0.1, QRCoder 1.9.0, Sdcb.PaddleOCR 3.3.2, OpenCvSharp4.runtime.win 4.14.0.20261127, Microsoft.Playwright 1.65.2, Select.HtmlToPdf.NetCore 26.6.0, Aspose.Words 26.12.0, BCrypt.Net-Next 4.2.1 and MaxMind.GeoIP2 6.2.0. The `System.Text.RegularExpressions` 4.3.1 pin in `Regira.Office.Excel.EPPlus` and `Regira.Web.HTML.RazorLight` no longer warns NU1510.
+- **Kept lines:** AutoMapper, EPPlus, NPOI and ImageSharp stay on their current lines, the last ones under their present licences. Two of them restore with known advisories:
+  - AutoMapper 14.0.0 restores with three high advisories (GHSA-rvv3-g6hj-g44x, GHSA-6vhm-j9h7-f9gh, GHSA-gpwp-5797-mjff). An app references 16.3.0, which the `[14.0.0,17.0.0)` range of `Regira.Entities.Mapping.AutoMapper` admits.
+  - SixLabors.ImageSharp 3.1.12 (`Regira.Office`, `Regira.Office.Excel.NpoiMapper`) restores with four high advisories (NU1903, GHSA-v76p-62qx-wwq2 among them) and two moderate ones (NU1902), fixed in 3.2.0 and 4.1.2.
+
+  The READMEs and guides say so.
+
+### Guides
+
+- `Regira.Entities`:
+  - **Reactors and jobs:**
+    - A time-based trigger (a reminder, a periodic notice, a 07:00 mail) is a recurring job on `AddScheduling` that stamps each row before it sends.
+    - Reactors enqueue through `IJobScheduler`, and an outbox is delivered by a recurring job.
+    - A reactor runs in the culture of the code that saved.
+  - **Writes:**
+    - A prepper that writes to a related entity changes stock only after every line has passed.
+    - The prepper stage lists `e.ServerOwned(…)`, after the `[ServerOwned]` restore.
+    - The *Order* pricing prepper's comment says `original` carries the lines either way.
+    - The role-gated transitions recipe says how a seeder reaches a later state.
+    - The workflow recipe compares the client's concurrency token with the loaded row first, so the loser of a race gets 409, not 400, and points to its Vue half.
+  - **Attachments:**
+    - `{Owner}` in a stored file's identifier is the link class's name without `Attachment` (`ProductAttachment` → `Product/`).
+    - An owner's files are listed through `GET {objectId}/attachments`, and `{id}` in `GET files/{id}` is the link id.
+    - A rule about the file is a link validator.
+    - A file sent with an owner being created is stored under owner id `0`.
+    - *Transform uploaded files* answers to *profile*, *avatar* and *picture*.
+  - **Security:**
+    - The role-gated write filter warns that an API-key caller is signed in too.
+    - *Scope before any early return* and the *Owned rows with a public subset* blueprint name where a global filter gets a `null` search object.
+  - **Blueprints:**
+    - The contact-data and labels normalizers compose `NormalizedContent` from the entity's own fields.
+    - `PhoneNumberFormatter` normalizes but does not validate (`IsValid`), and needs a culture.
+    - The `Category` example points to the whole-subtree recipe and says which layer fits SQLite.
+  - **Setup:**
+    - The `using`s for `UseRegira` and `SetSortOrder()`.
+    - A troubleshooting row for CS1061 on `RelatedEntityBuilder<…>`.
+    - `Serilog.AspNetCore` and `Serilog.Settings.Configuration` take the TFM's major.
+- `Regira.Setup`, `Regira.Entities`, `Regira.Office`, `Regira.Security.Authentication.Web`, `Regira.Web.Swagger`:
+  - A new project targets `net10.0`, the LTS, set after `dotnet new`.
+  - An app on `net11.0` moves every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package and its EF Core provider to major 11, with the OpenApi floors per target.
+  - The project setup guide, console configuration included, adds the packages that version with .NET at the TFM's major and points to the *Known-good package versions* table.
+  - The project setup guide points to the http-only dev profile.
+- `Regira.Security`:
+  - `clientApp` is a query-string parameter of `POST auth`; sent in the JSON body, it is ignored.
+  - An API-key caller is an authenticated principal, so a policy that lets any signed-in user read lets the key read too.
+  - The guide names the namespaces of `ClaimsNormalizer`, `RegiraClaimTypes` and `AuthenticationSections`.
+- `Regira.Office`:
+  - The Word quick lookup names `IWordCreator`, `IWordConverter` and `FileFormat`.
+  - The XML docs say `IMailResponse.Success` is true whenever `Send` returns: SendGrid, Mailgun and MailKit throw `MailException` on a refusal, which `IMailService.Send` names.
+- `Regira.Web` — *Return a file from a controller* turns the `IMemoryFile` into a named file with `ToBinaryFile(name)`; it did not compile.
+- `Regira.Media` — a SkiaSharp quality below 100 is a lossy JPEG round trip that drops transparency but keeps the source format. `ChangeFormat(image, ImageFormat.Jpeg)` gives JPEG bytes.
+- `Regira.IO.Storage`:
+  - How a damaged zip entry reads on each target.
+  - `ZipManager.Unzip` returns file entries only, so an empty folder does not survive a round trip.
+  - `ZipUtility.Unzip(IBinaryFile)` returns an empty folder as an empty item, without the path or size checks.
+- Consumer bootstrap (`ai/AGENTS.md`, served by the MCP):
+  - A React 19 SPA starts at `regira_modules.react`.
+  - The app's `AGENTS.md` template records the front-end's file grouping, a React front-end's pages and services, and `tsc -b` as its type check.
+  - The front-end generator registers each slice in `src/entities/index.ts`, or prints the step.
 
 ## 6.6.3 — 2026-11-18
 

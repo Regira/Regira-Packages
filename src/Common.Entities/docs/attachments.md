@@ -156,7 +156,7 @@ owner, the owner's `Attachments` loads empty and `?hasAttachment=true` matches n
 
 Mark the link entity — a flag, or its `SortOrder`, which is assigned from the incoming array position. A foreign
 key from the owner to one of its own attachments makes the two tables reference each other; see
-[Entity Models: Referencing one of your own children](models.md#referencing-one-of-your-own-children).
+[Built-in Features: Referencing one of your own children](built-in-features.md#referencing-one-of-your-own-children).
 
 ### Controllers
 
@@ -304,7 +304,9 @@ builder.Services
 > with `ICollection<EntityAttachmentDto>?`. Without the input property, the convention map yields a `null`
 > collection on every parent save, which the sync reads as "attachments not sent": adds, removes and
 > reorders through the parent are silently ignored while the `/{objectId}/attachments` sub-routes keep
-> working. Startup validation warns about this shape.
+> working. Startup validation warns about this shape. It also warns about an owner whose attachments are written
+> only through its attachment routes (`/{objectId}/files`, `/{objectId}/attachments`); when its input DTO leaves
+> `Attachments` out on purpose, the warning can be ignored.
 
 > **File-service factory.** `WithAttachments` takes an `IFileService` factory
 > (`Func<IServiceProvider, IFileService>`), not a registered `IFileService` — so your app can still register

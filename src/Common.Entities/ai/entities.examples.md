@@ -193,6 +193,8 @@ public static EntityServiceCollection<WebshopDbContext> AddCategories(this IEnti
     });
 ```
 
+> **Everything under a category, any depth?** These filters reach direct relations only. → [`entities.blueprints.md`](./entities.blueprints.md) — *Recursive entities* (*Which layer? Match your provider*, and *Filter a whole subtree*); on SQLite use layer 2 (`Regira.TreeList`).
+
 ## Product entity
 
 <!-- no-compile -->
@@ -565,7 +567,7 @@ public class OrderPricingPrepper(WebshopDbContext dbContext) : EntityPrepperBase
                 : 0m;
             return;
         }
-        // original is read like Details, and Includes below loads the lines on every read
+        // original is read like Details (every include flag), so it carries the lines whether Includes gates them or not
         var stored = original?.OrderLines?.ToDictionary(l => l.Id) ?? [];
         var productIds = modified.OrderLines.Select(l => l.ProductId).Distinct().ToList();
         var prices = await dbContext.Products
@@ -1101,7 +1103,7 @@ public class Product : IEntityWithSerial, IHasAttachments, IHasAttachments<Produ
 public class ProductAttachmentsController : EntityAttachmentControllerBase<ProductAttachment> { }
 // Endpoints exposed: POST {objectId}/files (upload, multipart field "file"), PUT {objectId}/files/{id} (replace, same field),
 // GET {objectId}/attachments (list), GET attachments/{id}, PUT {objectId}/attachments/{id} (metadata),
-// DELETE attachments/{id}, GET files/{id} and GET {objectId}/files/{fileName} (download).
+// DELETE attachments/{id}, GET files/{id} ({id} = the link id) and GET {objectId}/files/{fileName} (download).
 
 // DbContext:
 public DbSet<Attachment> Attachments { get; set; } = null!;

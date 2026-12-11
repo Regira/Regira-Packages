@@ -28,17 +28,17 @@
   answers `400`; **with none listed, `recover` throws** (500). An override, or a minimal-API endpoint, that mails a link of
   its own checks the page with `AccountLinks.FindAllowedPage` — `security.instructions` → *Pre-built Auth
   Controllers* (*An endpoint of your own that mails a token link*).
-- **Version floor:** floors `Microsoft.OpenApi` at **2.13.0** and `Microsoft.AspNetCore.OpenApi` at
-  **10.0.13** on net10 — a direct pin of either below the resolved version fails restore with NU1605, and
+- **Version floor:** floors `Microsoft.OpenApi` at **2.13.1** and `Microsoft.AspNetCore.OpenApi` at
+  **10.0.15** on net10, and at **3.11.0** and **11.0.0** on net11 — a direct pin of either below the resolved version fails restore with NU1605, and
   nothing restores or builds until it is cleared. Leave `Microsoft.OpenApi` **transitive**:
-  `Microsoft.AspNetCore.OpenApi` brings the 2.x its source generator is compatible with (3.x breaks it).
+  `Microsoft.AspNetCore.OpenApi` brings the version its source generator is compatible with (2.x on net10, where 3.x breaks it).
   ⚠️ `dotnet new webapi` pins `Microsoft.AspNetCore.OpenApi` at its SDK's patch (`10.0.11` from SDK
   10.0.400) — raise it **before** referencing this package, or afterwards with
-  `dotnet add package Microsoft.AspNetCore.OpenApi --version "10.*"` (the TFM's major), which lands even while the downgrade is live. Then pin the `10.*` it writes to the patch
+  `dotnet add package Microsoft.AspNetCore.OpenApi --version "10.*"` (the TFM's major; `"11.*"` on net11), which lands even while the downgrade is live. Then pin the `10.*` it writes to the patch
   restore resolved (`dotnet list package`).
-- **`clientApp` = JWT audience.** Login is `POST auth?clientApp=…` (required query); set the API's
-  `Authentication:Jwt:Audience` to the SPA's `clientApp`, or sign-in answers `400`: a `clientApp` that is not a
-  configured audience is refused before the user is looked up. A sign-in action of your own checks it with
+- **`clientApp` = JWT audience.** Login is `POST auth?clientApp=…` (optional query: without it the token carries
+  `Authentication:Jwt:Audience`, or the sign-in answers `400` where only an `Audiences` list is accepted); set that audience to the SPA's `clientApp`, or sign-in answers `400`: a `clientApp`
+  that is not a configured audience is refused before the user is looked up. A sign-in action of your own checks it with
   `IsAllowedAudience(clientApp)` (also on `AccountSignInService<TUser>`).
 - **Guarded only if you enforce it:** the bases carry no `[Authorize]` — `MapControllers().RequireAuthorization()`.
   Without it `POST users` creates an account for any caller; the signed-in routes answer `401` themselves.

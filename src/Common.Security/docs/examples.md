@@ -229,6 +229,8 @@ as HTML-encoded text, with their line breaks and a linked URL:
 services.AddSingleton<IEmailSender>(provider =>
     new IdentityMailer(
         provider.GetRequiredService<IMailService>(),
+        // a display name: Sender = "My App <no-reply@example.com>",
+        // or new MailAddress { Email = "no-reply@example.com", DisplayName = "My App" }
         new IdentityMailerOptions { Sender = "no-reply@example.com", FormatPlainText = true }
     ));
 ```

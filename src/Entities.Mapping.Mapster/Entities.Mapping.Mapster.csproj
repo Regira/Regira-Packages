@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
@@ -11,7 +11,7 @@
     <AssemblyName>Regira.Entities.Mapping.Mapster</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.6.3</Version>
+    <Version>6.7.0</Version>
     <RegiraLicenseEnforced>true</RegiraLicenseEnforced>
     <Description>Mapster integration for Regira entity mapping. Free tier included — a license key removes the free-tier limits.</Description>
     <PackageTags>regira;entities;mapping;mapster</PackageTags>

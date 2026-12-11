@@ -5,8 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Regira.Security.Authentication.Jwt.Extensions;
 using Regira.Security.Authentication.Jwt.Models;
+using Regira.Security.Authentication.Jwt.Services;
 using Regira.Security.Authentication.Web.Services;
 using Shouldly;
+using System.IdentityModel.Tokens.Jwt;
 using Web.Security.Testing.Infrastructure;
 using Web.Security.Testing.Infrastructure.Identity;
 using Xunit;
@@ -78,13 +80,28 @@ public class AccountSignInServiceTests : IClassFixture<TestingWebApplicationFact
         single.IsAllowedAudience("spa").ShouldBeTrue();
         single.IsAllowedAudience("SPA").ShouldBeFalse();
         single.IsAllowedAudience("admin").ShouldBeFalse();
-        single.IsAllowedAudience("").ShouldBeFalse();
         single.IsAllowedAudience(null).ShouldBeTrue("the token then carries the configured audience");
+        single.IsAllowedAudience(" ").ShouldBeTrue("whitespace names no audience either");
+        none.IsAllowedAudience(null).ShouldBeTrue();
         list.IsAllowedAudience("mobile").ShouldBeTrue();
         list.IsAllowedAudience("ignored").ShouldBeFalse("an Audiences list replaces the single Audience");
+        list.IsAllowedAudience(null).ShouldBeFalse("a token for the configured Audience would not validate");
+        twoSchemes.IsAllowedAudience(null).ShouldBeTrue();
         twoSchemes.IsAllowedAudience("spa").ShouldBeTrue();
         twoSchemes.IsAllowedAudience("admin").ShouldBeTrue();
         twoSchemes.IsAllowedAudience("mobile").ShouldBeFalse();
+    }
+
+    // a whitespace audience names none, for every caller of the token helper: the token carries the configured one
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void TokenHelper_WithoutAnAudience_WritesTheConfiguredOne(string? audience)
+    {
+        var helper = new JwtTokenHelper(new JwtTokenOptions { Secret = new string('s', 64), Audience = "spa" });
+
+        new JwtSecurityTokenHandler().ReadJwtToken(helper.Create([], audience)).Audiences.ShouldBe(["spa"]);
     }
 
     // The service over a host that registered these JWT schemes; the audience check reads nothing else.

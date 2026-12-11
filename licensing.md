@@ -58,7 +58,7 @@ services.UseRegira(licenseKey);      // pass keys explicitly
 [Regira] License — Customer: … | Products: … | Version: 6 | Issued: … | Expires: … | Limits: …
 ```
 
-`Version` is the major the key is bound to: `any` for a key without a version, `unreadable` for a version that cannot be read. Regira Entities then logs `Regira.Entities: n simple / n complex registered → tier = …`.
+`Version` is the major the key is bound to: `any` for a key without a version, `unreadable` for a version that cannot be read. Regira Entities then logs `Regira.Entities: n simple / n complex registered → tier = …`. Registrations that fit the free limits report `free`, with a loaded key's own tier in brackets: `tier = free (fits the free limits; key: paid)`.
 
 ## FAQ
 

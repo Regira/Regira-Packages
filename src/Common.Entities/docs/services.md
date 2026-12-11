@@ -352,10 +352,13 @@ skips that check; the validators run on every write path.
 - Inline shortcut is available: `e.Validate(ctx => …)` or `e.Validate(async ctx => …)`, and
   `e.Validate(async (ctx, db, token) => …)` with the `DbContext` and the write's cancellation token for its queries. The
   write awaits an async delegate, so an error added after an `await` still refuses it
-- A `Modify` whose stored row is not found runs no validator: it answers `null` (not found)
-- A refused `Add` or `Modify` takes back what its preppers marked — the rows a `Related()` sync added, changed or
-  deleted — and leaves the item itself untracked, even when the caller tracked it. A prepper's plain edit to another
-  row the scope already tracked stays, since EF notices it only at `SaveChanges()`
+- A `Modify` whose stored row is not found runs its preppers and no validator, answers `null` (not found), and takes
+  nothing back: a prepper that throws there leaves what it marked
+- An `Add` or `Modify` that a validator refuses, or that a prepper throws in, takes back what its preppers marked —
+  the rows a `Related()` sync added, changed or deleted, and a row a prepper added or loaded with tracking, its edits
+  with it — and leaves the item itself untracked, even when the caller tracked it. A prepper's plain edit to another
+  row the scope already tracked stays, since EF notices it only at `SaveChanges()`. A batch (a seeder, an import) can
+  catch the exception of one item and go on with the next in the same scope
 - Scoped like preppers and global filters — to the entity, a base class or an interface (table below) — but matched
   against the item's **runtime** type: a validator on `Person` also runs when a `Person` is saved through the
   `Party` service, and the exception is still the service's own `EntityInputException<Party>`
@@ -547,9 +550,12 @@ public abstract class EntityPrimerBase<T> : IEntityPrimer<T>
 - Receive an `IEntityChange<TEntity>`: `Kind` (`Added`/`Modified`/`Deleted` — a soft delete is `Modified`),
   `Entity` (the committed row, generated keys filled in), `Original` (the row as stored before the save) and
   `ChangedProperties`, with the `HasChanged(x => x.Status)` and `ChangedTo(x => x.Status, value)` helpers. Values
-  are detached snapshots without navigations
+  are detached snapshots without navigations, each with its own copy of every complex and primitive collection.
+  Their members are written as EF materializes a row: through the backing field under the default access mode, so a
+  setter's logic does not run, and an indexer property through its indexer
 - The stored values are read during the save: the stored rows of its updates and deletes, whatever the entries
-  hold, one query per entity type (a row at a time for a composite, converted or owned key) — only for entity types a
+  hold, one query per entity type (a row at a time for a composite, converted or owned key, an optional complex
+  property or a complex collection; the stored complex collections take one more query per type) — only for entity types a
   reactor is registered for. `ExecuteUpdate` /
   `ExecuteDelete` bypass the change tracker, so no reactor sees them
 - Run in process, inside the call that commits, which returns once they have run: `SaveChanges()` for a save that
@@ -886,7 +892,8 @@ services.UseEntities<ShopDbContext>(o => o.UseDefaults())
 ### Replacing the repository app-wide
 
 `options.UseRepository(...)` swaps the default `EntityRepository` for your own generic repository in every
-`For<>()` that does not name one itself (`e.HasRepository<T>()` and `e.UseEntityService<T>()` still win).
+`For<>()` that does not name one itself (`e.HasRepository<T>()` and `e.UseEntityService<T>()` still win;
+`e.AddDefaultService()` registers your repository as well).
 Pass the classes unbound; each is matched to a `For<>()` by its number of type parameters, the same as the
 `EntityRepository` it derives from — `AppRepository<TEntity>` serves `For<TEntity>()`, `AppRepository<TEntity, TKey>`
 serves `For<TEntity, TKey>()`, and so on up to the five-parameter complex shape.

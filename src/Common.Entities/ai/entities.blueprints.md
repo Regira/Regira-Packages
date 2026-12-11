@@ -90,6 +90,9 @@ public class Supplier : IEntityWithSerial, IHasNormalizedContent,
     IHasContactData, IHasContactData<SupplierContactData> /* … */
 {
     // …
+    public string Title { get; set; } = null!;
+    public string? VatNumber { get; set; }
+    public string? NormalizedContent { get; set; }
     public ICollection<SupplierContactData>? ContactData { get; set; }
     ICollection<IContactDetails>? IHasContactData.ContactData              // non-generic bridge
     {
@@ -135,8 +138,9 @@ public class SupplierNormalizer(INormalizer normalizer, ContactDataNormalizer co
 {
     public override async Task HandleNormalize(Supplier item, CancellationToken token = default)
     {
-        await base.HandleNormalize(item, token);
-        var entries = new List<string?> { item.NormalizedContent };
+        // compose from the source fields, never from item.NormalizedContent: that holds the stored value, which would
+        // grow on every save (the base HandleNormalize is a no-op)
+        var entries = new List<string?> { DefaultPropertyNormalizer.Normalize(item.Title), DefaultPropertyNormalizer.Normalize(item.VatNumber) };
         if (item.ContactData?.Any() == true)
         {
             await contactDataNormalizer.HandleNormalizeMany(item.ContactData, token);
@@ -155,7 +159,12 @@ public class SupplierNormalizer(INormalizer normalizer, ContactDataNormalizer co
 `ContactDataNormalizer` and `AddressNormalizer` are app classes too: an `EntityNormalizerBase<IContactDetails>` that
 fills `NormalizedValue` and an `EntityNormalizerBase<AddressBase>` that fills `NormalizedContent`, each registered with
 `services.AddTransient<…>()`. Normalize phone numbers with `Regira.Globalization.LibPhoneNumber`'s
-`PhoneNumberFormatter` inside the contact-data normalizer, so `+32 475…` and `32475…` find the row. `?q=` itself is not
+`PhoneNumberFormatter` inside the contact-data normalizer, so `+32 475…` and `32475…` find the row. Construct it with a
+culture that has a region (`new PhoneNumberFormatter(new CultureInfo("nl-BE"))`): on the invariant or a neutral
+culture only a `+`-prefixed number parses, and a national number throws. It normalizes, it
+does not validate: reject an invalid number in the owner's validator with the same formatter's `IsValid(input)`, which
+checks the number's length and prefixes for its region and returns `false`, without throwing, for input that is no
+phone number at all. `RegexUtility.IsValidPhoneNumber` (`Regira.Common`) checks only the shape, when that is enough. `?q=` itself is not
 phone-normalized: a national-format query (`0475…`) matches only when the national form is stored too, so append it to
 `NormalizedValue`.
 
@@ -544,6 +553,8 @@ public interface IHasLabels<T> where T : IEntityLabel { ICollection<T>? Labels {
 public class Vehicle : IEntityWithSerial, IHasNormalizedContent, IHasLabels<VehicleLabel>, IHasLabels /* … */
 {
     // …
+    public string LicensePlate { get; set; } = null!;
+    public string? NormalizedContent { get; set; }
     public ICollection<VehicleLabel>? Labels { get; set; }
     ICollection<IEntityLabel>? IHasLabels.Labels               // non-generic bridge for shared services
     {
@@ -633,8 +644,8 @@ public class VehicleNormalizer(INormalizer normalizer, IEntityNormalizer<IEntity
 {
     public override async Task HandleNormalize(Vehicle item, CancellationToken token = default)
     {
-        await base.HandleNormalize(item, token);
-        var entries = new List<string?> { item.NormalizedContent };
+        // compose from the source fields, never from item.NormalizedContent (it would grow on every save)
+        var entries = new List<string?> { DefaultPropertyNormalizer.Normalize(item.LicensePlate) };
         if (item.Labels?.Any() == true)
         {
             await labelNormalizer.HandleNormalizeMany(item.Labels, token);
@@ -1235,8 +1246,8 @@ public class ArticleAttachmentScopeFilter(AppDbContext db, ICurrentUser currentU
 }
 ```
 
-Both open with the scope, never with `if (so == null) return query;`: a details read and the write existence checks
-run without a search object.
+Both open with the scope, never with `if (so == null) return query;`: `List()` and `Count()` called without a search
+object, and `POST /{entity}/list` or `/search` with the body `[]`, hand them a null one.
 
 ### Write scope — prepper + validators
 
@@ -1344,6 +1355,7 @@ person/organization model on top, see the `stakeholders` recipe; for a lighter s
 the Stakeholders blueprint's *When you don't need the full party model*.
 
 **See:** `get_package(id: "Regira.Entities", section: "blueprints", heading: "Contact data & addresses on any entity")`.
+Front end (Vue): `how_to(task: "contact-data-editor")` and `how_to(task: "addresses-editor")`.
 
 ### Model parties with contact data and addresses (stakeholders)
 <!-- how_to: key=stakeholders aliases=party,parties,stakeholder,crm,person,organization,relation,relations -->
