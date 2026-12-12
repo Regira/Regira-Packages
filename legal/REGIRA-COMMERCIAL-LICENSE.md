@@ -14,8 +14,9 @@ hosted Regira services (services.regira.com) and the Regira MCP server
 (mcp.regira.com) are not part of the Software; their rate limits and quotas
 are published at https://regira.com/licensing.
 
-The Software is the proprietary property of Regira bv ("Regira"). Use of the
-Software is governed by the following terms.
+The Software is the proprietary property of Regira bv, a Belgian company with
+enterprise number 0408.347.432 ("Regira"). Use of the Software is governed by
+the following terms.
 
 1. DEFINITIONS
 
