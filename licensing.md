@@ -24,7 +24,7 @@ feature.
 
 | License | Who | Key |
 |---------|-----|-----|
-| **Community** | Individuals, open-source projects, education, non-profits, and organizations below the revenue threshold in the terms | Optional. A free Community key from [regira.com/licensing](https://regira.com/licensing) turns the Production warning into an information line. It covers Regira Entities and has no expiry date. |
+| **Community** | Individuals, open-source projects, education, non-profits, and organizations below the revenue and outside-capital limits in the terms | Optional. A free Community key from [regira.com/licensing](https://regira.com/licensing) turns the Production warning into an information line. It covers Regira Entities and has no expiry date. |
 | **Commercial** | Every other organization | A plan per team, bought at [regira.com/licensing](https://regira.com/licensing); the key is emailed immediately |
 
 The license is held by whoever the application is built for. A product your organization distributes or sells is

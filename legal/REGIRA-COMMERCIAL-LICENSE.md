@@ -37,6 +37,9 @@ Software is governed by the following terms.
       Regira.Entities.DependencyInjection package.
    f. "License Key": a key, signed by Regira, that identifies a Community
       or Commercial license.
+   g. "Outside Capital": the equity investment an Organization has received
+      in total from investors outside it, such as venture capital or private
+      equity. Loans and public grants are not Outside Capital.
 
 2. WHO NEEDS A LICENSE
 
@@ -49,6 +52,14 @@ Software is governed by the following terms.
    applications, including products it distributes or sells to others; your
    client for an application you develop for that client. When you develop
    for a client, you count as one of the client's Developers.
+
+   At most once a year, Regira may ask the holder of a license to confirm
+   that it still qualifies for the Community license, or that its plans
+   cover all of its Developers. A written statement by a person authorized
+   to represent the holder is sufficient; these terms give Regira no right
+   to inspect the holder's books, premises or systems. A holder that cannot
+   give that confirmation needs the license these terms require within 30
+   days.
 
 3. COMMUNITY LICENSE
 
@@ -63,13 +74,18 @@ Software is governed by the following terms.
       teaching, learning or academic research;
    d. a registered non-profit or charitable organization, for its
       non-profit activities; or
-   e. an Organization with an Annual Gross Revenue below EUR 1,000,000.
+   e. an Organization with an Annual Gross Revenue below EUR 1,000,000
+      that has received less than EUR 1,000,000 of Outside Capital.
 
-   You declare that you qualify; Regira asks for no proof. A Community
-   License Key is available free of charge at https://regira.com/licensing.
-   Registering it is optional. It has no expiry date, and the Community
-   license lasts as long as its holder qualifies. An Organization that
-   stops qualifying needs a Commercial license within 30 days.
+   A government body or public authority, and an Organization it controls,
+   do not qualify under e, whatever their revenue or budget.
+
+   You declare that you qualify; Regira asks for no proof when it issues
+   the key. A Community License Key is available free of charge at
+   https://regira.com/licensing. Registering it is optional. It has no
+   expiry date, and the Community license lasts as long as its holder
+   qualifies. An Organization that stops qualifying needs a Commercial
+   license within 30 days.
 
 4. COMMERCIAL LICENSE
 
@@ -139,18 +155,31 @@ Software is governed by the following terms.
       extent permitted by applicable law.
    d. Use the Software to build a competing product or service.
 
-9. DISCLAIMER OF WARRANTIES
+9. WARRANTY AND LIABILITY
 
-   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
-   REGIRA BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
-   ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-   WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+   a. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+      OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+      MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+   b. WHERE THE SOFTWARE IS USED FREE OF CHARGE, FOR EVALUATION, DEVELOPMENT
+      AND TESTING OR UNDER THE COMMUNITY LICENSE, IN NO EVENT SHALL REGIRA BE
+      LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+      OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+      WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+   c. UNDER A COMMERCIAL LICENSE, REGIRA'S TOTAL LIABILITY FOR ALL CLAIMS
+      ARISING FROM OR IN CONNECTION WITH THE SOFTWARE IS LIMITED TO THE FEES
+      THE HOLDER PAID REGIRA FOR ITS COMMERCIAL LICENSES IN THE TWELVE MONTHS
+      BEFORE THE EVENT THAT GAVE RISE TO THE CLAIM. REGIRA IS NOT LIABLE FOR
+      INDIRECT OR CONSEQUENTIAL DAMAGES, SUCH AS LOSS OF PROFIT, REVENUE, DATA
+      OR BUSINESS.
+   d. Nothing in these terms limits or excludes a liability that the
+      applicable law does not allow to be limited or excluded, such as
+      liability for intentional misconduct or fraud.
 
-10. GOVERNING LAW
+10. GOVERNING LAW AND COURTS
 
    This license shall be governed by the laws of Belgium, without regard to
-   its conflict of law provisions.
+   its conflict of law provisions. The courts of the judicial district of
+   Regira's registered office have exclusive jurisdiction over any dispute
+   arising from or in connection with this license.
 
 For licensing inquiries, contact: b2b@regira.com
