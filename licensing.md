@@ -1,38 +1,76 @@
 # Licensing
 
-Regira packages use a split licensing model designed to stay out of your way: **most packages are Apache-2.0**, and the handful that fund the project carry a commercial license with a built-in free tier.
+Most Regira packages are Apache-2.0. **Regira Entities**, the seven `Regira.Entities.*` packages, carries the Regira
+Commercial License: free under the Community terms, and a paid plan for organizations above them. **No package limits
+anything at runtime**: a license never stops an application, disables a feature or throttles it. The license state
+shows in the logs and in an optional health check.
 
 ## At a glance
 
-| Packages | License | Key needed? |
-|----------|---------|-------------|
-| Everything except the nine below | [Apache License 2.0](LICENSE) | Never — these packages contain **no license validation and no runtime limits** |
-| `Regira.Licensing`, `Regira.Entities.EFcore`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Web`, `Regira.Entities.Mediator`, `Regira.Entities.Mapping.Mapster`, `Regira.Entities.Mapping.AutoMapper`, `Regira.Entities.Validation.FluentValidation`, `Regira.Office.Clients` | [Regira Commercial License](legal/REGIRA-COMMERCIAL-LICENSE.md) | Only beyond the free tier |
+| Packages | License | Key |
+|----------|---------|-----|
+| Everything except the seven below, `Regira.Licensing` and `Regira.Office.Clients` included | [Apache License 2.0](LICENSE) | Never |
+| `Regira.Entities.EFcore`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Web`, `Regira.Entities.Mediator`, `Regira.Entities.Mapping.Mapster`, `Regira.Entities.Mapping.AutoMapper`, `Regira.Entities.Validation.FluentValidation` | [Regira Commercial License](legal/REGIRA-COMMERCIAL-LICENSE.md) | Optional; it tells Production that its use is licensed |
 
-The front-end library [`@regira/modules`](https://github.com/Regira/Regira-Modules) (npm) is also Apache-2.0. The hosted services ([services.regira.com](https://services.regira.com/)) and the [MCP server](https://mcp.regira.com/mcp) follow the commercial model with rate-limited free tiers.
+The front-end library [`@regira/modules`](https://github.com/Regira/Regira-Modules) (npm) is also Apache-2.0. The
+hosted services ([services.regira.com](https://services.regira.com/)) and the [MCP server](https://mcp.regira.com/mcp)
+run on Regira's servers and have rate limits of their own: see [Hosted services and the MCP server](#hosted-services-and-the-mcp-server).
 
-## The free tier
+## Community and Commercial
 
-The free tier applies automatically — no payment, no registration, no key:
+Who pays is set by the [license terms](legal/REGIRA-COMMERCIAL-LICENSE.md), not counted in code. Evaluation,
+development and tests are free for everyone; a license covers an application in production. Both licenses give every
+feature.
 
-| Product | Free-tier limit |
-|---------|-----------------|
-| `regira.entities` | 5 **simple** + 2 **complex** entity registrations per application |
-| `regira.services` | 5 requests per 60 seconds |
-| `regira.mcp` | 30 requests per 60 seconds |
+| License | Who | Key |
+|---------|-----|-----|
+| **Community** | Individuals, open-source projects, education, non-profits, and organizations below the revenue threshold in the terms | Optional. A free Community key from [regira.com/licensing](https://regira.com/licensing) turns the Production warning into an information line. It covers Regira Entities and has no expiry date. |
+| **Commercial** | Every other organization | A plan per team, bought at [regira.com/licensing](https://regira.com/licensing); the key is emailed immediately |
 
-A registration is **simple** when it is made without custom sort or include type parameters (`For<Product>()`, `For<Product, int, ProductSearchObject>(...)`), and **complex** when it specifies them (`For<Order, int, OrderSearchObject, OrderSortBy, OrderIncludes>(...)`).
+The license is held by whoever the application is built for. A product your organization distributes or sells is
+licensed by your organization, and its users need no license of their own. An application you build for a client is
+licensed by the client, and you count as one of its developers.
 
-For any given released version, the free tier as shipped in that version remains available without time limit.
+Plans and prices are on [regira.com/licensing](https://regira.com/licensing). Each release keeps the terms it shipped
+with.
 
-## Commercial licenses
+## What a release does with its key
 
-A license key removes the free-tier limits. Keys are validated **fully offline** with an RSA-signed token — no phone-home, no telemetry (the validation code is public: [`Regira.Licensing`](src/Common.Licensing)).
+Regira Entities reads the key once, when the application starts, and logs what it finds under the category
+`Regira.Licensing`. Only Production warns: `IHostEnvironment.IsProduction()`, which is also what an application without
+`ASPNETCORE_ENVIRONMENT` or `DOTNET_ENVIRONMENT` gets, or a host without an `IHostEnvironment`.
 
-- **Trial** — 30 days, all features, no payment required.
-- **Commercial** — annual, per developer: currently **€99/yr** (Regira Entities) and **€49/yr** (Regira Services), MCP server included. Canonical prices and purchase: [regira.com/licensing](https://regira.com/licensing). Keys are emailed immediately.
+| Key state | Production | Any other environment | Health check |
+|-----------|------------|-----------------------|--------------|
+| A Commercial or Community key that covers this release | Information: the license line | Information | Healthy |
+| The key expires within 14 days | Information: renew by that date to keep receiving new releases | Information | Healthy |
+| The key expired after this release was built | Information: this release stays covered; renew for newer releases | Information | Healthy |
+| No key | Warning: the Community and Commercial terms in one line | Information | Degraded |
+| The key expired before this release was built | Warning: renew to use this release | Information | Degraded |
+| A lifetime key for another major version | Warning: the key covers its own major | Information | Degraded |
+| A key that cannot be read (format or signature) | Error when the host starts, then as *No key* | The same | Degraded |
 
-One key can cover multiple products; when several keys are registered, the best license per product wins (a key for the running major first, then paid over free). A key is valid for the major version it was issued for, a non-expiring key included, so a new major needs a new key. In-process packages refuse a key for another major at startup; the hosted services and the MCP server apply the free tier instead.
+- A Production warning is logged when the host starts and again every 24 hours while it runs.
+- A key that does not cover `regira.entities`, such as a Services-only key, counts as *No key* here.
+- When several keys are registered, Regira Entities uses one that covers this release, preferring a paid key, then the
+  latest expiry date.
+- The startup also logs the registrations under the category `Regira.Entities`, as information:
+  `Regira.Entities: 12 simple / 4 complex registered (simple: …; complex: …)`. They are not limited.
+
+## Which releases a key covers
+
+A key with an expiry date covers **every release built on or before that date**, for as long as you run it. Renewing
+buys the releases built after it. Expiry never stops a release you already run, and the wall clock plays no part: the
+same release reports the same state on every start.
+
+- **The release date** is in the assembly metadata of `Regira.Entities.DependencyInjection`:
+  `[assembly: AssemblyMetadata("RegiraReleaseDate", "2026-12-12")]`. A build without it, such as a source build or a
+  project reference, counts as covered.
+- **Major versions:** a key with an expiry date covers a release of any major version built before that date. A
+  lifetime key (no expiry date) covers the major version it was issued for.
+
+Example: a key that expires on 2027-12-31 covers every release up to and including 2027-12-31. A release from 2028-02-01
+logs the Production warning until the key is renewed; an application that stays on a 2027 release sees no change.
 
 ## Registering a key
 
@@ -52,20 +90,67 @@ services.UseRegira(licenseKey);      // pass keys explicitly
 }
 ```
 
-`UseRegira` reports each registered key in one line, on the console when it runs and through `ILogger` (category `Regira.Licensing`) when the host starts:
+`UseRegira` reports each registered key in one line, on the console when it runs and through `ILogger` (category
+`Regira.Licensing`) when the host starts:
 
 ```text
 [Regira] License — Customer: … | Products: … | Version: 6 | Issued: … | Expires: … | Limits: …
 ```
 
-`Version` is the major the key is bound to: `any` for a key without a version, `unreadable` for a version that cannot be read. Regira Entities then logs `Regira.Entities: n simple / n complex registered → tier = …`. Registrations that fit the free limits report `free`, with a loaded key's own tier in brackets: `tier = free (fits the free limits; key: paid)`.
+`Version` is the major version in the key, which binds only a lifetime key: `any` for a key without a version, `unreadable` for a version that
+cannot be read. From two weeks before a key's expiry date, `UseRegira` adds a reminder on the console. A key it cannot
+read is left out, as if it were not registered: `UseRegira` writes why on the console's error stream and logs it as an
+error when the host starts. The key itself is never written.
+
+## The health check
+
+The license check is opt-in for health checks, in `Regira.Entities.DependencyInjection`
+(namespace `Regira.Entities.DependencyInjection.Extensions`):
+
+```csharp
+builder.Services.AddHealthChecks().AddRegiraLicense();
+// ...
+app.MapHealthChecks("/health");
+```
+
+It reports **Healthy** when a registered key covers the running release and **Degraded** otherwise, never Unhealthy, so
+an orchestrator or a load balancer never restarts or removes an instance over its license. Its description is the
+license line from the log, and its data carries `state`, plus `tier` and `expiresAt` when a key was read. A name and
+tags are optional: `AddRegiraLicense("license", tags: ["ready"])`.
+
+## Hosted services and the MCP server
+
+The hosted services and the MCP server keep keys and rate limits, because every request runs on Regira's servers.
+
+| Service | Without a valid key | With a plan |
+|---------|---------------------|-------------|
+| services.regira.com | 5 requests per 60 seconds | The quota of the plan |
+| mcp.regira.com/mcp | 30 requests per 60 seconds | A higher limit |
+
+A Community key covers Regira Entities only, not these services. An expired key keeps its quota for a grace period,
+then falls back to the rate limit without a key; the length of the grace period is not part of the terms and may
+change. `Regira.Office.Clients`, the client for the hosted Office API, is Apache-2.0: the API enforces its own limits.
 
 ## FAQ
 
-- **Is the free tier free forever?** Yes — per released version, the shipped free tier is not revocable. Future versions may adjust limits.
-- **What happens when a key expires?** An expired key is refused: the licensed packages throw a `LicenseException` naming the expiry date. A short grace period softens the cut-over; its length is not part of the license terms and may change between versions, so do not plan on it. `UseRegira` reminds you on the console from two weeks before the date, so renew at [regira.com/licensing](https://regira.com/licensing) before it passes.
-- **How do I check what a service makes of my key?** Ask it: `get_license_status` on the MCP server, or `GET /license/status` on the hosted Office API (`ILicenseStatusClient` in `Regira.Office.Clients`). Both answer for any key — missing, expired or valid — with the customer, expiry date, whether the key is accepted and a one-line reason.
-- **Can I ship Regira DLLs inside my commercial product?** Yes — the commercial license grants redistribution in compiled form as part of your application ([clause 3](legal/REGIRA-COMMERCIAL-LICENSE.md)). The Apache-2.0 packages carry the standard Apache grant.
-- **Will license scanners flag Regira?** The Apache-2.0 packages carry a standard SPDX expression that every scanner recognizes. Only the nine commercial packages show a custom license file.
+- **Can a license stop my application?** No. No key state throws, disables a feature or throttles anything in the
+  packages. A missing or lapsed key in Production is a log warning and a Degraded health check.
+- **Do I need a key for development, tests or CI?** No, nor a license: evaluation, development and tests are free for
+  everyone. Outside Production a missing key is an information line.
+- **What happens when a key expires?** The releases built before the expiry date stay covered. Renew at
+  [regira.com/licensing](https://regira.com/licensing) to use the releases built after it.
+- **I run 6.6.3 or earlier.** Those releases enforce the terms they shipped with: up to 5 simple and 2 complex entity
+  registrations without a key, and a startup exception for a key past its expiry date and grace period. Any Regira
+  Entities key, a Community key included, lifts the registration limit there. 6.7.0 and later have no
+  runtime limits.
+- **How do I check what a service makes of my key?** Ask it: `get_license_status` on the MCP server, or
+  `GET /license/status` on the hosted Office API (`ILicenseStatusClient` in `Regira.Office.Clients`). Both answer for
+  any key — missing, expired or valid — with the customer, expiry date, whether the key is accepted and a one-line
+  reason.
+- **Can I ship Regira DLLs inside my commercial product?** Yes — the commercial license grants redistribution in
+  compiled form as part of your application ([section 7](legal/REGIRA-COMMERCIAL-LICENSE.md)), and the users of your
+  application need no license of their own. The Apache-2.0 packages carry the standard Apache grant.
+- **Will license scanners flag Regira?** The Apache-2.0 packages carry a standard SPDX expression that every scanner
+  recognizes. Only the seven Regira Entities packages show a custom license file.
 
 Questions: [b2b@regira.com](mailto:b2b@regira.com) or the [contact form](https://regira.com/contact).

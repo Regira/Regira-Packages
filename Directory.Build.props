@@ -30,7 +30,7 @@
         <Product>Regira packages</Product>
         <Copyright>Copyright (c) 2026 Regira bv. All rights reserved.</Copyright>
 
-        <!-- Licensing is split per package: the license-validating packages (flagged with
+        <!-- Licensing is split per package: the Regira Entities packages (flagged with
              RegiraLicenseEnforced in their csproj) ship the commercial license file, everything else
              is Apache-2.0 via SPDX expression. The property-level selection lives in
              Directory.Build.targets because it must see the csproj-set flag. -->
@@ -99,12 +99,12 @@
     </ItemGroup>
 
     <!-- Generate the stub README from the project's own metadata (PackageId/Description).
-         The License paragraph reflects whether this package actually validates a license key. -->
+         The License paragraph reflects whether this package is commercially licensed. -->
     <Target Name="RegiraGenerateReadme" BeforeTargets="GenerateNuspec"
             Condition="'$(RegiraLocalReadme)' == '' and '$(IsPackable)' != 'false'">
         <PropertyGroup>
-            <RegiraLicenseParagraph Condition="'$(RegiraLicenseEnforced)' == 'true'">Regira Commercial License. A free tier is included%3B a license key is required beyond the free-tier limits and is validated offline at startup. See the bundled REGIRA-COMMERCIAL-LICENSE.md, https://regira.com/licensing, or contact b2b@regira.com.</RegiraLicenseParagraph>
-            <RegiraLicenseParagraph Condition="'$(RegiraLicenseEnforced)' != 'true'">Apache License 2.0. This package contains no license validation and no runtime limits. A few companion packages are commercially licensed with a free tier — see https://regira.github.io/Regira-Packages/licensing.html.</RegiraLicenseParagraph>
+            <RegiraLicenseParagraph Condition="'$(RegiraLicenseEnforced)' == 'true'">Regira Commercial License. Free under the Community terms for individuals, open source, education, non-profits and small organizations%3B other organizations need a plan. Nothing is limited at runtime: the license state is reported in the logs and an optional health check. See the bundled REGIRA-COMMERCIAL-LICENSE.md, https://regira.com/licensing, or contact b2b@regira.com.</RegiraLicenseParagraph>
+            <RegiraLicenseParagraph Condition="'$(RegiraLicenseEnforced)' != 'true'">Apache License 2.0. This package has no runtime limits. The Regira Entities packages are commercially licensed, free under the Community terms — see https://regira.github.io/Regira-Packages/licensing.html.</RegiraLicenseParagraph>
             <RegiraReadmeText># $(PackageId)%0A%0A$(Description)%0A%0A## Installation%0A%0A```sh%0Adotnet add package $(PackageId)%0A```%0A%0A## Links%0A%0A- Documentation: https://regira.github.io/Regira-Packages/%0A- Homepage: https://regira.com%0A- Source: https://github.com/Regira/Regira-Packages%0A- AI agents: connect the Regira MCP server at https://mcp.regira.com/mcp for docs search, examples and scaffolding guidance%0A%0A## License%0A%0A$(RegiraLicenseParagraph)</RegiraReadmeText>
         </PropertyGroup>
         <MakeDir Directories="$(MSBuildProjectDirectory)\obj\regira-readme" />

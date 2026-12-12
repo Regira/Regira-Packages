@@ -8,15 +8,15 @@ HTTP clients for the hosted Regira Office API, so an application uses [Regira Of
 <PackageReference Include="Regira.Office.Clients" Version="6.*" />
 ```
 
-Without a key, calls fall under the rate-limited free tier of the hosted services.
+Without a key, calls fall under the hosted services' rate limit for calls without one.
 
 ## Documentation
 
 - [Regira Office](https://regira.github.io/Regira-Packages/src/Common.Office/) — the Office modules and the interfaces these clients implement
-- [Licensing](https://regira.github.io/Regira-Packages/licensing.html) — the free-tier limits, registering a key with `UseRegira`, and checking it with `ILicenseStatusClient`
+- [Licensing](https://regira.github.io/Regira-Packages/licensing.html) — the hosted services' rate limits, registering a key with `UseRegira`, and checking it with `ILicenseStatusClient`
 - [Word through the Office API](https://regira.github.io/Regira-Packages/src/Common.Office/docs/word/#office-api) — what `WordClient` sends, and the page settings the API's conversion does not take: orientation and margins
 - [Word.Gotenberg beside the Office clients](https://regira.github.io/Regira-Packages/src/Common.Office/docs/word/#wordgotenberg) — converting Word documents with a Gotenberg server while the Office API serves the rest
 
 ## License
 
-Regira Commercial License, with a free tier that applies automatically — no key is needed within its limits. A license key removes the limits; the hosted service checks the key each call carries. See the [license text](https://github.com/Regira/Regira-Packages/blob/main/legal/REGIRA-COMMERCIAL-LICENSE.md) and the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html); keys are available at [regira.com/licensing](https://regira.com/licensing).
+Apache License 2.0 — this package has no runtime limits; the hosted service applies its own to the key each call carries. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). Regira Entities is commercially licensed, free under the Community terms; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).

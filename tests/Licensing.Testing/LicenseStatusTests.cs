@@ -147,7 +147,7 @@ public class LicenseStatusTests
     [Test]
     public void Messages_Describe_The_Key_Not_The_Host()
     {
-        // What happens to a rejected key differs per product (free tier on the hosted services, a refused start
+        // What happens to a rejected key differs per product (free tier on the hosted services, a log line
         // in-process), so the shared message must not promise either.
         var otherProduct = Paid(Now.AddYears(1));
         otherProduct.Products = ["regira.entities"];

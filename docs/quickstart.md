@@ -1,6 +1,6 @@
 # Quickstart — a CRUD API in five minutes
 
-This walkthrough goes from an empty folder to a working entity CRUD/REST API on the Regira Entities stack. It stays inside the free tier (two simple registrations; the limit is 5 simple + 2 complex — see [licensing](../licensing.md)).
+This walkthrough goes from an empty folder to a working entity CRUD/REST API on the Regira Entities stack. It needs no license key: outside Production a missing key is an information line (see [licensing](../licensing.md)).
 
 > Prefer AI-assisted setup? Connect the [MCP server](../README.md#connect-the-mcp-server-recommended) and ask your agent to scaffold this instead — `get_bootstrap_guide` serves the full workflow.
 
@@ -65,7 +65,7 @@ builder.Services.AddControllers();
 
 builder.Services
     .AddDbContext<ShopContext>(db => db.UseSqlite("Data Source=shop.db;Foreign Keys=True"))
-    .UseRegira(builder.Configuration)                  // license keys from Regira:LicenseKeys; free tier without
+    .UseRegira(builder.Configuration)                  // license keys from Regira:LicenseKeys; optional
     .UseEntities<ShopContext>(o => o.UseDefaults())    // interceptors + conventions auto-wired
     .For<Category>()
     .For<Product>();
@@ -111,4 +111,4 @@ Your API now serves CRUD endpoints at `/categories` and `/products`. Add the Ope
 - [Web endpoints](../src/Common.Entities/docs/web-endpoints.md) — the generated API surface, paging defaults
 - [Practical examples](../src/Common.Entities/docs/examples.md) — a full webshop scenario
 - [Samples & demos](../README.md#samples--demos) — sample repos and live apps built on these packages
-- [Licensing](../licensing.md) — what is free, what needs a key
+- [Licensing](../licensing.md) — Community and Commercial, and what each key state logs

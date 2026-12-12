@@ -13,7 +13,7 @@
     <NoWarn>1701;1702;1591</NoWarn>
     <Version>6.7.0</Version>
     <RegiraLicenseEnforced>true</RegiraLicenseEnforced>
-    <Description>Entity Framework Core integration for the Regira entity framework. Free tier included — a license key removes the free-tier limits.</Description>
+    <Description>Entity Framework Core integration for the Regira entity framework.</Description>
     <PackageTags>regira;entities;efcore;entityframework;repository;dbcontext;persistence;crud</PackageTags>
   </PropertyGroup>
   <!-- AI instruction files -->

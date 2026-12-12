@@ -132,6 +132,11 @@ nuget.org** — never overwritten or reused.
 - **Bump only packages you changed.** The number you write is provisional — the release tooling
   re-versions dependents at publish (run from outside this repo) — but follow the rules above so a
   changed package is publishable at any moment.
+- **The release tooling stamps the release date** into every assembly it packs, as
+  `AssemblyMetadata("RegiraReleaseDate")` (`Directory.Build.targets` adds it when the `RegiraReleaseDate`
+  property is set). That date decides which license keys cover the release
+  ([licensing.md](licensing.md#which-releases-a-key-covers)). A Release build or pack of your own carries no
+  date, and every key covers it, so a package for nuget.org comes from the release tooling only.
 - **Record every shipped change in [CHANGELOG.md](CHANGELOG.md)** in the same change: one bullet under
   `## Unreleased` — `` `PackageId` x.y.z — one-line summary``. Don't date the heading; the release does.
 - **The release consolidates the Unreleased block as it dates it**, because the block becomes the release

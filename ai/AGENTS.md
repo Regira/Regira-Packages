@@ -17,7 +17,7 @@ than its one-liner.
 
 | # | Phase | Do | Checkpoint |
 |---|-------|----|------------|
-| 0 | Classify | List top-level entities, their owned collections, and the auth mode. Owned rows are configured through the parent's `Related(...)` — they are not entities, cost no registration slot, and get no controller. | Free tier fits: 5 simple + 2 complex registrations |
+| 0 | Classify | List top-level entities, their owned collections, and the auth mode. Owned rows are configured through the parent's `Related(...)` — they are not entities, get no `.For<>()` and no controller. | Every entity marked simple or complex, every owned collection named |
 | 1 | Probe | `dotnet --version`, `node -v`, `npm -v`, `git --version` | All four resolve |
 | 2 | API host | `project.setup` (a section of `Regira.Setup` — `get_package(id: "Regira.Setup", section: "project.setup")`) → host, `DbContext`, `UseEntities<TContext>(e => e.UseDefaults())`, `ConfigureDefaultJsonOptions()`. **Settle the route prefix now** — for controllers `opts.UseCentralRoutePrefix(new RouteAttribute("api"))` from `Regira.Web.Routing`, for mapped entity endpoints `app.MapEntityEndpoints(o => o.Prefix = "api")`, or none: the SPA's config, its axios base and the dev proxy all have to agree with it, and changing it after phase 4 re-verifies every URL | `dotnet build` clean; `/openapi/v1.json` served |
 | 3 | Register | One `.For<>()` per top-level entity; one `e.Related(...)` per owned collection | Every startup **warning** answered — an ignored `?q=` or an out-of-scope global filter is a defect, not noise (informational lines are expected; a custom `Filter(...)` that never reads `so.Q` gets a `?q=` warning of its own: read it there with `FilterQ` or `EF.Functions.Like` (a `string.Contains` is case-sensitive on SQLite), or the keyword box does nothing). Four may stand by design, since the validators read the model's shape and registrations, not your DTOs, queries or custom services: a dual write path whose parent input DTO leaves the collection out, an archivable parent whose dependents' reads never join it, and the `?q=` warning for an entity whose own repository or service reads `Q` (the Identity-users and Virtual-entity blueprints), and the `?q=` warning for an entity with no text to search (a per-user cart) — note the reason beside the registration. On `net10.0`, EF's `PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning` is expected for an aggregate parent — see `entities.instructions` Step 11 |
@@ -82,7 +82,7 @@ The local file-extraction system (`dotnet build` → `.regira/instructions/`) re
 Run this checklist before any code generation:
 
 - [ ] **The app's `AGENTS.md`:** in an existing app, it was read first. A new app gets one, with `.mcp.json` and `CLAUDE.md`, once its template and packages are chosen (*The app's own AGENTS.md*)
-- [ ] **If using licensed packages (e.g. `Regira.Entities.DependencyInjection`, `Regira.Office.Clients`):** on the **free tier, no `UseRegira()` call is needed** — free limits apply automatically. With license keys, store them under `Regira:LicenseKeys` and call `services.UseRegira(configuration)` **before** any module setup calls (e.g. `UseEntities()`). A single key can cover multiple products; add more keys to the array to combine them — the system picks the best per product (a key for the running major first, then paid over free). A key is valid for the major version it was issued for.
+- [ ] **If using Regira Entities or `Regira.Office.Clients`:** a license key is optional. Regira Entities limits nothing without one: in Production it logs a warning, elsewhere an information line. The hosted Office API rate-limits calls without a key. With keys, store them under `Regira:LicenseKeys` (user secrets or the environment, never a committed file) and call `services.UseRegira(configuration)` **before** any module setup calls (e.g. `UseEntities()`). A single key can cover multiple products; add more keys to the array to combine them.
 - [ ] **If MCP is configured:** used `get_package_toc` to discover section keys, `get_section_toc` to list headings, and `get_package` (with `section=` and optional `heading=`) to read the relevant guides for each installed Regira module — no build step required
 - [ ] **If MCP is not configured:** `dotnet restore` and `dotnet build` succeeded so installed Regira packages could extract their embedded `ai/*.md` files into `.regira/instructions/`, and that folder was checked for `*.instructions.md` files and relevant setup references at the solution root (a build of a single project extracts nothing — see *Default workflow* below)
 - [ ] Primary guides relevant to the selected modules (`project.setup.md`, `shared.setup.md`, matching `*.instructions.md`) had their core sections read before writing application code in that area, and deep references were consulted on demand — following the **minimum viable read** in *Guide loading rules* below
@@ -227,8 +227,7 @@ The template; leave out the lines that do not apply:
   instead of guessing it.
 - Packages, all on Regira <version>:
   - `<package>`: <what the app uses it for>
-- Entities: <n> simple and <n> complex registrations, <within the free tier | licensed: the key is the user secret
-  `Regira:LicenseKeys:0`>.
+- Entities: <n> simple and <n> complex registrations; license key <none | the user secret `Regira:LicenseKeys:0`>.
 - Front-end: `@regira/modules` <version>; <Vue: slices from `scaffold.mjs` under `src/entities/`; ejected components:
   <list> | none | React on `@regira/modules/react`: where the pages and services live>.
 
@@ -259,8 +258,7 @@ The template; leave out the lines that do not apply:
 ## Keep this file current
 
 Update this file in the same change when the app moves to the layered solution, adds a host or a second `DbContext`,
-adds, removes or upgrades a Regira package, goes beyond the free tier, or adds a service, a port, a secret or a
-deviation.
+adds, removes or upgrades a Regira package, or adds a service, a port, a secret or a deviation.
 ```
 
 ## Regira package routing

@@ -994,7 +994,7 @@ public class EntityServiceCollection<TContext>
 // Typed per-owner attachment registration — extension on the For<>() builder
 // (Regira.Entities.DependencyInjection.Attachments.EntityServiceBuilderExtensions).
 // Registers the typed read/write services, the link prepper, RelatedAttachments and DTO mapping,
-// plus a per-owner join entity (e.g. ProductAttachment). For slot cost see §License requirement.
+// plus a per-owner join entity (e.g. ProductAttachment), counted as a simple registration.
 // Usage: services.For<Product>(e => e.HasAttachments<AppDbContext, Product, ProductAttachment>(x => x.Attachments));
 public static class EntityServiceBuilderExtensions
 {

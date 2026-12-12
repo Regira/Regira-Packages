@@ -1,6 +1,6 @@
 # Regira.Licensing
 
-Offline license-key validation for the commercially licensed Regira packages. A key is an RSA-signed token verified against a public key embedded in the package, with no network call. `services.UseRegira(configuration)` (reads `Regira:LicenseKeys`) or `services.UseRegira(licenseKey)` registers each key as a `License`, writes its settings to the console (and through `ILogger` when the host starts) and reminds you when it nears expiry; the licensed packages then take the best license per product and validate it with `LicenseValidator`. With no key registered, the free tier applies.
+Offline license keys for Regira Entities and the hosted Regira services. A key is an RSA-signed token verified against a public key embedded in the package, with no network call. `services.UseRegira(configuration)` (reads `Regira:LicenseKeys`) or `services.UseRegira(licenseKey)` registers each key as a `License`, writes its settings to the console (and through `ILogger` when the host starts) and reminds you when it nears expiry. A key it cannot read is left out and reported as an error, never thrown. `LicenseValidator.GetReleaseStatus` tells what a key covers for one release, which Regira Entities logs at startup; `LicenseValidator.GetStatus` is the check the hosted services run on each call's key.
 
 Keep the keys in configuration: user-secrets in development, the environment or a key vault in production. `Regira:LicenseKeys` is an array:
 
@@ -22,9 +22,9 @@ Regira.Entities.DependencyInjection and Regira.Office.Clients depend on this pac
 
 ## Documentation
 
-- [Licensing](https://regira.github.io/Regira-Packages/licensing.html) — which packages are licensed, the free-tier limits, trial and commercial keys, and expiry
+- [Licensing](https://regira.github.io/Regira-Packages/licensing.html) — which packages are licensed, Community and Commercial, what a release does with its key, and which releases a key covers
 - [Registering a key](https://regira.github.io/Regira-Packages/licensing.html#registering-a-key) — `UseRegira` from configuration or with explicit keys
 
 ## License
 
-Regira Commercial License, with a free tier that applies automatically — no key is needed within its limits. A license key removes the limits and is validated fully offline. See the [license text](https://github.com/Regira/Regira-Packages/blob/main/legal/REGIRA-COMMERCIAL-LICENSE.md) and the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html); keys are available at [regira.com/licensing](https://regira.com/licensing).
+Apache License 2.0 — this package has no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). Regira Entities is commercially licensed, free under the Community terms; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).

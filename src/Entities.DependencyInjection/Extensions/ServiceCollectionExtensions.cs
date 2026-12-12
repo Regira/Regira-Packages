@@ -18,9 +18,9 @@ public static class ServiceCollectionExtensions
     {
         var options = new EntityServiceCollectionOptions(services);
         configure?.Invoke(options);
-        // License validation is deferred: For<>() checks the limit once the free tier is exceeded
         services.TryAddSingleton(services);
-        services.RegisterTierStartupLogger();
+        // For<>() counts each registered entity type; the tally and the license line are logged at host start
+        services.RegisterLicenseStartupLogger();
         services.RegisterLastConfigured(options.PageSizeConfigured, new EntityListOptions { DefaultPageSize = options.DefaultPageSize, MaxPageSize = options.MaxPageSize });
         services.RegisterLastConfigured(options.QueryBehaviorConfigured, new EntityQueryOptions { DefaultArchivedFilter = options.DefaultArchivedFilter });
         services.RegisterLastConfigured(options.ReadBehaviorConfigured, new EntityReadOptions { RefetchAfterSave = options.RefetchAfterSave });
@@ -70,10 +70,10 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// Registers the per-collection <see cref="EntityLicenseValidator"/> as a singleton and the
-    /// <see cref="EntityLicenseStartupLogger"/> hosted service so the tier/registration tally is logged
-    /// exactly once at host start. <c>TryAdd*</c> keeps repeated <c>UseEntities()</c> calls from double-logging.
+    /// <see cref="EntityLicenseStartupLogger"/> hosted service so the registration tally and the license line are
+    /// logged exactly once at host start. <c>TryAdd*</c> keeps repeated <c>UseEntities()</c> calls from double-logging.
     /// </summary>
-    private static void RegisterTierStartupLogger(this IServiceCollection services)
+    private static void RegisterLicenseStartupLogger(this IServiceCollection services)
     {
         services.TryAddSingleton(EntityLicenseValidator.For(services));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, EntityLicenseStartupLogger>());

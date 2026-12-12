@@ -435,7 +435,7 @@ e.Related(
 The nested sync runs **per level-1 row**, matched to its original by `Id`, and diffs that row's
 sub-collection the same way the outer sync diffs level 1 (rows of a *new* level-1 item are all
 tracked as added). Deeper levels nest the same way. Neither level needs its own `.For<>()`,
-controller, budget slot, or a hand-written prepper — write a prepper only for logic beyond
+controller or a hand-written prepper — write a prepper only for logic beyond
 collection syncing.
 
 **See:** `get_package(id: "Regira.Entities", section: "blueprints", heading: "Stakeholders")` for the
@@ -583,7 +583,7 @@ configuration in [`entities.examples.md`](./entities.examples.md) → Attachment
 `WithOne()`. So on an `IArchivable` owner the mirrored filter does not compile until you add the
 navigation yourself. This is a common intersection, not an edge case: soft delete belongs on aggregate
 parents, which are exactly the entities that own files, and the per-owner link is always separately
-registered (it costs its own simple slot).
+registered (as a simple registration of its own).
 
 Three edits, in this order:
 
@@ -671,7 +671,7 @@ await service.SaveChanges();      // base controllers SaveChanges for you; direc
 
 > **Toggling a join/link row?** A row managed via `e.Related()` is *owned* by the parent, but it can still get its own PATCH route. Two supported ways:
 >
-> **1. Give the child its own `.For<>()` + controller** (costs a budget slot, gets the full endpoint set):
+> **1. Give the child its own `.For<>()` + controller** (one more registration, with the full endpoint set):
 > ```csharp
 > e.For<ProductTag, int, ProductTagSearchObject>(/* … */);
 > // class ProductTagController : EntityControllerBase<ProductTag, int, ProductTagSearchObject, ProductTagDto, ProductTagInputDto>;
@@ -680,7 +680,7 @@ await service.SaveChanges();      // base controllers SaveChanges for you; direc
 > ✅ Safe **as long as the parent's `TInputDto` does not carry the collection.** With it `null`, the parent's sync short-circuits and never touches these rows, so the toggle is authoritative. Startup validation still warns (it can't inspect DTO shapes) — expected here.
 > ⚠️ If the parent *does* send the collection, its next save re-diffs and reverts the toggle. Remove the collection from the parent's input DTO, or drop one of the two registrations.
 >
-> **2. Hand-write a minimal PATCH controller, no `.For<>()`** — when you only need the toggle, not a whole endpoint set. No second registration means **no budget slot and no validator warning**; inject the `DbContext` directly:
+> **2. Hand-write a minimal PATCH controller, no `.For<>()`** — when you only need the toggle, not a whole endpoint set. No second registration means **no validator warning**; inject the `DbContext` directly:
 > <!-- no-compile -->
 > ```csharp
 > [HttpPatch("product-tags/{id:int}/active")]

@@ -15,7 +15,7 @@
     <NoWarn>1701;1702;1591;AD0001</NoWarn>
     <Version>6.7.0</Version>
     <RegiraLicenseEnforced>true</RegiraLicenseEnforced>
-    <Description>REST/CRUD Web API for Regira entities: list, search, filter, sort and paging endpoints, as EntityControllerBase controllers or mapped minimal-API endpoints (MapEntityEndpoints). Top-level web entry point — brings the DependencyInjection and EF Core packages transitively. Free tier included — a license key removes the free-tier limits.</Description>
+    <Description>REST/CRUD Web API for Regira entities: list, search, filter, sort and paging endpoints, as EntityControllerBase controllers or mapped minimal-API endpoints (MapEntityEndpoints). Top-level web entry point — brings the DependencyInjection and EF Core packages transitively.</Description>
     <PackageTags>regira;entities;web;aspnetcore;api;rest;endpoints;controllers;minimal-api;http;crud-api;web-api;openapi</PackageTags>
   </PropertyGroup>
   <!-- AI instruction files -->

@@ -13,7 +13,7 @@
     <NoWarn>1701;1702;1591</NoWarn>
     <Version>6.7.0</Version>
     <RegiraLicenseEnforced>true</RegiraLicenseEnforced>
-    <Description>HTTP-neutral entity operations for Regira entities: details, list, search, save, patch and delete as requests sent through IEntitySender, with the paging, refetch-after-save and DTO mapping the generated endpoints apply. The controllers send through it, and so can jobs, seeders and a consumer's own endpoints. Free tier included — a license key removes the free-tier limits.</Description>
+    <Description>HTTP-neutral entity operations for Regira entities: details, list, search, save, patch and delete as requests sent through IEntitySender, with the paging, refetch-after-save and DTO mapping the generated endpoints apply. The controllers send through it, and so can jobs, seeders and a consumer's own endpoints.</Description>
     <PackageTags>regira;entities;mediator;requests;handlers;pipeline;operations</PackageTags>
   </PropertyGroup>
   <ItemGroup>

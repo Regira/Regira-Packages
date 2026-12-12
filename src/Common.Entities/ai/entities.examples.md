@@ -7,7 +7,7 @@
 
 *Treat these as working patterns, not drop-in files.*
 
-> **Slot budget.** This domain fits the free tier (2 complex / 5 simple): Product and Order are *complex* (typed `SortBy`/`Includes`); Category, Customer, and Supplier are *simple*. Category stays simple yet still eager-loads its parent/child hierarchy through the untyped `Includes` overload — the lever that keeps relation-loading entities off the complex budget. Tier rules: [§License requirement](./entities.instructions.md#license-requirement).
+> **Classification.** Product and Order are *complex* (typed `SortBy`/`Includes`); Category, Customer, and Supplier are *simple*. Category stays simple yet still eager-loads its parent/child hierarchy through the untyped `Includes` overload — a relation that loads unconditionally needs no typed `Includes`. Definitions: [§Step 0](./entities.instructions.md#step-0--classify-every-entity-before-scaffolding).
 
 ## Structure
 
@@ -166,7 +166,7 @@ public class CategoryProcessor(WebshopDbContext dbContext) : IEntityProcessor<Ca
 
 // Entities/Categories/CategoryServiceConfiguration.cs
 public static EntityServiceCollection<WebshopDbContext> AddCategories(this IEntityServiceCollection<WebshopDbContext> services)
-    // Simple registration (1 simple slot) — the untyped Includes overload still eager-loads the hierarchy.
+    // Simple registration — the untyped Includes overload still eager-loads the hierarchy.
     => services.For<Category, int, CategorySearchObject>(e =>
     {
         e.Filter((query, so) =>
@@ -665,7 +665,7 @@ public class OrderController : EntityControllerBase<Order, OrderSearchObject, En
 ### Sortable owned child with a per-row toggle
 
 An owned child that is **reorderable** *and* has a **per-row flag the user flips independently** (a checklist item, a
-task line, an enabled/disabled join row). `Related()` keeps it owned — no `.For<>()`, no controller, no budget slot.
+task line, an enabled/disabled join row). `Related()` keeps it owned — no `.For<>()`, no controller.
 
 **Ownership follows write cardinality.** `SortOrder` is only meaningful relative to siblings, so reordering is a
 collection-level write and travels on the parent's input DTO. `IsDone` changes one row in isolation, so it gets its
@@ -1061,7 +1061,7 @@ services.UseEntities<WebshopDbContext>(options =>
 > **Two registrations, two jobs — you need both.** `WithAttachments(factory)` registers the *shared*
 > `Attachment` entity, the file store and the bytes→file primer. `HasAttachments<…>(x => x.Attachments)` — chained on
 > the owner's `For<>()` builder — registers the *typed* per-owner read/write services, the link prepper and
-> the DTO mapping, plus a per-owner join entity. Slot cost: [§License requirement](./entities.instructions.md#license-requirement).
+> the DTO mapping, plus a per-owner join entity, which the startup line counts as a simple registration.
 
 <!-- no-compile -->
 ```csharp

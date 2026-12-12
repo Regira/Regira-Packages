@@ -13,7 +13,7 @@
     <NoWarn>1701;1702;1591</NoWarn>
     <Version>6.7.0</Version>
     <RegiraLicenseEnforced>true</RegiraLicenseEnforced>
-    <Description>FluentValidation integration for Regira entity validation: AbstractValidator rules run in the entity write pipeline. Free tier included — a license key removes the free-tier limits.</Description>
+    <Description>FluentValidation integration for Regira entity validation: AbstractValidator rules run in the entity write pipeline.</Description>
     <PackageTags>regira;entities;validation;fluentvalidation</PackageTags>
   </PropertyGroup>
   <ItemGroup>

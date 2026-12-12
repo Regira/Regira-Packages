@@ -14,12 +14,13 @@ namespace Regira.Licensing.Services;
 public static class LicenseValidator
 {
     /// <summary>
-    /// How long a key keeps validating after its expiry date. Gives the owner time to renew after the
-    /// startup warning (see <see cref="IsPastExpiry"/>) instead of failing the application on the day
-    /// itself. That a grace period exists is public; its length is deliberately neither documented nor
-    /// configurable, so it can change between versions without becoming part of the license terms.
+    /// How long a hosted product (<see cref="GetStatus"/>) keeps accepting a key after its expiry date, so a late
+    /// renewal does not drop a production integration to the free tier on the day itself. In-process products read
+    /// <see cref="GetReleaseStatus"/>, where the release date decides and no grace period applies. That a grace
+    /// period exists is public; its length is deliberately neither documented nor configurable, so it can change
+    /// between versions without becoming part of the license terms.
     /// </summary>
-    internal static readonly TimeSpan ExpiryGracePeriod = TimeSpan.FromDays(14);
+    internal static readonly TimeSpan ExpiryGracePeriod = TimeSpan.FromDays(30);
 
     /// <summary>
     /// Overrides the embedded public key during testing. Set via InternalsVisibleTo in test assemblies.
@@ -32,7 +33,7 @@ public static class LicenseValidator
     }
 
     /// <summary>
-    /// How far ahead of the expiry date <c>UseRegira</c> starts reminding the owner to renew.
+    /// How far ahead of the expiry date a key is reported as <see cref="LicenseState.ExpiringSoon"/>.
     /// </summary>
     public static readonly TimeSpan RenewalReminderPeriod = TimeSpan.FromDays(14);
 
@@ -50,6 +51,17 @@ public static class LicenseValidator
     /// <summary>The license expired and the <see cref="ExpiryGracePeriod"/> after it has run out too.</summary>
     internal static bool IsRefusedAsExpired(License license, DateTimeOffset now)
         => license.ExpiresAt is { } expiresAt && expiresAt + ExpiryGracePeriod < now;
+
+    /// <summary>
+    /// Whether <paramref name="license"/> covers the release built on <paramref name="releaseDate"/> of a product
+    /// running as <paramref name="majorVersion"/>. A key with an expiry date covers every release built on or before
+    /// that date, whatever its major version; a key without one (a lifetime key) covers its own major. A build
+    /// without a release date is covered.
+    /// </summary>
+    internal static bool CoversRelease(License license, DateOnly? releaseDate, int majorVersion)
+        => license.ExpiresAt is { } expiresAt
+            ? releaseDate is not { } released || released <= DateOnly.FromDateTime(expiresAt.UtcDateTime)
+            : license.IsValidForMajor(majorVersion);
 
     /// <summary>
     /// Validates a DI-resolved <see cref="License"/> for the given product code.
@@ -90,20 +102,100 @@ public static class LicenseValidator
     }
 
     /// <summary>
-    /// Describes what <paramref name="productCode"/> makes of <paramref name="licenseKey"/> without throwing:
-    /// a missing, unreadable, foreign, expired or valid key each map to a <see cref="LicenseState"/> with a
+    /// Describes what a hosted product (an API, the MCP server) makes of <paramref name="licenseKey"/> without
+    /// throwing: a missing, unreadable, foreign, expired or valid key each map to a <see cref="LicenseState"/> with a
     /// one-sentence message. Products expose this so a consumer can ask about a key that no longer works.
     /// <paramref name="requiredMajorVersion"/> mirrors the same argument of <see cref="Validate(string?, string, int?)"/>:
-    /// pass it where the product passes it, so the two views of one key agree. The message describes the key only. What a product does with a key it does not accept differs — the
-    /// hosted services fall back to the free tier, in-process modules refuse to start — so that part is the
-    /// product's to add.
+    /// pass it where the product passes it, so the two views of one key agree. The message describes the key only;
+    /// what a host does with a key it does not accept (fall back to the free tier) is the host's to add.
+    /// In-process products read <see cref="GetReleaseStatus"/> instead.
     /// </summary>
     public static LicenseStatus GetStatus(string? licenseKey, string productCode, int? requiredMajorVersion = null, DateTimeOffset? now = null)
     {
         var at = now ?? DateTimeOffset.UtcNow;
         var (state, license, parseError) = Evaluate(licenseKey, productCode, requiredMajorVersion, at);
-        var status = new LicenseStatus { ProductCode = productCode, State = state };
+        var status = Describe(productCode, state, license, parseError, at);
+        if (license == null)
+        {
+            return status;
+        }
 
+        var expiry = license.ExpiresAt?.ToString("yyyy-MM-dd");
+        status.Message = state switch
+        {
+            LicenseState.NotAccepted => NotAcceptedMessage(productCode),
+            LicenseState.Expired => $"The license key expired on {expiry} and is no longer accepted. Renew at {RenewUrl}",
+            LicenseState.VersionMismatch => $"The license key is for {DescribeVersion(license)} but version {requiredMajorVersion!.Value}.x is required. Renew at {RenewUrl}",
+            LicenseState.ExpiredInGrace => $"The license key expired on {expiry}. It is still accepted for a grace period but will stop working soon. Renew now at {RenewUrl}",
+            LicenseState.ExpiringSoon => $"{ExpiresIn(status, expiry)} Renew now at {RenewUrl}",
+            _ => ValidMessage(expiry)
+        };
+        return status;
+    }
+
+    /// <summary>
+    /// Describes what an in-process product makes of <paramref name="licenseKey"/> for the release it runs: the
+    /// release built on <paramref name="releaseDate"/>, as major version <paramref name="majorVersion"/>. A key with an
+    /// expiry date covers every release built on or before that date, so the result never changes while an
+    /// application runs; <paramref name="now"/> only marks a key as <see cref="LicenseState.ExpiringSoon"/>.
+    /// A key without an expiry date (a lifetime key) covers its own major version. No grace period applies, and the
+    /// states this method returns are <see cref="LicenseState.Missing"/>, <see cref="LicenseState.Invalid"/>,
+    /// <see cref="LicenseState.NotAccepted"/>, <see cref="LicenseState.Expired"/> (the release was built after the
+    /// expiry date), <see cref="LicenseState.VersionMismatch"/> (a lifetime key for another major),
+    /// <see cref="LicenseState.ExpiringSoon"/> and <see cref="LicenseState.Valid"/>.
+    /// </summary>
+    public static LicenseStatus GetReleaseStatus(string? licenseKey, string productCode, DateOnly? releaseDate, int majorVersion, DateTimeOffset? now = null)
+    {
+        var at = now ?? DateTimeOffset.UtcNow;
+        var (read, license, parseError) = Read(licenseKey, productCode);
+        var state = read ?? (!CoversRelease(license!, releaseDate, majorVersion)
+            ? license!.ExpiresAt is null ? LicenseState.VersionMismatch : LicenseState.Expired
+            : IsExpiringSoon(license!, at) ? LicenseState.ExpiringSoon
+            : LicenseState.Valid);
+        var status = Describe(productCode, state, license, parseError, at);
+        if (license == null)
+        {
+            return status;
+        }
+
+        var expiry = license.ExpiresAt?.ToString("yyyy-MM-dd");
+        status.Message = state switch
+        {
+            LicenseState.NotAccepted => NotAcceptedMessage(productCode),
+            LicenseState.Expired => $"The license key expired on {expiry}, before this release was built ({releaseDate:yyyy-MM-dd}). It covers releases up to {expiry}; renew at {RenewUrl} to use this one.",
+            LicenseState.VersionMismatch => $"The license key is for {DescribeVersion(license)} and does not cover version {majorVersion}.x. Renew at {RenewUrl}",
+            LicenseState.ExpiringSoon => $"{ExpiresIn(status, expiry)} Renew at {RenewUrl} by then to keep receiving new releases.",
+            _ when IsPastExpiry(license, at) => $"The license key expired on {expiry}. It covers every release built up to that date, this one included; renew at {RenewUrl} for newer releases.",
+            _ => ValidMessage(expiry)
+        };
+        return status;
+    }
+
+    private const string RenewUrl = "https://regira.com/licensing";
+
+    private static string DescribeVersion(License license)
+        => license.MajorVersion is { } major ? $"version {major}.x" : "an unreadable version";
+
+    private static string NotAcceptedMessage(string productCode)
+        => $"The license key does not cover '{productCode}'. Verify your license at {RenewUrl}";
+
+    private static string ExpiresIn(LicenseStatus status, string? expiry)
+        => $"The license key expires in {status.DaysUntilExpiry} day{(status.DaysUntilExpiry == 1 ? "" : "s")}, on {expiry}.";
+
+    private static string ValidMessage(string? expiry)
+        => expiry is null ? "The license key is valid and never expires." : $"The license key is valid until {expiry}.";
+
+    /// <summary>The states a product accepts a key in, the one list both <see cref="Validate(string?, string, int?)"/> and <see cref="GetStatus"/> read.</summary>
+    private static bool IsAccepted(LicenseState state)
+        => state is LicenseState.ExpiredInGrace or LicenseState.ExpiringSoon or LicenseState.Valid;
+
+    /// <summary>
+    /// The status fields both <see cref="GetStatus"/> and <see cref="GetReleaseStatus"/> fill the same way: the state,
+    /// what the key says about itself, and the message of a key that could not be read.
+    /// </summary>
+    private static LicenseStatus Describe(string productCode, LicenseState state, License? license, string? parseError, DateTimeOffset at)
+    {
+        var status = new LicenseStatus { ProductCode = productCode, State = state };
         if (license == null)
         {
             status.Message = state == LicenseState.Missing
@@ -124,36 +216,14 @@ public static class LicenseValidator
             var days = (expiresAt - at).TotalDays;
             status.DaysUntilExpiry = (int)(days >= 0 ? Math.Ceiling(days) : Math.Floor(days));
         }
-
-        var expiry = license.ExpiresAt?.ToString("yyyy-MM-dd");
-        status.Message = state switch
-        {
-            LicenseState.NotAccepted => $"The license key does not cover '{productCode}'. Verify your license at {RenewUrl}",
-            LicenseState.Expired => $"The license key expired on {expiry} and is no longer accepted. Renew at {RenewUrl}",
-            LicenseState.VersionMismatch => $"The license key is for {DescribeVersion(license)} but version {requiredMajorVersion!.Value}.x is required. Renew at {RenewUrl}",
-            LicenseState.ExpiredInGrace => $"The license key expired on {expiry}. It is still accepted for a short grace period but will stop working soon. Renew now at {RenewUrl}",
-            LicenseState.ExpiringSoon => $"The license key expires in {status.DaysUntilExpiry} day{(status.DaysUntilExpiry == 1 ? "" : "s")}, on {expiry}. Renew now at {RenewUrl}",
-            _ => expiry is null
-                ? "The license key is valid and never expires."
-                : $"The license key is valid until {expiry}."
-        };
         return status;
     }
 
-    private const string RenewUrl = "https://regira.com/licensing";
-
-    private static string DescribeVersion(License license)
-        => license.MajorVersion is { } major ? $"version {major}.x" : "an unreadable version";
-
-    /// <summary>The states a product accepts a key in, the one list both <see cref="Validate(string?, string, int?)"/> and <see cref="GetStatus"/> read.</summary>
-    private static bool IsAccepted(LicenseState state)
-        => state is LicenseState.ExpiredInGrace or LicenseState.ExpiringSoon or LicenseState.Valid;
-
     /// <summary>
-    /// The one reading of a key that <see cref="Validate(string?, string, int?)"/> and <see cref="GetStatus"/> share:
-    /// its state for the product, and the license when the key could be read, or why it could not.
+    /// Reads <paramref name="licenseKey"/> for <paramref name="productCode"/>: the state when the key is missing,
+    /// unreadable or for another product, or null with the license when it is genuine and covers the product.
     /// </summary>
-    private static (LicenseState State, License? License, string? ParseError) Evaluate(string? licenseKey, string productCode, int? requiredMajorVersion, DateTimeOffset now)
+    private static (LicenseState? State, License? License, string? ParseError) Read(string? licenseKey, string productCode)
     {
         if (string.IsNullOrWhiteSpace(licenseKey))
         {
@@ -170,10 +240,26 @@ public static class LicenseValidator
             return (LicenseState.Invalid, null, ex.Message);
         }
 
-        var state = !license.Products.Any(p => string.Equals(p, productCode, StringComparison.OrdinalIgnoreCase)) ? LicenseState.NotAccepted
-            // a key that only just expired is still accepted for a while; UseRegira warned about it at startup
-            : IsRefusedAsExpired(license, now) ? LicenseState.Expired
-            : !license.IsValidForMajor(requiredMajorVersion) ? LicenseState.VersionMismatch
+        return license.Products.Any(p => string.Equals(p, productCode, StringComparison.OrdinalIgnoreCase))
+            ? (null, license, null)
+            : (LicenseState.NotAccepted, license, null);
+    }
+
+    /// <summary>
+    /// The one reading of a key that <see cref="Validate(string?, string, int?)"/> and <see cref="GetStatus"/> share:
+    /// its state for the product, and the license when the key could be read, or why it could not.
+    /// </summary>
+    private static (LicenseState State, License? License, string? ParseError) Evaluate(string? licenseKey, string productCode, int? requiredMajorVersion, DateTimeOffset now)
+    {
+        var (read, license, parseError) = Read(licenseKey, productCode);
+        if (read is { } readState)
+        {
+            return (readState, license, parseError);
+        }
+
+        var state = IsRefusedAsExpired(license!, now) ? LicenseState.Expired
+            // a key that only just expired is still accepted for a while, so a late renewal does not cut a host off
+            : !license!.IsValidForMajor(requiredMajorVersion) ? LicenseState.VersionMismatch
             : IsPastExpiry(license, now) ? LicenseState.ExpiredInGrace
             : IsExpiringSoon(license, now) ? LicenseState.ExpiringSoon
             : LicenseState.Valid;

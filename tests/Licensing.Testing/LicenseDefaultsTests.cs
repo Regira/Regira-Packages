@@ -1,3 +1,5 @@
+// The free Entities limits are obsolete (nothing reads them) but still describe a free License until 7.0.
+#pragma warning disable CS0618
 using Regira.Licensing.Models;
 using Regira.Licensing.Utilities;
 

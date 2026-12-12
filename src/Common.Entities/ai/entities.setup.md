@@ -34,7 +34,7 @@ Two layouts, one file set. An entity is always the same files under the same nam
 - **Growth:** the layered solution below moves each file into a layer project (DTOs to `Models`, processors to `Services`), and a file that mixes layers has to be split first.
 - **Finding and editing:** a type is found by its file name, and an agent reads and changes a small file without loading or touching its neighbours.
 
-Types that are small and always change together may share a file: an entity's DTOs and enums in a small app (within the free tier, 5 simple + 2 complex registrations, Checklist 0), or an enum only one class uses. Controllers and services keep a file each, and an app beyond the free tier keeps one type per file throughout, since it is built to grow and be reviewed. Nested types and `file`-scoped types stay in their file, as C# requires. Whatever the app chooses, it chooses once: every folder follows the same layout.
+Types that are small and always change together may share a file: an entity's DTOs and enums in a small app (up to about seven registered entities, Checklist 0), or an enum only one class uses. Controllers and services keep a file each, and a larger app keeps one type per file throughout, since it is built to grow and be reviewed. Nested types and `file`-scoped types stay in their file, as C# requires. Whatever the app chooses, it chooses once: every folder follows the same layout.
 
 ### Single project (default)
 
@@ -119,9 +119,9 @@ ambiguous (CS0104).
 
 ### Layered solution
 
-The shape of an application that has outgrown the free tier. The free budget (5 simple + 2 complex registrations — Checklist 0) fits a single project by construction: none of the triggers below pays for a split at that size, and dividing a free-tier app into layer projects adds `.csproj` files and buys nothing.
+The shape of a large application. A small domain (up to about seven registered entities — Checklist 0) fits a single project: none of the triggers below pays for a split at that size, and dividing a small app into layer projects adds `.csproj` files and buys nothing.
 
-Split the single project into one project per **technical layer** once the domain has outgrown the free tier **and** one of these applies:
+Split the single project into one project per **technical layer** once the domain has outgrown that size **and** one of these applies:
 
 - more than one host shares the domain — a second API, a worker, or a console tool that must stay independent of the web host (a seeding console alone does not qualify: the default setup seeds in the web host between `Build()` and `Run()`, and a console can reference the API project directly);
 - a second `DbContext` (accounts/identity in a context of their own — Identity in the domain's own `DbContext` is not a second context and does not call for a split);
@@ -175,7 +175,7 @@ DI has three levels, each a file in `Webshop.DependencyInjection`. The root also
 // Extensions/ServiceCollectionExtensions.cs — root: the one call every host makes
 public static IServiceCollection AddEntityServices(this IServiceCollection services, IConfiguration configuration)
     => services
-        .UseRegira(configuration)   // Regira.Licensing.DependencyInjection — paid tier: this app is past the free budget by definition
+        .UseRegira(configuration)   // Regira.Licensing.DependencyInjection — the license keys under Regira:LicenseKeys
         .AddDbContext<WebshopDbContext>(o => o.UseSqlite(configuration.GetConnectionString("Default")))
         .UseEntities<WebshopDbContext>(options =>
         {
@@ -203,7 +203,7 @@ public static EntityServiceCollection<WebshopDbContext> AddProducts(this IEntity
 **What does not change**
 
 - Every per-entity file keeps its name, content and `.For<>()` registration. Single project → layered is a move by suffix, not a rewrite: the entity and its plain domain enums (`OrderStatus.cs`), `*Dto.cs`, `*SearchObject.cs`, `*SortBy.cs`, `*Includes.cs` to `Models`; `*QueryBuilder.cs`, `*Normalizer.cs`, `*Manager.cs`, `*Processor.cs` to `Services`; `*ServiceConfiguration.cs` to `DependencyInjection`; `*Controller.cs` stays in the host.
-- The P4 signature rule (`this IEntityServiceCollection<TContext>` in, `EntityServiceCollection<TContext>` out) holds at all three levels, and the simple/complex budget (Checklist 0) counts the same entities.
+- The P4 signature rule (`this IEntityServiceCollection<TContext>` in, `EntityServiceCollection<TContext>` out) holds at all three levels, and the simple/complex classification (Checklist 0) covers the same entities.
 - P2–P4 apply as written: the web host still calls `ConfigureDefaultJsonOptions()` and keeps its controllers; a console host references only `DependencyInjection` (§Packages, console row) and seeds per [`entities.instructions.md`](./entities.instructions.md#seeding-via-ientityservice) — §Seeding via IEntityService.
 
 Controllers stay in the host; when a second host must serve the same endpoints, move `Controllers/` into a `Webshop.Web` class library (references `Regira.Entities.Web` + `DependencyInjection`) that both hosts reference.
@@ -217,7 +217,7 @@ layer below the host needs them.
 
 ## Checklist
 
-0. **Plan the simple/complex split first.** Mark every entity *simple* or *complex* **before** scaffolding — it sets each entity's endpoints and controller generics, and the free-tier budget. Definitions, the decision table, and a worked budget example: [entities.instructions §Step 0](./entities.instructions.md#step-0--classify-every-entity-before-scaffolding).
+0. **Plan the simple/complex split first.** Mark every entity *simple* or *complex* **before** scaffolding — it sets each entity's endpoints and controller generics. Definitions, the decision table, and a worked example: [entities.instructions §Step 0](./entities.instructions.md#step-0--classify-every-entity-before-scaffolding).
 0.5. **Pin your EF Core provider to your target framework.** Regira's EF Core packages multi-target, so the provider you add (`Microsoft.EntityFrameworkCore.Sqlite`/`.SqlServer`/`Npgsql.EntityFrameworkCore.PostgreSQL`/…) **must match the EF Core major for your TFM**: **`net8.0`/`net9.0` → 9.x**, **`net10.0` → 10.x**, **`net11.0` → 11.x**. A mismatch builds cleanly but crashes on the first query — see [Troubleshooting](./entities.instructions.md#troubleshooting). For MySQL on `net10.0`, pick a provider with a 10.x release, such as `MySql.EntityFrameworkCore` 10.x (`options.UseMySQL(connectionString)`). It cannot read `DateOnly` or `TimeOnly` columns: store those through value converters in `ConfigureConventions` (`configurationBuilder.Properties<DateOnly>().HaveConversion<DateOnlyConverter>()`, with a `ValueConverter<DateOnly, DateTime>` of your own). `Regira.DAL.MySQL` (Dapper) and `Regira.DAL.MySQL.MySqlBackup` (dump and restore) are not EF Core providers.
 1. Create an ASP.NET Core Web API project — use the **`BasicApi`** template in the shared project setup guide (`get_package(id: "Regira.Setup", section: "project.setup")`) as the starting point.
 2. Add required packages to `.csproj`.
@@ -620,7 +620,7 @@ Create `Extensions/ServiceCollectionExtensions.cs`. The complete wiring pattern 
 `Add{Entities}()` body see [`entities.examples.md`](./entities.examples.md) — **Order + OrderLine entities**
 (`OrderServiceConfiguration.cs`).
 
-- Call `services.UseRegira(configuration)` **before** `UseEntities()` to apply paid license keys — omit for the free tier. See [§License requirement](./entities.instructions.md#license-requirement).
+- *(optional)* Call `services.UseRegira(configuration)` **before** `UseEntities()` to register license keys; nothing is limited without one. See [§License requirement](./entities.instructions.md#license-requirement).
 - Call `options.UseDefaults()` to register primers, global query filters, and normalizer services
 - Call `options.UseMapsterMapping()` (default) or `options.UseAutoMapper()` for DTO mapping
 - *(web apps with attachments)* Call `options.UseAttachmentUris()` (namespace `Regira.Entities.Web.Attachments.DependencyInjection`, package `Regira.Entities.Web`) and register `AddHttpContextAccessor()` so attachment DTOs get a resolved `Uri`. `Regira.Entities.DependencyInjection` does not reference ASP.NET Core, so this resolution is opt-in; without it the `Uri` is `null` (not an error). The `Uri` links to the owner's mapped download when `MapEntityEndpoints()` serves it, else to the `GetFile` action on the attachment entity's controller, so keep one of the two in place — a custom/replacement download route is not auto-discovered (the `Uri` stays `null`; use the download endpoint directly).
@@ -631,7 +631,7 @@ Create `Extensions/ServiceCollectionExtensions.cs`. The complete wiring pattern 
 
 <!-- no-compile -->
 ```csharp
-// Program.cs — paid keys only: register the license once, before any module setup. Omit on the free tier
+// Program.cs — optional: register the license keys once, before any module setup
 using Regira.Licensing.DependencyInjection; // UseRegira
 
 services.UseRegira(configuration);

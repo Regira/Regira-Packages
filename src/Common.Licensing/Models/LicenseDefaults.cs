@@ -31,6 +31,7 @@ public static class LicenseDefaults
     /// </summary>
     public static class Free
     {
+        [Obsolete("Regira Entities has no registration limit; nothing reads these values. They are removed in 7.0.")]
         public static class Entities { public const int Simple = 5, Complex = 2; }
         public static class Services { public const int Permit = 5, Window = 60, Queue = 0; }
         // 30/60s: the canonical agent bootstrap flow (bootstrap -> recommend -> toc -> section-toc ->
@@ -39,7 +40,8 @@ public static class LicenseDefaults
         public static class Mcp { public const int Permit = 30, Window = 60, Queue = 0; }
     }
 
-    /// <summary>Free-tier limits applied to <see cref="Products.Entities"/> licenses.</summary>
+    /// <summary>Free-tier limits once applied to <see cref="Products.Entities"/> licenses.</summary>
+    [Obsolete("Regira Entities has no registration limit; nothing reads these values. They are removed in 7.0.")]
     public static readonly IReadOnlyDictionary<string, int> EntityFreeLimits = new Dictionary<string, int>
     {
         ["entities.simple"]  = Free.Entities.Simple,

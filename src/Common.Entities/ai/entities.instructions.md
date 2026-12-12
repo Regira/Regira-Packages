@@ -21,14 +21,18 @@ Always prefer clear, conventional patterns over clever solutions. Default to the
 
 ## License requirement
 
-`Regira.Entities.DependencyInjection` validates a license key at startup (product code `regira.entities`). **The free tier needs no call — omit `UseRegira()` entirely.** To apply **paid** keys, register them **once** via `UseRegira()` before calling `UseEntities()`:
+`Regira.Entities.DependencyInjection` reads an optional license key at startup (product code `regira.entities`) and
+**limits nothing**: no number of registrations and no key state stops the application. Development, tests and CI need
+no key and no `UseRegira()` call. Who needs a key in Production, under the free Community terms or a Commercial plan, is
+on [regira.com/licensing](https://regira.com/licensing). To register keys, call `UseRegira()` **once**, before
+`UseEntities()`:
 
 <!-- no-compile -->
 ```csharp
 // Program.cs — before UseEntities
 using Regira.Licensing.DependencyInjection; // UseRegira
 
-services.UseRegira(configuration); // paid keys only — omit this line on the free tier
+services.UseRegira(configuration); // optional: the keys under Regira:LicenseKeys
 
 services.UseEntities<AppDbContext>(options =>
 {
@@ -37,9 +41,7 @@ services.UseEntities<AppDbContext>(options =>
 });
 ```
 
-Without a key, the **free tier** applies automatically — no configuration for dev/CI: **5 simple + 2 complex registrations**, two independent buckets (counted separately, not a shared pool of 7), one slot per distinct entity type, and one extra *simple* slot per attachment owner (the per-owner join entity via `HasAttachments`; the shared `Attachment` base via `WithAttachments` is free infrastructure, however many owners use it). Exceeding either bucket throws at startup naming the offenders. **Classify each entity and tally the budget before scaffolding — the decision table, the simple/complex definitions, and a worked example live in [§Step 0](#step-0--classify-every-entity-before-scaffolding), the canonical spot.**
-
-Store paid keys under `Regira:LicenseKeys` in configuration: user-secrets in development, the environment or a key vault in production. A single key can cover multiple products; add more keys to the array to combine them — the system picks the best per product (a key for the running major first, then paid over free). A key is valid for the major version it was issued for: `UseEntities` refuses a key for another major at startup. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
+Store keys under `Regira:LicenseKeys` in configuration: user-secrets in development, the environment or a key vault in production. A single key can cover multiple products; add more keys to the array to combine them. A key with an expiry date covers every release built on or before that date, whatever its major version; a key without one (a lifetime key) covers its own major version. When several keys cover `regira.entities`, one that covers the running release wins, then a paid key, then the latest expiry. A key that cannot be read is logged as an error and ignored, never thrown. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
 
 ```json
 { "Regira": { "LicenseKeys": [ "<your-license-key>" ] } }
@@ -49,9 +51,9 @@ Store paid keys under `Regira:LicenseKeys` in configuration: user-secrets in dev
 dotnet user-secrets set "Regira:LicenseKeys:0" "<key>"   # Regira__LicenseKeys__0 in the environment
 ```
 
-The keys are read when the first `For<>()` runs. A key that was not registered by then — `UseRegira()` after `UseEntities()`, a misspelled section, a single string under `LicenseKeys`, which must be an array, user secrets that were not loaded (an assembly built before `dotnet user-secrets init`, started with `--no-build`) — leaves the free tier, and the startup error opens with *No Regira license key covering regira.entities was registered*.
+A key that does not load — a misspelled section, a single string under `LicenseKeys`, which must be an array, user secrets that were not loaded (an assembly built before `dotnet user-secrets init`, started with `--no-build`) — counts as no key.
 
-`UseRegira` reports each registered key in one line, on the console when it runs and through `ILogger` (category `Regira.Licensing`, `Information`) when the host starts, so a file sink holds it too: `[Regira] License — Customer: … | Products: … | Version: 6 | Issued: … | Expires: … | Limits: …`. `Version` is the major the key is bound to: `any` for a key without a version, `unreadable` for a version that cannot be read. `UseEntities` then logs `Regira.Entities: n simple / n complex registered → tier = …`, the tier the registrations run under: registrations that fit the free limits report `free`, with a loaded key's own tier in brackets (`tier = free (fits the free limits; key: paid)`), so a key is not what makes such an app run.
+`UseRegira` reports each registered key in one line, on the console when it runs and through `ILogger` (category `Regira.Licensing`, `Information`) when the host starts, so a file sink holds it too: `[Regira] License — Customer: … | Products: … | Version: 6 | Issued: … | Expires: … | Limits: …`. `Version` is the major version in the key, which binds only a lifetime key: `any` for a key without a version, `unreadable` for a version that cannot be read. When the host starts, `UseEntities` logs the registrations as `Information` (category `Regira.Entities`), `Regira.Entities: 3 simple / 1 complex registered (simple: …; complex: …)`, and the license state (category `Regira.Licensing`), such as `Regira.Entities: paid license. The license key is valid until 2027-12-31.` Only Production warns: when no key covers the running release, once at startup and every 24 hours after; every other environment logs that as `Information`. `services.AddHealthChecks().AddRegiraLicense()` (namespace `Regira.Entities.DependencyInjection.Extensions`) reports the same state, Healthy or Degraded, never Unhealthy.
 
 ---
 
@@ -139,12 +141,12 @@ The two rules that are easy to get wrong and that `entities.setup.md` assumes yo
 
 ## Step 0 — Classify every entity before scaffolding
 
-> The canonical classification/budget spot — the card and §License requirement point here. Three decisions per
-> entity, then a budget tally. Do this for the **whole domain** before scaffolding anything.
+> The canonical classification spot — the card points here. Three decisions per entity. Do this for the **whole
+> domain** before scaffolding anything.
 >
 > | Decision | Pick | Consequence |
 > |---|---|---|
-> | **Addressable or owned?** | independently addressable **entity**, or **owned child** (order lines, join / share / member rows) | Owned child → `e.Related()` on the parent, **no `.For<>()`, no controller, no budget slot**; the SPA edits it inside the parent form. Give it its own `.For<>()` + controller only when clients must address its rows outside the parent. Deciding late is the most expensive rework (§Relationship Patterns — Decision Table). A child with files of its own is an entity: `HasAttachments` chains on a `For<>()` builder only, and its link takes one more simple slot. |
+> | **Addressable or owned?** | independently addressable **entity**, or **owned child** (order lines, join / share / member rows) | Owned child → `e.Related()` on the parent, **no `.For<>()`, no controller**; the SPA edits it inside the parent form. Give it its own `.For<>()` + controller only when clients must address its rows outside the parent. Deciding late is the most expensive rework (§Relationship Patterns — Decision Table). A child with files of its own is an entity: `HasAttachments` chains on a `For<>()` builder only. Several entities that share their fields and differ only in who they are to you (`Customer`, `Supplier`, `Employee`) are usually one role-discriminated party: blueprint **Stakeholders** ([`entities.blueprints.md`](./entities.blueprints.md)). |
 > | **Simple or complex?** | **simple** = `For<>()` without `TSortBy`/`TIncludes`; **complex** = `For<…, TSortBy, TIncludes>()` | Sets the `.For<>()` overload, the `EntityControllerBase<>` generics (Step 13), and which endpoints exist. Complex is required for typed sorting/includes and the batch `POST /list` & `POST /search`; `GET /search` (with `count`) exists for simple too. An attachment owner's `HasAttachments` join entity is classified **simple**. |
 > | **⚠️ Who writes it?** | one writer per save path | A parent's `Related()` sync and the child's own `IEntityService<T>` coexist **only while the parent's input DTO leaves that collection `null`** (the sync then no-ops). Send it and the parent wins — `[]` deletes every row, and fields missing from the child input DTO reset to default: silent data loss. Startup validation warns for top-level `Related()` pairings only (a nested one isn't detected). Need an owned child's own endpoint (a per-row toggle)? Supported — keep the collection off the parent's input DTO and give each field a narrow route. |
 >
@@ -152,45 +154,19 @@ The two rules that are easy to get wrong and that `entities.setup.md` assumes yo
 > on the parent DTO, so the collection can't be omitted — guard per-row fields with a `Prepare` hook instead
 > ([`entities.patterns.md`](./entities.patterns.md) → *Owned children that are both sortable and individually togglable*).
 >
-> **Budget tally (free tier = 5 simple + 2 complex, two independent buckets — not a shared pool of 7).** One
-> slot per distinct entity type; the built-in attachment feature costs one extra *simple* slot per owner (the
-> per-owner join entity registered by `HasAttachments`). The shared `Attachment` base that `WithAttachments`
-> registers is **free infrastructure** — it costs nothing, however many owners use it. Write the tally as a
-> comment block atop your `Add{Entities}()` extension:
+> **Example.** Write the classification as a comment block atop your `Add{Entities}()` extension:
 >
-> | Entity | Classification | Running tally |
-> |---|---|---|
-> | `Category` | simple | 1/5 simple |
-> | `Product` | simple | 2/5 simple |
-> | `Order` | complex (typed `TSortBy`/`TIncludes`) | 1/2 complex |
-> | `OrderLine` | owned child via `e.Related()` — no slot | — |
-> | `Attachment` | shared base via `WithAttachments` — no slot | — |
-> | `ProductAttachment` | simple (`HasAttachments` join) | 3/5 simple |
+> | Entity | Classification |
+> |---|---|
+> | `Category` | simple |
+> | `Product` | simple |
+> | `Order` | complex (typed `TSortBy`/`TIncludes`) |
+> | `OrderLine` | owned child via `e.Related()` — no `.For<>()` |
+> | `Attachment` | shared base via `WithAttachments` — not counted |
+> | `ProductAttachment` | simple (`HasAttachments` join) |
 >
-> **→ 3 simple / 1 complex → fits free.** Confirm the tally at runtime: the app logs
-> `Regira.Entities: 3 simple / 1 complex registered → tier = free` at `Information` on every start.
-
-### Step 0 overflow — what to actually do
-
-⚠️ **The free tier caps at 7 registrations in total (5 simple + 2 complex), and the buckets don't lend.** "Promote one to complex" only helps while the complex bucket has room — it *moves* a slot, it never creates one. A domain with 8+ addressable entity types therefore cannot be rescued by re-classifying at all; it needs a model change or a key. Apply in this order:
-
-| Remedy | Cost | Use when |
-|---|---|---|
-| **Role-discriminated actor** — one `Person` / `Party` / `Stakeholder` entity with a role enum (or TPH subtype) instead of `Customer` + `Supplier` + `Employee` | none — this is usually the *better* model, since one human is often several roles | several entities share ~the same fields and differ only in who they are to you. Ready-made slice: [`entities.blueprints.md`](./entities.blueprints.md) — **Stakeholders** |
-| **Demote to owned child** (`e.Related()` on the parent) | ⚠️ loses its queryable endpoints — no `/search`, no paging, no filtering of its own rows; it is only reachable through the parent | rows are never addressed outside their parent (order lines, join rows, per-parent settings) |
-| **Promote simple → complex** | one complex slot; gains typed sorting/includes | the simple bucket is full **and** the complex bucket has room |
-| **Paid key** | `UseRegira(configuration)` — §License requirement | none of the above fits the domain |
-
-**Worked overflow.** A field-service brief names `Customer`, `Supplier`, `Technician`, `Site`, `Asset`, `WorkOrder`, `WorkOrderLine`, `Invoice`. Registered naively that is **8 simple** against a cap of 5 — and promoting the two allowed complex entities still leaves 6 simple. Re-classification alone cannot fix it.
-
-| Move | Running total |
-|---|---|
-| start — one `.For<>()` per name | 8 simple / 0 complex ❌ |
-| `WorkOrderLine` → owned child via `e.Related()` on `WorkOrder` | 7 simple ❌ |
-| `Customer` + `Supplier` + `Technician` → one `Party` + `PartyRole` enum | 5 simple ✅ (at the cap) |
-| `WorkOrder` → complex (typed sort + includes) | **4/5 simple** (`Party`, `Site`, `Asset`, `Invoice`) + **1/2 complex** ✅ |
-
-The merge is the move that actually created capacity; the other two only rearranged it.
+> **→ 3 simple / 1 complex.** Confirm it at runtime: the app logs
+> `Regira.Entities: 3 simple / 1 complex registered (simple: …; complex: …)` at `Information` on every start.
 
 ---
 
@@ -200,7 +176,7 @@ The merge is the move that actually created capacity; the other two only rearran
 
 > Resolve every namespace from [`entities.namespaces.md`](./entities.namespaces.md) **before** writing the first entity — guessing one is the most common early misstep.
 
-**Order of work:** §Step 0 (classify + tally) → the happy path below → only the optional steps a row in the table sends you to → §Steps 11–15 (wiring + runtime verification, never skipped). The step detail lives in three sections you can fetch on their own: §Steps 1–5, §Steps 6–10, §Steps 11–15.
+**Order of work:** §Step 0 (classify) → the happy path below → only the optional steps a row in the table sends you to → §Steps 11–15 (wiring + runtime verification, never skipped). The step detail lives in three sections you can fetch on their own: §Steps 1–5, §Steps 6–10, §Steps 11–15.
 
 ### Minimal entity (happy path)
 
@@ -772,9 +748,9 @@ startup warning** — validate children from the parent: `RuleForEach(x => x.Lin
 > error. Hand `Modify` a **detached** instance (`AsNoTracking()`, or `new Cart { Id = id, …, Items = null }`);
 > `[ServerOwned]` restores what you left off.
 
-> **`Related()` children cost no budget slot.** A child collection managed via `e.Related(...)` gets **no
-> `.For<>()` and no controller** — it rides on the parent's endpoints. Giving `OrderLine` its own registration
-> is the classic way to blow the free-tier bucket for nothing (see Step 0). Editing a m2m join from a SPA:
+> **`Related()` children get no registration of their own.** A child collection managed via `e.Related(...)` gets
+> **no `.For<>()` and no controller** — it rides on the parent's endpoints. Giving `OrderLine` its own registration
+> as well adds a second writer for the same rows (see Step 0, *Who writes it?*). Editing a m2m join from a SPA:
 > bind the join rows through the related entity's picker — see the front-end guide
 > (`regira_modules.vue.entities` → patterns → *Editing a many-to-many join*).
 
@@ -1106,10 +1082,10 @@ After wiring up a new entity, always run the application — not just `dotnet bu
 `dotnet build` catches compilation errors. Startup DI validation catches mismatches between `.For<>()` type arguments, `EntityControllerBase<>` generics, and `IEntityService<>` injections — a wrong generic parameter throws at startup rather than silently failing on the first request.
 
 **Runtime checklist (Scalar / `curl`) — catches what a build cannot:**
-1. The app **starts** without a `LicenseException` or DI-validation throw, and logs
-   `Regira.Entities: {n} simple / {n} complex registered → tier = free` at `Information`
-   (`EntityLicenseStartupLogger`). Those two counts are the **only** confirmation that your §Step 0 tally
-   matches what was actually registered — check them before anything else.
+1. The app **starts** without a DI-validation throw, and logs
+   `Regira.Entities: {n} simple / {n} complex registered (simple: …; complex: …)` at `Information`
+   (`EntityLicenseStartupLogger`). That line is the **only** confirmation that your §Step 0 classification
+   matches what was actually registered — check it before anything else.
 2. `GET /{entity}/{id}` returns a **fully populated** DTO — confirm every field serializes (catches field-vs-property DTO bugs) and that nested related collections are present (catches missing `Includes`).
 3. `GET /{entity}` and `GET /{entity}/search` return results, and any relation you eager-load appears on **List/Search rows** (not only on `Details`); on complex entities also check the batch `POST /list` / `POST /search`.
 4. `POST`/`PUT` round-trips, including any child collections synced via `Related()`.
@@ -1766,7 +1742,7 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
    `public class ProductAttachment : EntityAttachment { public ProductAttachment() => ObjectType = nameof(Product); }`.
    **One subclass per owner entity** — the class *is* the join table, and its constructor pins a single
    `ObjectType`, so a second owner needs its own subclass, `DbSet`, controller (unless its endpoints are mapped, step 4)
-   and registration. Budget it as one extra simple slot per owner — simple even when the owner is complex — not one for the whole app.
+   and registration. The startup line counts it as one more simple registration per owner, simple even when the owner is complex.
 2. Implement `IHasAttachments` and `IHasAttachments<TAttachment>` on the owning entity. The typed collection
    is the ordinary property; the **non-generic** one takes the explicit implementation, casting both ways.
    Both interfaces also require `HasAttachment` — a flag, not a column (on an entity that already maps it, the
@@ -2310,7 +2286,7 @@ Generated endpoints ship **anonymous** — no controller base carries `[Authoriz
 | Reactor never runs | Interceptor not wired (no `UseDefaults()`, no `DbContextWiring.Reactors`); or the save ran inside a transaction that was never committed through EF | Wire it (startup validation warns); commit through the `IDbContextTransaction` — §Step 9 → Reactors |
 | `EntityControllerBase<>` constructor errors / DI fails to resolve controller | Explicit constructor injecting `IEntityService<>` declared inside the controller class | Drop the `IEntityService<>` parameter — `EntityControllerBase<>` resolves its service internally via the framework; a constructor is needed only for what your own actions use |
 | `EntityWrappingServiceBase` — infinite loop | Inner service is the wrapper itself | Ensure `UseEntityService<T>()` registers the wrapper; `AddTransient` registers the interface |
-| Startup throws a `LicenseException` naming entities | A registration bucket is full (free tier: 5 simple + 2 complex) | Compare the startup log line `N simple / N complex registered → tier =` against your §Step 0 tally, then apply an overflow remedy from §Step 0 |
+| Production logs *Regira.Entities runs in Production without a license key* | No key covering `regira.entities` loaded: `Regira:LicenseKeys` missing, misspelled or a single string instead of an array | Register the key (§License requirement); an unreadable key shows as an error under `Regira.Licensing`. Nothing is limited meanwhile |
 
 ### Troubleshooting — packages and provider versions
 

@@ -12,8 +12,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
     <Version>6.7.0</Version>
-    <RegiraLicenseEnforced>true</RegiraLicenseEnforced>
-    <Description>RSA-signed offline license key validation for Regira packages. Free tier included — a license key removes the free-tier limits.</Description>
+    <Description>RSA-signed offline license key validation and status reporting for Regira packages.</Description>
     <PackageTags>regira;licensing;validation</PackageTags>
   </PropertyGroup>
   <ItemGroup>

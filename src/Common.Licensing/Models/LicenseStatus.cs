@@ -4,10 +4,11 @@ namespace Regira.Licensing.Models;
 
 /// <summary>
 /// What a licensed product made of a presented license key. Produced by
-/// <see cref="LicenseValidator.GetStatus"/>; served by the hosted Regira APIs and the MCP server so a
-/// consumer can ask why its limits changed, and when a key needs renewing, without a key that still works.
-/// For the four states that are not accepted, what happens next is the product's decision: the hosted
-/// services and the MCP server fall back to the free tier, the in-process modules refuse to start.
+/// <see cref="LicenseValidator.GetStatus"/> for the hosted products and by
+/// <see cref="LicenseValidator.GetReleaseStatus"/> for the in-process ones; served by the hosted Regira APIs and
+/// the MCP server so a consumer can ask why its limits changed, and when a key needs renewing, without a key that
+/// still works. For the states that are not accepted, what happens next is the product's decision: the hosted
+/// services and the MCP server fall back to the free tier, the in-process modules log it and keep running.
 /// </summary>
 public enum LicenseState
 {
@@ -17,11 +18,11 @@ public enum LicenseState
     Invalid,
     /// <summary>The key is genuine but does not cover the product.</summary>
     NotAccepted,
-    /// <summary>The key expired and is no longer accepted.</summary>
+    /// <summary>The key expired and is no longer accepted; for an in-process product, the release was built after the key's expiry date.</summary>
     Expired,
-    /// <summary>The key is genuine and covers the product, but for another major version than the one in use, or a version that cannot be read.</summary>
+    /// <summary>The key is genuine and covers the product, but for another major version than the one in use, or a version that cannot be read. In process, only a key without an expiry date is held to its major version.</summary>
     VersionMismatch,
-    /// <summary>The key expired but is still accepted for a short grace period; renew now.</summary>
+    /// <summary>The key expired but a hosted product still accepts it for a grace period; renew now.</summary>
     ExpiredInGrace,
     /// <summary>The key is valid but expires within <see cref="LicenseValidator.RenewalReminderPeriod"/>; renew now.</summary>
     ExpiringSoon,
@@ -41,7 +42,7 @@ public class LicenseStatus
     /// <summary>True when the product treats the key as licensed, so the key's own limits apply instead of the free tier.</summary>
     public bool Accepted { get; set; }
     public string? CustomerId { get; set; }
-    /// <summary>The key's tier (<c>paid</c>, <c>trial</c>, ...); null when the key could not be read.</summary>
+    /// <summary>The key's tier (<c>paid</c>, <c>community</c>, ...); null when the key could not be read.</summary>
     public string? Tier { get; set; }
     public string[] Products { get; set; } = [];
     public DateTimeOffset? IssuedAt { get; set; }
