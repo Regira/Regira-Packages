@@ -53,8 +53,8 @@ Regira Entities reads the key once, when the application starts, and logs what i
 - A Production warning is logged when the host starts and again every 24 hours while it runs.
 - Outside Production the health check is Healthy whatever the key state; its data still carries the state.
 - A key that does not cover `regira.entities`, such as a Services-only key, counts as *No key* here.
-- When several keys are registered, Regira Entities uses one that covers this release, preferring a paid key, then the
-  latest expiry date.
+- When several keys are registered, Regira Entities uses one that covers this release, preferring a Commercial key, then
+  a Community key, then the latest expiry date.
 - The startup also logs the registrations under the category `Regira.Entities`, as information:
   `Regira.Entities: 12 simple / 4 complex registered (simple: …; complex: …)`. They are not limited.
 

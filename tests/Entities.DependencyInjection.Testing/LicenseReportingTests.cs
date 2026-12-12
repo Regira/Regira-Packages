@@ -236,6 +236,21 @@ public class LicenseReportingTests
     }
 
     [Test]
+    public async Task ACommercialKey_WinsOverACommunityKey([Values] bool communityFirst)
+    {
+        var commercial = Key(Dated(DateTimeOffset.UtcNow.AddYears(1)));
+        var community = Key(Community());
+        var report = communityFirst
+            ? await Report(production: true, community, commercial)
+            : await Report(production: true, commercial, community);
+        Assert.Multiple(() =>
+        {
+            Assert.That(report.Data["tier"], Is.EqualTo("paid"));
+            Assert.That(report.Data.ContainsKey("expiresAt"), Is.True);
+        });
+    }
+
+    [Test]
     public async Task AKeyCoveringThisRelease_WinsOverOneThatDoesNot()
     {
         var report = await Report(production: true, Lifetime(CurrentMajor - 1), Key(Dated(DateTimeOffset.UtcNow.AddYears(1))));

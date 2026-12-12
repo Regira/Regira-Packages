@@ -41,7 +41,7 @@ services.UseEntities<AppDbContext>(options =>
 });
 ```
 
-Store keys under `Regira:LicenseKeys` in configuration: user-secrets in development, the environment or a key vault in production. A single key can cover multiple products; add more keys to the array to combine them. A key with an expiry date covers every release built on or before that date, whatever its major version; a key without one (a lifetime key) covers its own major version. When several keys cover `regira.entities`, one that covers the running release wins, then a paid key, then the latest expiry. A key that cannot be read is logged as an error and ignored, never thrown. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
+Store keys under `Regira:LicenseKeys` in configuration: user-secrets in development, the environment or a key vault in production. A single key can cover multiple products; add more keys to the array to combine them. A key with an expiry date covers every release built on or before that date, whatever its major version; a key without one (a lifetime key) covers its own major version. When several keys cover `regira.entities`, one that covers the running release wins, then a Commercial key, then a Community key, then the latest expiry. A key that cannot be read is logged as an error and ignored, never thrown. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
 
 ```json
 { "Regira": { "LicenseKeys": [ "<your-license-key>" ] } }

@@ -53,9 +53,9 @@ internal class EntityLicenseValidator
 
     /// <summary>
     /// What the best registered key for <c>regira.entities</c> makes of this release, read once: the keys do not
-    /// change once the container is built. A key that covers the release wins over one that does not, then a paid
-    /// key over a free one, then the key that expires last. Without a signed key the state is
-    /// <see cref="LicenseState.Missing"/>.
+    /// change once the container is built. A key that covers the release wins over one that does not, then a
+    /// Commercial key over a Community key over a free one, then the key that expires last. Without a signed key the
+    /// state is <see cref="LicenseState.Missing"/>.
     /// </summary>
     internal LicenseStatus GetStatus(IEnumerable<License> licenses, DateTimeOffset? now = null)
         => _status ??= Resolve(licenses, now ?? DateTimeOffset.UtcNow);
@@ -68,12 +68,19 @@ internal class EntityLicenseValidator
                 && l.Products.Any(p => string.Equals(p, product, StringComparison.OrdinalIgnoreCase)))
             .Select(l => (License: l, Status: LicenseValidator.GetReleaseStatus(l.RawKey, product, ReleaseDate, MajorVersion, now)))
             .OrderByDescending(x => x.Status.Accepted)
-            .ThenByDescending(x => x.License.IsPaid)
+            .ThenByDescending(x => Rank(x.License))
             .ThenByDescending(x => x.License.ExpiresAtUnix ?? long.MaxValue)
             .Select(x => x.Status)
             .FirstOrDefault()
             ?? LicenseValidator.GetReleaseStatus(null, product, ReleaseDate, MajorVersion, now);
     }
+
+    // Community is a paid tier to IsPaid (it is named and not "free"), and it never expires, so without its own rank
+    // it would outrank a Commercial key on expiry alone.
+    private static int Rank(License license)
+        => !license.IsPaid ? 0
+            : string.Equals(license.Tier, "community", StringComparison.OrdinalIgnoreCase) ? 1
+            : 2;
 
     private static void Track(List<Type> entities, Type entityType)
     {

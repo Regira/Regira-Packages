@@ -226,5 +226,5 @@ Pass one or more keys directly:
 services.UseRegira(licenseKey);
 ```
 
-When several keys are registered, Regira Entities uses one that covers the running release, preferring a paid key, then the latest expiry date.
+When several keys are registered, Regira Entities uses one that covers the running release, preferring a Commercial key, then a Community key, then the latest expiry date.
 
