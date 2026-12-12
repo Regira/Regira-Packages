@@ -158,7 +158,9 @@ public class SupplierNormalizer(INormalizer normalizer, ContactDataNormalizer co
 
 `ContactDataNormalizer` and `AddressNormalizer` are app classes too: an `EntityNormalizerBase<IContactDetails>` that
 fills `NormalizedValue` and an `EntityNormalizerBase<AddressBase>` that fills `NormalizedContent`, each registered with
-`services.AddTransient<…>()`. Normalize phone numbers with `Regira.Globalization.LibPhoneNumber`'s
+`services.AddTransient<ContactDataNormalizer, ContactDataNormalizer>()` and
+`services.AddTransient<AddressNormalizer, AddressNormalizer>()` (on the entity collection the one-type `AddTransient`
+takes a factory). Normalize phone numbers with `Regira.Globalization.LibPhoneNumber`'s
 `PhoneNumberFormatter` inside the contact-data normalizer, so `+32 475…` and `32475…` find the row. Construct it with a
 culture that has a region (`new PhoneNumberFormatter(new CultureInfo("nl-BE"))`): on the invariant or a neutral
 culture only a `+`-prefixed number parses, and a national number throws. It normalizes, it

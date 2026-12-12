@@ -53,7 +53,7 @@ dotnet user-secrets set "Regira:LicenseKeys:0" "<key>"   # Regira__LicenseKeys__
 
 A key that does not load — a misspelled section, a single string under `LicenseKeys`, which must be an array, user secrets that were not loaded (an assembly built before `dotnet user-secrets init`, started with `--no-build`) — counts as no key.
 
-`UseRegira` reports each registered key in one line, on the console when it runs and through `ILogger` (category `Regira.Licensing`, `Information`) when the host starts, so a file sink holds it too: `[Regira] License — Customer: … | Products: … | Version: 6 | Issued: … | Expires: … | Limits: …`. `Version` is the major version in the key, which binds only a lifetime key: `any` for a key without a version, `unreadable` for a version that cannot be read. When the host starts, `UseEntities` logs the registrations as `Information` (category `Regira.Entities`), `Regira.Entities: 3 simple / 1 complex registered (simple: …; complex: …)`, and the license state (category `Regira.Licensing`), such as `Regira.Entities: paid license. The license key is valid until 2027-12-31.` Only Production warns: when no key covers the running release, once at startup and every 24 hours after; every other environment logs that as `Information`. `services.AddHealthChecks().AddRegiraLicense()` (namespace `Regira.Entities.DependencyInjection.Extensions`) reports the same state, Healthy or Degraded, never Unhealthy.
+`UseRegira` reports each registered key in one line, on the console when it runs and through `ILogger` (category `Regira.Licensing`, `Information`) when the host starts, so a file sink holds it too: `[Regira] License — Customer: … | Products: … | Version: 6 | Issued: … | Expires: … | Limits: …`. `Version` is the major version in the key, which binds only a lifetime key: `any` for a key without a version, `unreadable` for a version that cannot be read. When the host starts, `UseEntities` logs the registrations as `Information` (category `Regira.Entities`), `Regira.Entities: 3 simple / 1 complex registered (simple: …; complex: …)`, and the license state (category `Regira.Licensing`), such as `Regira.Entities: paid license. The license key is valid until 2027-12-31.` Only Production warns: when no key covers the running release, once at startup and every 24 hours after; every other environment logs that as `Information`. `services.AddHealthChecks().AddRegiraLicense()` (namespace `Regira.Entities.DependencyInjection.Extensions`) reports the same state as a check named `regira-license` (pass a name to change it), never Unhealthy: in Production it is Degraded when no key covers the running release, and every other environment reports it Healthy. Its description is the license line, and its data holds `state` (`Missing`, `Expired`, `Valid`, …), plus `tier` and `expiresAt` when the key has them. ASP.NET Core's default writer prints only the overall status: give `MapHealthChecks` a `ResponseWriter` to show them, on an endpoint kept off public access (`.RequireAuthorization()`, or a second endpoint beside an anonymous one that shows the status alone).
 
 ---
 
@@ -162,7 +162,7 @@ The two rules that are easy to get wrong and that `entities.setup.md` assumes yo
 > | `Product` | simple |
 > | `Order` | complex (typed `TSortBy`/`TIncludes`) |
 > | `OrderLine` | owned child via `e.Related()` — no `.For<>()` |
-> | `Attachment` | shared base via `WithAttachments` — not counted |
+> | `Attachment` | shared base via `WithAttachments` — no `.For<>()` of its own |
 > | `ProductAttachment` | simple (`HasAttachments` join) |
 >
 > **→ 3 simple / 1 complex.** Confirm it at runtime: the app logs
@@ -216,7 +216,7 @@ The table below lists the optional steps; the required steps (1–6, 11–15) fo
 | 9. Primers & Reactors | Skip by default | A **primer**: you need EF Core interceptor behavior during `SaveChanges()` or transaction-aware stamping across modified entities. A **reactor**: a side effect must follow a committed change — mail, a background job, a follow-up workflow when a status changes |
 | 10. Mapping & AfterMappers | Skip extra mapping config by default | DTO enrichment needs an after-mapper (`UseMapping<…>().After(...)`; the entity's own DTO only — a value also shown where the DTO is nested is a `[NotMapped]` getter, Step 10), or a nested/child type whose shape differs from its entity needs a mapping rule (`UseMapsterMapping(config => …)`, Step 10) |
 
-**Mnemonic:** Preppers run synchronously inside `Add()` / `Modify()` / `Save()`, *before* the change tracker — so computed values (totals, codes, FKs) are set the moment `await service.Add(item)` returns. Validators run right after the last prepper (and inside `Remove`), and refuse the write before the entity is tracked. Primers run later, in the `SaveChanges` interceptor, and can inspect every entity in the transaction. Reactors run last, once the transaction is committed.
+**Mnemonic:** Preppers run synchronously inside `Add()` / `Modify()` / `Save()`, *before* the change tracker — so computed values (totals, codes, FKs) are set the moment `await service.Add(item)` returns. Validators run right after the last prepper (and inside `Remove`), and refuse the write before the entity itself is tracked (its incoming `Related()` rows already are). Primers run later, in the `SaveChanges` interceptor, and can inspect every entity in the transaction. Reactors run last, once the transaction is committed.
 
 ---
 
@@ -569,9 +569,13 @@ A validator checks the entity a write is about to save or remove, and refuses th
 inside `Add` / `Modify` / `Save` after **every** prepper — the global ones and the `Related()` sync included,
 whatever the registration order — and inside `Remove`, where no prepper runs. Every validator in scope runs and
 adds to one list; when any error was added, the write service throws one `EntityInputException<TEntity>` of the
-entity it saves, before the entity is tracked, and the client gets every error in one **400** (§Error Handling).
+entity it saves, before the entity itself is tracked (its incoming `Related()` rows already are), and the client gets
+every error in one **400** (§Error Handling).
 Validators read and never write: `ctx.Item` is the instance that gets saved, so a value a validator sets is still
 written — changing the entity is a prepper's job. A capacity, quota or duplicate rule counts the pending rows of the same save too (the ⚠️ cap rule above).
+Those include the item's own incoming rows, which the `Related()` sync has tracked as `Added`, so count each row once:
+`var own = new HashSet<OrderLine>(ctx.Item.Lines ?? [], ReferenceEqualityComparer.Instance);` and skip
+`own.Contains(entry.Entity)` among the pending entries.
 
 <!-- no-compile -->
 ```csharp

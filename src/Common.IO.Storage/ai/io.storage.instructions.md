@@ -516,6 +516,9 @@ var items   = await zipManager.Unzip(archive, password);      // a BinaryFileCol
   `..` name nor caps the size (*Path containment* above), so check each `Identifier` before using it as a path.
 - `MaxUnzippedSize` caps the bytes `Unzip` extracts, all entries together, counted while reading:
   `InvalidDataException` past it. Set it for an archive from an untrusted source, such as an upload.
+- An input that is not a ZIP, or whose central directory is damaged, throws SharpZipLib's `ZipException`
+  (`ICSharpCode.SharpZipLib.Zip`), as a wrong password does. For an upload, catch it beside `InvalidDataException` and
+  `UnauthorizedAccessException` and answer a 400.
 
 ---
 

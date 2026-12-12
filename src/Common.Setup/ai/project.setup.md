@@ -441,7 +441,8 @@ using Regira.Security.Authentication.OpenIdConnect.Models; // OidcAuthOptions, E
 
 - **`ApiKeyOwner`** — `{ OwnerId, Key, Roles, Claims }` — registered caller identity; `Claims` holds the nested
   `ApiKeyOwner.Claim(Type, Value)`, not `System.Security.Claims.Claim`
-- **`ApiKeyDefaults`** — `AuthenticationScheme` + `HeaderName` constants
+- **`ApiKeyDefaults`** — `AuthenticationScheme` (`"ApiKey"`) + `HeaderName` (`"X-Api-Key"`): settable static
+  properties, not `const`, so an attribute such as `[Authorize(AuthenticationSchemes = "ApiKey")]` names the literal
 - **`JwtTokenOptions`** — `{ Secret, Algorithm, Authority, Audience, LifeSpan, ValidateSecretLength, ... }`
 - **`AuthenticationSections`** — the `Authentication:*` configuration paths
 - **`SchemeSelectorOptions`** / **`SchemeForwardRules`** — multi-scheme forwarding

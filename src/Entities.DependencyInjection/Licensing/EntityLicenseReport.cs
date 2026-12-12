@@ -6,8 +6,8 @@ namespace Regira.Entities.DependencyInjection.Licensing;
 
 /// <summary>
 /// The one translation of a Regira Entities <see cref="LicenseStatus"/> into a log line and a health status, read by
-/// both <see cref="EntityLicenseStartupLogger"/> and <see cref="EntityLicenseHealthCheck"/>. Only Production warns;
-/// every other environment informs. Nothing here changes what the application does.
+/// both <see cref="EntityLicenseStartupLogger"/> and <see cref="EntityLicenseHealthCheck"/>. Only Production warns and
+/// reports Degraded; every other environment informs and reports Healthy. Nothing here changes what the application does.
 /// </summary>
 internal static class EntityLicenseReport
 {
@@ -27,7 +27,10 @@ internal static class EntityLicenseReport
             : (LogLevel.Information, $"Regira.Entities: no license key is registered, which development and testing don't need. {Terms}.")
     };
 
-    /// <summary>Healthy when a registered key covers this release, Degraded otherwise; never Unhealthy.</summary>
-    internal static HealthStatus Health(LicenseStatus status)
-        => status.Accepted ? HealthStatus.Healthy : HealthStatus.Degraded;
+    /// <summary>
+    /// Healthy when a registered key covers this release or the application runs outside Production; Degraded in
+    /// Production otherwise; never Unhealthy.
+    /// </summary>
+    internal static HealthStatus Health(LicenseStatus status, bool isProduction)
+        => status.Accepted || !isProduction ? HealthStatus.Healthy : HealthStatus.Degraded;
 }

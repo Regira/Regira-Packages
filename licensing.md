@@ -40,7 +40,7 @@ Regira Entities reads the key once, when the application starts, and logs what i
 `Regira.Licensing`. Only Production warns: `IHostEnvironment.IsProduction()`, which is also what an application without
 `ASPNETCORE_ENVIRONMENT` or `DOTNET_ENVIRONMENT` gets, or a host without an `IHostEnvironment`.
 
-| Key state | Production | Any other environment | Health check |
+| Key state | Production | Any other environment | Health check in Production |
 |-----------|------------|-----------------------|--------------|
 | A Commercial or Community key that covers this release | Information: the license line | Information | Healthy |
 | The key expires within 14 days | Information: renew by that date to keep receiving new releases | Information | Healthy |
@@ -51,6 +51,7 @@ Regira Entities reads the key once, when the application starts, and logs what i
 | A key that cannot be read (format or signature) | Error when the host starts, then as *No key* | The same | Degraded |
 
 - A Production warning is logged when the host starts and again every 24 hours while it runs.
+- Outside Production the health check is Healthy whatever the key state; its data still carries the state.
 - A key that does not cover `regira.entities`, such as a Services-only key, counts as *No key* here.
 - When several keys are registered, Regira Entities uses one that covers this release, preferring a paid key, then the
   latest expiry date.
@@ -113,10 +114,14 @@ builder.Services.AddHealthChecks().AddRegiraLicense();
 app.MapHealthChecks("/health");
 ```
 
-It reports **Healthy** when a registered key covers the running release and **Degraded** otherwise, never Unhealthy, so
-an orchestrator or a load balancer never restarts or removes an instance over its license. Its description is the
-license line from the log, and its data carries `state`, plus `tier` and `expiresAt` when a key was read. A name and
-tags are optional: `AddRegiraLicense("license", tags: ["ready"])`.
+In Production it reports **Healthy** when a registered key covers the running release and **Degraded** otherwise; every
+other environment reports **Healthy**, as only Production warns (a host without an `IHostEnvironment` counts as
+Production). It is never Unhealthy, so an orchestrator or a load balancer never restarts or removes an instance over its
+license. The check is named `regira-license`. Its description is the license line from the log, and its data carries
+`state` (`Missing`, `Expired`, `Valid`, …), plus `tier` and `expiresAt` when the key has them. ASP.NET Core's default
+writer prints only the overall status: give `MapHealthChecks` a `ResponseWriter` to show them, on an endpoint kept off
+public access (`.RequireAuthorization()`, or a second endpoint beside an anonymous one that shows the status alone). A
+name and tags are optional: `AddRegiraLicense("license", tags: ["ready"])`.
 
 ## Hosted services and the MCP server
 

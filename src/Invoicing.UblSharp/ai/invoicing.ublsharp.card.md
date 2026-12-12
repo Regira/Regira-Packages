@@ -6,6 +6,8 @@
 
 - **`new UblConverter().Convert(new UblDocumentInput { Invoice = invoice, Supplier = invoice.Supplier })`**
   (`Regira.Invoicing.UblSharp.Services`, `Regira.Invoicing.UblSharp.Core`). The seller is read from `Supplier` only.
+  It is stateless and has no `Add…` extension: to inject it, register `services.AddSingleton<IUblConverter, UblConverter>()`
+  (`IUblConverter` in `Regira.Invoicing.UblSharp.Abstractions`).
 - **Each party needs** a VAT number with its country prefix in `Code`, its Peppol participant ID as the first
   `Identifiers` entry (`new PartyIdentifier { Scheme = "0208", Value = "0123456789" }`) and an `Address`
   (`PartyAddress` with `CountryCode`). Without the address Peppol refuses the document (BR-08 to BR-11).

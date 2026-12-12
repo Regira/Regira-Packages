@@ -19,8 +19,9 @@ namespace Entities.DependencyInjection.Testing;
 
 /// <summary>
 /// A license never stops an application: no registration count and no key state throws. The license state only
-/// chooses the log level (Production warns, every other environment informs) and the health status (Healthy or
-/// Degraded). Every row of that table is pinned here.
+/// chooses the log level (Production warns, every other environment informs) and the health status (Production reports
+/// Degraded when no key covers the release; every other environment reports Healthy, with the state in the data).
+/// Every row of that table is pinned here.
 /// </summary>
 // Sets and disposes the process-wide LicenseValidator.TestPublicKey, which the license-reading code
 // every other fixture exercises reads, and the startup logger's static repeat interval. Kept out of the parallel shift.
@@ -109,14 +110,40 @@ public class LicenseReportingTests
     }
 
     [Test]
-    public async Task NoKey_WarnsInProduction_InformsElsewhere_AndIsDegraded([Values] bool production)
+    public async Task NoKey_WarnsInProduction_InformsElsewhere_AndIsDegradedInProductionOnly([Values] bool production)
     {
         var report = await Report(production);
         Assert.Multiple(() =>
         {
             Assert.That(report.Level, Is.EqualTo(production ? LogLevel.Warning : LogLevel.Information));
             Assert.That(report.Message, Does.Contain("Community terms").And.Contain("https://regira.com/licensing"));
-            Assert.That(report.Health, Is.EqualTo(HealthStatus.Degraded));
+            Assert.That(report.Health, Is.EqualTo(production ? HealthStatus.Degraded : HealthStatus.Healthy));
+        });
+    }
+
+    [Test]
+    public async Task NoKey_InDevelopment_IsHealthy_AndTheDataKeepsTheState()
+    {
+        var report = await Report(production: false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(report.Health, Is.EqualTo(HealthStatus.Healthy));
+            Assert.That(report.Message, Does.Contain("no license key is registered"));
+            Assert.That(report.Data["state"], Is.EqualTo(nameof(LicenseState.Missing)));
+            Assert.That(report.Data.Keys, Is.EquivalentTo(new[] { "state" }));
+        });
+    }
+
+    [Test]
+    public async Task ExpiredKey_InDevelopment_IsHealthy_AndTheDataKeepsTheStateTierAndExpiry()
+    {
+        var report = await Report(production: false, Expired());
+        Assert.Multiple(() =>
+        {
+            Assert.That(report.Health, Is.EqualTo(HealthStatus.Healthy));
+            Assert.That(report.Data["state"], Is.EqualTo(nameof(LicenseState.Expired)));
+            Assert.That(report.Data["tier"], Is.EqualTo("paid"));
+            Assert.That(report.Data["expiresAt"], Is.EqualTo(ReleaseDate.AddDays(-10).ToString("yyyy-MM-dd")));
         });
     }
 
@@ -145,26 +172,26 @@ public class LicenseReportingTests
     }
 
     [Test]
-    public async Task ExpiredKey_BeforeThisRelease_WarnsInProduction_InformsElsewhere_AndIsDegraded([Values] bool production)
+    public async Task ExpiredKey_BeforeThisRelease_WarnsInProduction_InformsElsewhere_AndIsDegradedInProductionOnly([Values] bool production)
     {
         var report = await Report(production, Expired());
         Assert.Multiple(() =>
         {
             Assert.That(report.Level, Is.EqualTo(production ? LogLevel.Warning : LogLevel.Information));
             Assert.That(report.Message, Does.Contain("before this release was built"));
-            Assert.That(report.Health, Is.EqualTo(HealthStatus.Degraded));
+            Assert.That(report.Health, Is.EqualTo(production ? HealthStatus.Degraded : HealthStatus.Healthy));
         });
     }
 
     [Test]
-    public async Task LifetimeKey_ForAnotherMajor_WarnsInProduction_InformsElsewhere_AndIsDegraded([Values] bool production)
+    public async Task LifetimeKey_ForAnotherMajor_WarnsInProduction_InformsElsewhere_AndIsDegradedInProductionOnly([Values] bool production)
     {
         var report = await Report(production, Lifetime(CurrentMajor - 1));
         Assert.Multiple(() =>
         {
             Assert.That(report.Level, Is.EqualTo(production ? LogLevel.Warning : LogLevel.Information));
             Assert.That(report.Message, Does.Contain($"version {CurrentMajor}.x"));
-            Assert.That(report.Health, Is.EqualTo(HealthStatus.Degraded));
+            Assert.That(report.Health, Is.EqualTo(production ? HealthStatus.Degraded : HealthStatus.Healthy));
         });
     }
 
@@ -192,7 +219,7 @@ public class LicenseReportingTests
             Assert.That(report.Entries, Has.Some.Matches<LogEntry>(e => e!.Level == LogLevel.Error && e.Message.Contains("could not be read")));
             Assert.That(report.Level, Is.EqualTo(production ? LogLevel.Warning : LogLevel.Information));
             Assert.That(report.Message, Does.Contain("Community terms"));
-            Assert.That(report.Health, Is.EqualTo(HealthStatus.Degraded));
+            Assert.That(report.Health, Is.EqualTo(production ? HealthStatus.Degraded : HealthStatus.Healthy));
         });
     }
 
@@ -200,7 +227,12 @@ public class LicenseReportingTests
     public async Task AHostWithoutAnEnvironment_CountsAsProduction()
     {
         var report = await Report(production: null);
-        Assert.That(report.Level, Is.EqualTo(LogLevel.Warning));
+        Assert.Multiple(() =>
+        {
+            Assert.That(report.Level, Is.EqualTo(LogLevel.Warning));
+            Assert.That(report.Health, Is.EqualTo(HealthStatus.Degraded));
+            Assert.That(report.Data["state"], Is.EqualTo(nameof(LicenseState.Missing)));
+        });
     }
 
     [Test]
@@ -346,7 +378,7 @@ public class LicenseReportingTests
         var tally = entries.Single(e => e.Category == "Regira.Entities").Message;
         var entry = health.Entries["regira-license"];
         Assert.That(entry.Description, Is.EqualTo(line.Message), "the health check describes the state as the log line does");
-        return new LicenseReport(line.Level, line.Message, entry.Status, tally, entries);
+        return new LicenseReport(line.Level, line.Message, entry.Status, entry.Data, tally, entries);
     }
 
     private static License Dated(DateTimeOffset expiresAt, string? version = null) => new()
@@ -379,7 +411,7 @@ public class LicenseReportingTests
         IssuedAtUnix = DateTimeOffset.UtcNow.AddDays(-1).ToUnixTimeSeconds()
     };
 
-    private sealed record LicenseReport(LogLevel Level, string Message, HealthStatus Health, string Tally, IReadOnlyList<LogEntry> Entries);
+    private sealed record LicenseReport(LogLevel Level, string Message, HealthStatus Health, IReadOnlyDictionary<string, object> Data, string Tally, IReadOnlyList<LogEntry> Entries);
 
     private sealed record LogEntry(string Category, LogLevel Level, string Message);
 

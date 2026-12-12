@@ -347,8 +347,8 @@ skips that check; the validators run on every write path.
 - Refuse a write: run inside `Add` / `Modify` / `Save` after **every** prepper (the global ones and the `Related()`
   sync included, whatever the registration order), and inside `Remove`, where no prepper runs
 - Every validator in scope runs and adds its errors to one context; the write service then throws one
-  `EntityInputException<TEntity>` of the entity it saves, before the entity is tracked, so the client gets every
-  error in one 400, `DELETE` included
+  `EntityInputException<TEntity>` of the entity it saves, before the entity itself is tracked (its incoming
+  `Related()` rows already are), so the client gets every error in one 400, `DELETE` included
 - Inline shortcut is available: `e.Validate(ctx => …)` or `e.Validate(async ctx => …)`, and
   `e.Validate(async (ctx, db, token) => …)` with the `DbContext` and the write's cancellation token for its queries. The
   write awaits an async delegate, so an error added after an `await` still refuses it

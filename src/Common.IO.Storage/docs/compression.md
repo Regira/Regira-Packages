@@ -52,7 +52,9 @@ BinaryFileCollection contents = await zip.Unzip(archiveStream, password: configu
 
 Returns a `BinaryFileCollection` (a disposable `List<IBinaryFile>`) — each entry has `FileName` and `Bytes` populated.
 The password opens AES and ZipCrypto entries alike, and a wrong one throws `ZipException`. The archive's central
-directory sits at its end, so a stream that cannot seek is copied into memory first.
+directory sits at its end, so a stream that cannot seek is copied into memory first. An input that is not a ZIP, or
+whose central directory is damaged, throws SharpZipLib's `ZipException` (`ICSharpCode.SharpZipLib.Zip`) too: for an
+upload, answer it with a 400.
 
 Entry names come back with `/` as the separator. An entry whose name would leave the folder it is extracted into — a
 `..` segment, a leading separator or a drive — throws `UnauthorizedAccessException` before anything of it is read.

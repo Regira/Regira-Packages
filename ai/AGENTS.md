@@ -22,12 +22,13 @@ than its one-liner.
 | 2 | API host | `project.setup` (a section of `Regira.Setup` — `get_package(id: "Regira.Setup", section: "project.setup")`) → host, `DbContext`, `UseEntities<TContext>(e => e.UseDefaults())`, `ConfigureDefaultJsonOptions()`. **Settle the route prefix now** — for controllers `opts.UseCentralRoutePrefix(new RouteAttribute("api"))` from `Regira.Web.Routing`, for mapped entity endpoints `app.MapEntityEndpoints(o => o.Prefix = "api")`, or none: the SPA's config, its axios base and the dev proxy all have to agree with it, and changing it after phase 4 re-verifies every URL | `dotnet build` clean; `/openapi/v1.json` served |
 | 3 | Register | One `.For<>()` per top-level entity; one `e.Related(...)` per owned collection | Every startup **warning** answered — an ignored `?q=` or an out-of-scope global filter is a defect, not noise (informational lines are expected; a custom `Filter(...)` that never reads `so.Q` gets a `?q=` warning of its own: read it there with `FilterQ` or `EF.Functions.Like` (a `string.Contains` is case-sensitive on SQLite), or the keyword box does nothing). Four may stand by design, since the validators read the model's shape and registrations, not your DTOs, queries or custom services: a dual write path whose parent input DTO leaves the collection out, an archivable parent whose dependents' reads never join it, and the `?q=` warning for an entity whose own repository or service reads `Q` (the Identity-users and Virtual-entity blueprints), and the `?q=` warning for an entity with no text to search (a per-user cart) — note the reason beside the registration. On `net10.0`, EF's `PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning` is expected for an aggregate parent — see `entities.instructions` Step 11 |
 | 4 | Prove the API | create → update → **update again** → re-read | The second save is idempotent and owned rows survive it |
-| 5 | SPA shell | `get_bootstrap_guide(platform: "frontend")`, then the shell generator (`--no-auth` when there is no auth) | `npm run dev` serves the shell; `index.html` has the `#modals` host; a no-auth app reaches `AppStatus.Ready` |
-| 6 | Slices | One generator run per entity (`--rel`, `--owns` as needed); the generator registers each in `src/entities/index.ts`, or prints the step when it cannot | Every list, details view and selector renders against the live API |
+| 5 | SPA shell | `get_bootstrap_guide(platform: "frontend")`, then the shell generator (`--no-auth` when there is no auth). React: no generator; `createRegira` and a hand-written shell per `react.examples` | `npm run dev` serves the shell. Vue: `index.html` has the `#modals` host, and a no-auth app reaches `AppStatus.Ready`. React (no `#modals` host or `AppStatus`): `useAuth().ready` turns true after `regira.start()` |
+| 6 | Slices | One generator run per entity (`--rel`, `--owns` as needed); the generator registers each in `src/entities/index.ts`, or prints the step when it cannot. React: no generator; hand-written pages per entity over the hooks, per `react.examples`, same checkpoint | Every list, details view and selector renders against the live API |
 | 7 | Prove it end to end | List, details, create, two consecutive updates, reopen, marked deletion, narrow viewport | Each passes in the browser, not just in tests |
 
-**Generate before you write.** The shell and every entity slice come from the generators; hand-authoring
-them is the exception, and reviewing a generated file is far cheaper than reconstructing one.
+**Generate before you write.** On Vue, the shell and every entity slice come from the generators (React has none:
+follow `react.examples`); hand-authoring them is the exception, and reviewing a generated file is far cheaper than
+reconstructing one.
 
 ## MCP server
 
@@ -197,7 +198,7 @@ Write it by these rules:
 - **No secrets:** name the user-secrets keys, never their values.
 - **Current:** update it in the same change as anything its last section lists.
 - **True when written:** write it after the README, then check each fact against the code before you finish: the ports
-  against `launchSettings.json` and `vite.config.ts`, the counts against the start-up tier line, the layout against
+  against `launchSettings.json` and `vite.config.ts`, the counts against the start-up registrations line, the layout against
   the folders that hold code (the front end's `src/` included), the secrets against every configuration key the code
   reads for a password, key or connection string, *no exceptions* against the files that declare more than one
   top-level type, and the deviations against the README's: every one the README declares, and every option changed

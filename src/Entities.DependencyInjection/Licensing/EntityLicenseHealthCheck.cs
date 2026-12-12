@@ -5,9 +5,10 @@ using Regira.Licensing.Models;
 namespace Regira.Entities.DependencyInjection.Licensing;
 
 /// <summary>
-/// Reports the Regira license state of this release: Healthy when a registered key covers it, Degraded otherwise.
-/// Never Unhealthy, so an orchestrator or load balancer never restarts or removes an instance over a license.
-/// Registered by <c>AddRegiraLicense()</c>.
+/// Reports the Regira license state of this release: Healthy when a registered key covers it, Degraded otherwise in
+/// Production, and Healthy in every other environment, where the data still carries the state. A host without an
+/// <see cref="IHostEnvironment"/> counts as Production. Never Unhealthy, so an orchestrator or load balancer never
+/// restarts or removes an instance over a license. Registered by <c>AddRegiraLicense()</c>.
 /// </summary>
 internal sealed class EntityLicenseHealthCheck(
     EntityLicenseValidator validator,
@@ -17,7 +18,8 @@ internal sealed class EntityLicenseHealthCheck(
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
         var status = validator.GetStatus(licenses);
-        var (_, message) = EntityLicenseReport.Describe(status, environment?.IsProduction() ?? true);
+        var isProduction = environment?.IsProduction() ?? true;
+        var (_, message) = EntityLicenseReport.Describe(status, isProduction);
         var data = new Dictionary<string, object> { ["state"] = status.State.ToString() };
         if (status.Tier is { } tier)
         {
@@ -27,6 +29,6 @@ internal sealed class EntityLicenseHealthCheck(
         {
             data["expiresAt"] = expiresAt.ToString("yyyy-MM-dd");
         }
-        return Task.FromResult(new HealthCheckResult(EntityLicenseReport.Health(status), message, data: data));
+        return Task.FromResult(new HealthCheckResult(EntityLicenseReport.Health(status, isProduction), message, data: data));
     }
 }

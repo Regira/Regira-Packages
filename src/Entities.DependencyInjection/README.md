@@ -8,7 +8,7 @@ The registration API of [Regira Entities](https://regira.github.io/Regira-Packag
 <PackageReference Include="Regira.Entities.DependencyInjection" Version="6.*" />
 ```
 
-- This package reports the Regira Entities license state when the host starts, and limits nothing. In Production, a missing key or one that does not cover the release logs a warning; every other environment logs information. Register a key beforehand with `UseRegira(...)` from [Regira.Licensing](https://regira.github.io/Regira-Packages/src/Common.Licensing/), a dependency of this package; `services.AddHealthChecks().AddRegiraLicense()` reports the same state as a health check.
+- This package reports the Regira Entities license state when the host starts, and limits nothing. In Production, a missing key or one that does not cover the release logs a warning; every other environment logs information. Register a key beforehand with `UseRegira(...)` from [Regira.Licensing](https://regira.github.io/Regira-Packages/src/Common.Licensing/), a dependency of this package; `services.AddHealthChecks().AddRegiraLicense()` reports the same state as a health check named `regira-license`: Degraded in Production while no key covers the release, and Healthy in every other environment, with the state in the check's data.
 - It depends on Regira.Entities.EFcore and so brings EF Core, but no database provider: add one (for example `Microsoft.EntityFrameworkCore.Sqlite`) to the application.
 
 ## Documentation

@@ -27,7 +27,7 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
 
 ### New
 
-- `Regira.Entities.DependencyInjection` — **a license never stops an application.** Entity registrations have no limit, and no key state throws. A missing key, a key that expired before the release was built, or a lifetime key for another major version logs one line under the `Regira.Licensing` category: a warning in Production, repeated daily while the app runs, and information in every other environment. A host without an `IHostEnvironment` counts as Production. A key with an expiry date covers every release built on or before that date, whatever its major version; a key without one covers its own major. The startup line counts the simple and complex registrations without naming a tier. `services.AddHealthChecks().AddRegiraLicense()` reports the same state: Healthy when a registered key covers the running release, Degraded otherwise, never Unhealthy. New dependency: `Microsoft.Extensions.Diagnostics.HealthChecks`, on each target's framework line. The Entities guides, the READMEs and the licensing page describe it.
+- `Regira.Entities.DependencyInjection` — **a license never stops an application.** Entity registrations have no limit, and no key state throws. A missing key, a key that expired before the release was built, or a lifetime key for another major version logs one line under the `Regira.Licensing` category: a warning in Production, repeated daily while the app runs, and information in every other environment. A host without an `IHostEnvironment` counts as Production. A key with an expiry date covers every release built on or before that date, whatever its major version; a key without one covers its own major. The startup line counts the simple and complex registrations without naming a tier. `services.AddHealthChecks().AddRegiraLicense()` reports the same state as the check `regira-license`, never Unhealthy: in Production it is Healthy when a registered key covers the running release and Degraded otherwise, and every other environment reports Healthy. Its description is the license line, and its data holds `state`, plus `tier` and `expiresAt` when the key has them; the guides show that data on a health endpoint kept off public access. New dependency: `Microsoft.Extensions.Diagnostics.HealthChecks`, on each target's framework line. The Entities guides, the READMEs and the licensing page describe it.
 - `Regira.Licensing` — `LicenseValidator.GetReleaseStatus` describes what a key covers for one release of an in-process product. `UseRegira` ignores a key it cannot read and logs it as an error when the host starts, where it threw `LicenseException`.
 - `Regira.Licensing`, `Regira.Office.Clients` — licensed under Apache-2.0.
 - `Regira.System` — a **scheduling contract** (`Regira.System.Scheduling.Abstractions`). A job is a class implementing `IJobHandler` or `IJobHandler<TInput>`. `IJobScheduler` runs it now (`Enqueue`), once at a given time (`Schedule`, `Cancel`) or on a cron schedule (`AddOrUpdateRecurring`, `RemoveRecurring`, `Trigger`), with `RecurringJobOptions` for the time zone, the misfire policy and overlap. `CronSchedule` reads the cron subset every backend fires alike: five fields with optional leading seconds, Sunday as 0, at most one of day-of-month and day-of-week restricted, and a day of month that exists in one of the months. It throws `FormatException` for the rest, including a schedule that never fires such as `0 0 30 2 *`. The package keeps no dependencies, and the System guide and docs have a *Scheduling* section.
@@ -82,6 +82,7 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
     - The *Order* pricing prepper's comment says `original` carries the lines either way.
     - The role-gated transitions recipe says how a seeder reaches a later state.
     - The workflow recipe compares the client's concurrency token with the loaded row first, so the loser of a race gets 409, not 400, and points to its Vue half.
+    - A capacity or quota validator counts each row once: the `Related()` sync has already tracked the item's own incoming rows as `Added`.
   - **Attachments:**
     - `{Owner}` in a stored file's identifier is the link class's name without `Attachment` (`ProductAttachment` → `Product/`).
     - An owner's files are listed through `GET {objectId}/attachments`, and `{id}` in `GET files/{id}` is the link id.
@@ -95,6 +96,7 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
     - The contact-data and labels normalizers compose `NormalizedContent` from the entity's own fields.
     - `PhoneNumberFormatter` normalizes but does not validate (`IsValid`), and needs a culture.
     - The `Category` example points to the whole-subtree recipe and says which layer fits SQLite.
+    - The contact-data and address normalizers register with the two-type `AddTransient<TService, TImplementation>()`, which compiles on the entity collection.
   - **Setup:**
     - The `using`s for `UseRegira` and `SetSortOrder()`.
     - A troubleshooting row for CS1061 on `RelatedEntityBuilder<…>`.
@@ -104,6 +106,7 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
   - An app on `net11.0` moves every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package and its EF Core provider to major 11, with the OpenApi floors per target.
   - The project setup guide, console configuration included, adds the packages that version with .NET at the TFM's major and points to the *Known-good package versions* table.
   - The project setup guide points to the http-only dev profile.
+  - `ApiKeyDefaults`' scheme and header name are settable static properties, not constants: an `[Authorize]` attribute names the literal `"ApiKey"`.
 - `Regira.Security`:
   - `clientApp` is a query-string parameter of `POST auth`; sent in the JSON body, it is ignored.
   - An API-key caller is an authenticated principal, so a policy that lets any signed-in user read lets the key read too.
@@ -111,14 +114,18 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
 - `Regira.Office`:
   - The Word quick lookup names `IWordCreator`, `IWordConverter` and `FileFormat`.
   - The XML docs say `IMailResponse.Success` is true whenever `Send` returns: SendGrid, Mailgun and MailKit throw `MailException` on a refusal, which `IMailService.Send` names.
+  - An app caps an uploaded `.xlsx` (the request size, and its zip entries' summed `Length` and count) before reading it: its sheet XML can expand far beyond the upload.
+- `Regira.Office.Word.Mini` — the description names PDF.MiniPdf for PDF in process, beside Word.Gotenberg.
+- `Regira.Invoicing.UblSharp` — `UblConverter` is stateless and has no `Add…` extension; it is injected with `services.AddSingleton<IUblConverter, UblConverter>()`.
 - `Regira.Web` — *Return a file from a controller* turns the `IMemoryFile` into a named file with `ToBinaryFile(name)`; it did not compile.
 - `Regira.Media` — a SkiaSharp quality below 100 is a lossy JPEG round trip that drops transparency but keeps the source format. `ChangeFormat(image, ImageFormat.Jpeg)` gives JPEG bytes.
 - `Regira.IO.Storage`:
   - How a damaged zip entry reads on each target.
   - `ZipManager.Unzip` returns file entries only, so an empty folder does not survive a round trip.
   - `ZipUtility.Unzip(IBinaryFile)` returns an empty folder as an empty item, without the path or size checks.
+  - `ZipManager.Unzip` throws SharpZipLib's `ZipException` for an input that is not a ZIP; an upload answers it with a 400.
 - Consumer bootstrap (`ai/AGENTS.md`, served by the MCP):
-  - A React 19 SPA starts at `regira_modules.react`.
+  - A React 19 SPA starts at `regira_modules.react`, and the golden path's shell and slice phases say what it does in place of the generators.
   - The app's `AGENTS.md` template records the front-end's file grouping, a React front-end's pages and services, and `tsc -b` as its type check.
   - The front-end generator registers each slice in `src/entities/index.ts`, or prints the step.
 
