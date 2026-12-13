@@ -93,13 +93,14 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
   - **Security:**
     - The role-gated write filter warns that an API-key caller is signed in too.
     - *Scope before any early return* and the *Owned rows with a public subset* blueprint name where a global filter gets a `null` search object.
+    - *Scope before any early return* shows the `Build` override a global filter writes and links a worked one.
   - **Blueprints:**
     - The contact-data and labels normalizers compose `NormalizedContent` from the entity's own fields.
     - `PhoneNumberFormatter` normalizes but does not validate (`IsValid`), and needs a culture.
     - The `Category` example points to the whole-subtree recipe and says which layer fits SQLite.
     - The contact-data and address normalizers register with the two-type `AddTransient<TService, TImplementation>()`, which compiles on the entity collection.
   - **Setup:**
-    - The `using`s for `UseRegira` and `SetSortOrder()`.
+    - The `using`s for `UseRegira`, `SetSortOrder()` and `.GetServices()`; without the last, the call binds to `ServiceProviderServiceExtensions.GetServices<T>` and fails with CS0411.
     - A troubleshooting row for CS1061 on `RelatedEntityBuilder<…>`.
     - `Serilog.AspNetCore` and `Serilog.Settings.Configuration` take the TFM's major.
 - `Regira.Setup`, `Regira.Entities`, `Regira.Office`, `Regira.Security.Authentication.Web`, `Regira.Web.Swagger`:
@@ -109,6 +110,7 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
   - The project setup guide points to the http-only dev profile.
   - `ApiKeyDefaults`' scheme and header name are settable static properties, not constants: an `[Authorize]` attribute names the literal `"ApiKey"`.
 - `Regira.Security`:
+  - A Development-only account mail sender writes the link to the console, not to `ILogger`: the project template's Serilog file sink would keep live reset tokens on disk.
   - `clientApp` is a query-string parameter of `POST auth`; sent in the JSON body, it is ignored.
   - An API-key caller is an authenticated principal, so a policy that lets any signed-in user read lets the key read too.
   - The guide names the namespaces of `ClaimsNormalizer`, `RegiraClaimTypes` and `AuthenticationSections`.
@@ -129,6 +131,7 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
   - A React 19 SPA starts at `regira_modules.react`, and the golden path's shell and slice phases say what it does in place of the generators.
   - The app's `AGENTS.md` template records the front-end's file grouping, a React front-end's pages and services, and `tsc -b` as its type check.
   - The front-end generator registers each slice in `src/entities/index.ts`, or prints the step.
+  - The `?q=` warning for a custom `Filter(...)` that never reads `so.Q` applies to an entity without `IHasNormalizedContent`; with the interface, the global filter answers `?q=`. The *?q= search* recipe says the same.
 
 ## 6.6.3 — 2026-11-18
 

@@ -664,6 +664,7 @@ public static IServiceCollection AddEntityServices(this IServiceCollection servi
 > | `Regira.Entities.DependencyInjection.ServiceCollections.Models` | `DbContextWiring` flags for `e.WireDbContext(...)` *(à-la-carte wiring without `UseDefaults()`)* |
 > | `Regira.DAL.EFcore.Services` | `options.AddAutoTruncateInterceptors()` in `AddDbContext` *(standalone EF — auto-wired by `UseDefaults()`)* |
 > | `Microsoft.EntityFrameworkCore` | `.Include(...)` / `.ThenInclude(...)` inside an `e.Includes((q, _) => ...)` registration — plain EF Core, needed in the service-config file |
+> | `Regira.Entities.DependencyInjection.Extensions` | `.GetServices()` on a `UseEntities` or `For<>()` chain. Without it the call binds to `ServiceProviderServiceExtensions.GetServices<T>`, and CS0411 names that method |
 > | `Regira.Entities.Extensions` | `SetSortOrder()` in `e.Related(x => x.Lines, item => item.Lines?.SetSortOrder())`. Without it the lambda binds to the `configure` overload, and CS1061 names the collection (`Lines`), not `SetSortOrder` |
 >
 > These are all extension methods — the compiler error "does not contain a definition for X" means the `using` is missing, not that the method doesn't exist.
