@@ -315,6 +315,31 @@ It renders a header or footer as a page of its own, with the browser's default 8
 numbers in it. Every page holds the whole document, clipped to its own part, so text extracted from one page is the
 whole document's.
 
+By default it renders HTML as if it came from a caller it does not trust, in the page, the header and the footer
+alike: scripts and plugins do not run, `file:` URLs do not load, and a part that takes longer than 15 seconds to load
+fails the conversion. Web URLs do load, fetched from the host it runs on, internal addresses and cloud metadata
+(`169.254.169.254`) included, so HTML built from user input needs its URLs removed or checked, or a host whose
+outbound network is restricted.
+
+For HTML the application trusts, such as its own templates, a `SelectPdfConfig` runs scripts, loads `file:` URLs or
+waits longer; plugins stay off. Never pass it for HTML a caller sends:
+
+```csharp
+using Regira.Office.PDF.SelectPdf;
+
+var pdfService = new PdfManager(new SelectPdfConfig
+{
+    EnableJavaScript = true,
+    AllowLocalFileAccess = true,
+    MaxPageLoadTime = TimeSpan.FromSeconds(30)
+});
+```
+
+With dependency injection, `PdfManager` takes the `SelectPdfConfig` registered beside it, and the defaults when none
+is. `MaxPageLoadTime` does not stop a script that keeps running: with scripts on, one that never ends holds the
+conversion. Its WebKit engine is an old one: for a page that depends on its scripts, use Playwright, Puppeteer or
+Gotenberg, which run a current Chromium.
+
 ### MiniPdf — Word, Excel and PowerPoint to PDF
 
 `PdfService` implements `IDocumentToPdfService` with [MiniPdf](https://github.com/mini-software/MiniPdf): it

@@ -529,7 +529,8 @@
         "src/Common.Office/ai/office.pdf.instructions.md",
         "src/Common.Office/ai/office.pdf.examples.md",
         "src/Common.Office/docs/pdf/README.md",
-        "src/Common.Office/docs/pdf/examples.md"
+        "src/Common.Office/docs/pdf/examples.md",
+        "src/PDF.SelectPdf/README.md"
       ],
       "usings": [
         "System.IO",

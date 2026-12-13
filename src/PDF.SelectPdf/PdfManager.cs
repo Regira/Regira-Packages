@@ -8,10 +8,26 @@ using SelectPdf;
 
 namespace Regira.Office.PDF.SelectPdf;
 
-public class PdfManager : IHtmlToPdfService
+/// <summary>
+/// HTML to PDF with Select.HtmlToPdf. Its <see cref="SelectPdfConfig"/> decides whether scripts run and local files
+/// load; by default neither does.
+/// </summary>
+/// <param name="config">What the conversion runs and loads; <see cref="SelectPdfConfig"/>'s defaults treat the HTML as untrusted.</param>
+public class PdfManager(SelectPdfConfig config) : IHtmlToPdfService
 {
     // a PDF point is 1/72 inch
     private const int PdfPointsPerInch = 72;
+
+    private readonly SelectPdfConfig _config = config ?? throw new ArgumentNullException(nameof(config));
+
+    /// <summary>
+    /// A manager on <see cref="SelectPdfConfig"/>'s defaults: no scripts, no local files, and 15 seconds for the page,
+    /// a header or a footer to load.
+    /// </summary>
+    public PdfManager()
+        : this(new SelectPdfConfig())
+    {
+    }
 
     public Task<IMemoryFile> Create(HtmlInput template, CancellationToken cancellationToken = default)
     {
@@ -27,12 +43,20 @@ public class PdfManager : IHtmlToPdfService
 
     protected PdfDocument GetPdfDocument(HtmlInput template)
     {
+        var converter = CreateConverter(template);
+        var doc = converter.ConvertHtmlString(template.HtmlContent ?? string.Empty);
+        return doc;
+    }
+
+    internal HtmlToPdf CreateConverter(HtmlInput template)
+    {
         var pageSize = (PdfPageSize)Enum.Parse(typeof(PdfPageSize), template.Format.ToString(), true);
         var pdfOrientation = (PdfPageOrientation)Enum.Parse(typeof(PdfPageOrientation), template.Orientation.ToString(), true);
         // HtmlInput measures its margins in units of its DPI; SelectPdf in PDF points
         var margins = template.Margins.ModifyDpi(template.DPI, PdfPointsPerInch);
-        var htmlString = template.HtmlContent ?? string.Empty;
 
+        // what runs and loads comes from the config; plugins never run. The header and footer carry settings of
+        // their own, so CreateSection repeats these for them
         var converter = new HtmlToPdf
         {
             Options =
@@ -42,14 +66,18 @@ public class PdfManager : IHtmlToPdfService
                 MarginTop = (int)Math.Round(margins.Top),
                 MarginRight = (int)Math.Round(margins.Right),
                 MarginBottom = (int)Math.Round(margins.Bottom),
-                MarginLeft = (int)Math.Round(margins.Left)
+                MarginLeft = (int)Math.Round(margins.Left),
+                JavaScriptEnabled = _config.EnableJavaScript,
+                PluginsEnabled = false,
+                DenyLocalFileAccess = !_config.AllowLocalFileAccess,
+                MaxPageLoadTime = MaxPageLoadSeconds
             }
         };
 
         // header
         if (template.HeaderHtmlContent != null)
         {
-            var header = new PdfHtmlSection(template.HeaderHtmlContent, null);
+            var header = CreateSection(template.HeaderHtmlContent);
             converter.Header.Add(header);
             converter.Options.DisplayHeader = true;
             if (template.HeaderHeight.HasValue)
@@ -60,7 +88,7 @@ public class PdfManager : IHtmlToPdfService
         // footer
         if (template.FooterHtmlContent != null)
         {
-            var footer = new PdfHtmlSection(template.FooterHtmlContent, null);
+            var footer = CreateSection(template.FooterHtmlContent);
             converter.Footer.Add(footer);
             converter.Options.DisplayFooter = true;
             if (template.FooterHeight.HasValue)
@@ -69,9 +97,20 @@ public class PdfManager : IHtmlToPdfService
             }
         }
 
-        var doc = converter.ConvertHtmlString(htmlString);
-        return doc;
+        return converter;
     }
+
+    internal PdfHtmlSection CreateSection(string html)
+        => new(html, null)
+        {
+            JavaScriptEnabled = _config.EnableJavaScript,
+            PluginsEnabled = false,
+            DenyLocalFileAccess = !_config.AllowLocalFileAccess,
+            MaxPageLoadTime = MaxPageLoadSeconds
+        };
+
+    // SelectPdf counts whole seconds
+    private int MaxPageLoadSeconds => Math.Max(1, (int)Math.Ceiling(_config.MaxPageLoadTime.TotalSeconds));
 
     static int MillimetersToPoints(float mm)
     {

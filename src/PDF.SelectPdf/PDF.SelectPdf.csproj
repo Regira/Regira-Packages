@@ -19,6 +19,9 @@
     <ProjectReference Include="..\Common.Office\Common.Office.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Office.PDF.Testing" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Select.HtmlToPdf.NetCore" Version="26.6.0" />
   </ItemGroup>
   <!-- net8.0: Select.HtmlToPdf.NetCore brings System.Text.Json 10.0.3 (GHSA-jhxf-6qff-p2jg); the pin lifts it to the patched line. -->

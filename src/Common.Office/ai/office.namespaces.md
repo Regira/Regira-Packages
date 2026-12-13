@@ -41,7 +41,7 @@ like it has no content accessor at all.
 | `Regira.Office.PDF.Drawing` | `PdfImageCreator`, `PdfToImageLayerOptions` |
 | `Regira.Office.PDF.Printer` | `PdfPrinterInput` |
 | `Regira.Media.Drawing.Services.Abstractions` | `IImageService` — the constructor argument of PdfPig's `PdfService` and DocNET's `PdfManager`; assembly `Regira.Media` |
-| **Providers** | `Regira.Office.PDF.SelectPdf` · `…DocNET` · `…Spire` · `…Puppeteer` · `…MsPlaywright` → `PdfManager`; `Regira.Office.PDF.MiniPdf` · `…PdfPig` · `…Gotenberg` → `PdfService`, and `Regira.Office.PDF.Gotenberg.DependencyInjection` → `ServiceCollectionExtensions` (`AddGotenbergPdf`); `Regira.Office.PDF.PDFtoPrinter` · `…PockyBum522` · `…Spire` → `PdfPrinter` (`IPdfPrinter`) |
+| **Providers** | `Regira.Office.PDF.SelectPdf` · `…DocNET` · `…Spire` · `…Puppeteer` · `…MsPlaywright` → `PdfManager`, and `SelectPdfConfig` for SelectPdf's; `Regira.Office.PDF.MiniPdf` · `…PdfPig` · `…Gotenberg` → `PdfService`, and `Regira.Office.PDF.Gotenberg.DependencyInjection` → `ServiceCollectionExtensions` (`AddGotenbergPdf`); `Regira.Office.PDF.PDFtoPrinter` · `…PockyBum522` · `…Spire` → `PdfPrinter` (`IPdfPrinter`) |
 
 ## Barcodes & QR
 
@@ -139,6 +139,7 @@ Regira.IO.Abstractions           → IMemoryFile          (the return type)
 Regira.IO.Extensions             → GetBytes(), GetStream()
 Regira.Office.PDF.MsPlaywright   → PdfManager           (registration only)
 Regira.Office.PDF.Gotenberg.DependencyInjection → ServiceCollectionExtensions  (AddGotenbergPdf, through a Gotenberg server)
+Regira.Office.PDF.SelectPdf      → PdfManager, SelectPdfConfig  (Windows; scripts and local files only through the config)
 ```
 
 ### QR code / barcode image

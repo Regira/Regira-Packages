@@ -12,7 +12,8 @@
   every format on every OS; QRCoder, Spire and UziGranot are Windows only. Output is always a JPEG, with the quiet
   zone a reader needs inside `Size`. Alias `BarcodeFormat` next to ZXing's own.
 - **HTML to PDF** (`office.pdf.instructions` → *Backend Comparison*): Playwright or Puppeteer (a browser installed on
-  first use), Gotenberg (a server, nothing downloaded) or SelectPdf (Windows, five pages on its free edition).
+  first use), Gotenberg (a server, nothing downloaded) or SelectPdf (Windows, five pages on its free edition; no
+  scripts or local files unless a `SelectPdfConfig` turns them on, for trusted HTML only).
   `HtmlInput.Margins` is in units of `DPI`, not millimetres: convert with `DimensionsUtility.MmToPt`.
 - **PDF operations**: PdfPig merges, splits, renders pages and extracts text; MiniPdf converts docx, xlsx and pptx in
   process; Spire's free edition throws on a PDF past ten pages.
