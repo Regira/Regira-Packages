@@ -7,7 +7,7 @@ and leaves that package's `<Version>` higher than its last published version. At
 Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
 and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
-## 6.7.0 — 2026-12-11
+## 6.7.0 — 2026-12-16
 
 Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are new: `Regira.System.Scheduling.Quartz` and `Regira.System.Scheduling.Hangfire`. Thirty-three more have changes of their own below. Nine ship only dependency moves: `Regira.DAL.MongoDB`, `Regira.IO.Storage.SSH`, `Regira.Office.Barcodes.QRCoder`, `Regira.Office.OCR.PaddleOCR`, `Regira.Office.PDF.MsPlaywright`, `Regira.Office.PDF.PdfPig`, `Regira.Office.Word.Aspose`, `Regira.Security.Hashing.BCryptNet` and `Regira.Web.Analytics.GeoIP2`. The other forty-five change only by the new target and the per-target framework references. Nothing is published outside the aligned number.
 
