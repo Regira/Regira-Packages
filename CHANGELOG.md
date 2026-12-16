@@ -81,14 +81,17 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
     - A prepper that writes to a related entity changes stock only after every line has passed.
     - The prepper stage lists `e.ServerOwned(…)`, after the `[ServerOwned]` restore.
     - The *Order* pricing prepper's comment says `original` carries the lines either way.
-    - The role-gated transitions recipe says how a seeder reaches a later state.
+    - The role-gated transitions recipe says how a seeder reaches a later state, and gives a seeder or job an explicit system flag for the role check, never one inferred from a missing `HttpContext`.
     - The workflow recipe compares the client's concurrency token with the loaded row first, so the loser of a race gets 409, not 400, and points to its Vue half.
     - A capacity or quota validator counts each row once: the `Related()` sync has already tracked the item's own incoming rows as `Added`.
+    - *Seeing every read and write once* says a search shows twice (`Count`, then `List`), and *Behaviours around every operation* that a behaviour sees only what is sent through `IEntitySender`; each points to the other.
+    - *Export what the overview shows* writes its file with `ICsvService<T>`, and prefixes user text that a spreadsheet would open as a formula.
   - **Attachments:**
     - `{Owner}` in a stored file's identifier is the link class's name without `Attachment` (`ProductAttachment` → `Product/`).
     - An owner's files are listed through `GET {objectId}/attachments`, and `{id}` in `GET files/{id}` is the link id.
     - A rule about the file is a link validator.
     - A file sent with an owner being created is stored under owner id `0`.
+    - The upload route names its file after the multipart file name, a folder path included, and does not read `NewFileName`.
     - *Transform uploaded files* answers to *profile*, *avatar* and *picture*.
   - **Security:**
     - The role-gated write filter warns that an API-key caller is signed in too.
@@ -108,16 +111,20 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
   - An app on `net11.0` moves every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package and its EF Core provider to major 11, with the OpenApi floors per target.
   - The project setup guide, console configuration included, adds the packages that version with .NET at the TFM's major and points to the *Known-good package versions* table.
   - The project setup guide points to the http-only dev profile.
+  - After setting `net10.0`, the project setup guide re-adds the template's `Microsoft.AspNetCore.OpenApi` at major 10: SDK 11 writes 11.0.0, which installs without an error.
   - `ApiKeyDefaults`' scheme and header name are settable static properties, not constants: an `[Authorize]` attribute names the literal `"ApiKey"`.
 - `Regira.Security`:
   - A Development-only account mail sender writes the link to the console, not to `ILogger`: the project template's Serilog file sink would keep live reset tokens on disk.
   - `clientApp` is a query-string parameter of `POST auth`; sent in the JSON body, it is ignored.
+  - A minimal-API sign-in checks the `IdentityResult` that `AccessFailedAsync` returns, so parallel guesses cannot pass the lockout.
+  - A `ConfirmEmail` override that links the account finds the user from the token, as the base does.
   - An API-key caller is an authenticated principal, so a policy that lets any signed-in user read lets the key read too.
   - The guide names the namespaces of `ClaimsNormalizer`, `RegiraClaimTypes` and `AuthenticationSections`.
 - `Regira.Office`:
   - The Word quick lookup names `IWordCreator`, `IWordConverter` and `FileFormat`.
   - The XML docs say `IMailResponse.Success` is true whenever `Send` returns: SendGrid, Mailgun and MailKit throw `MailException` on a refusal, which `IMailService.Send` names.
   - An app caps an uploaded `.xlsx` (the request size, and its zip entries' summed `Length` and count) before reading it: its sheet XML can expand far beyond the upload.
+  - Neither CSV manager escapes formulas: the CSV guide says to prefix user-supplied text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return before an export.
 - `Regira.Office.Word.Mini` — the description names PDF.MiniPdf for PDF in process, beside Word.Gotenberg.
 - `Regira.Invoicing.UblSharp` — `UblConverter` is stateless and has no `Add…` extension; it is injected with `services.AddSingleton<IUblConverter, UblConverter>()`.
 - `Regira.Web` — *Return a file from a controller* turns the `IMemoryFile` into a named file with `ToBinaryFile(name)`; it did not compile.
@@ -127,6 +134,7 @@ Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are
   - `ZipManager.Unzip` returns file entries only, so an empty folder does not survive a round trip.
   - `ZipUtility.Unzip(IBinaryFile)` returns an empty folder as an empty item, without the path or size checks.
   - `ZipManager.Unzip` throws SharpZipLib's `ZipException` for an input that is not a ZIP; an upload answers it with a 400.
+  - `ZipManager.Unzip` returns an entry's path in `FileName`, and the reference to *Path containment* names the section that holds it.
 - Consumer bootstrap (`ai/AGENTS.md`, served by the MCP):
   - A React 19 SPA starts at `regira_modules.react`, and the golden path's shell and slice phases say what it does in place of the generators.
   - The app's `AGENTS.md` template records the front-end's file grouping, a React front-end's pages and services, and `tsc -b` as its type check.

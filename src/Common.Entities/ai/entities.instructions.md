@@ -1295,7 +1295,10 @@ A concern that has to see every call — logging, timing, auditing — overrides
 its call straight to the read or write service, so one call reaches one member, with one exception:
 `Details(id, archived)` returns `Details(id)` when the filter changes nothing — no filter, or an entity that is not
 `IArchivable`. `Save` goes to the write service, which decides between insert and update itself, so it never passes
-through the repository's `Add` or `Modify`.
+through the repository's `Add` or `Modify`. A search is two calls, `Count` then `List`, so it shows here twice. To see
+each operation once, refused attempts included, use a pipeline behaviour (`entities.patterns` → *Behaviours around
+every operation*); it sees only what is sent through `IEntitySender`, so a seeder or job that writes through
+`IEntityService` shows only here.
 
 | Members | Shapes | Called by |
 |---|---|---|
@@ -1828,7 +1831,8 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
 > only the owner's validators run. A kept link keeps its attachment, whatever `attachmentId` the entry sends, and a new one may point
 > only at an attachment the owner already links: one naming another owner's is cleared, and without `NewBytes` of its
 > own the save answers 409.
-> The upload route always creates a link, whatever `Id` its form sends. Repeat a link rule — allowed file types, a file that must not be deleted — in the owner's validator (keys like
+> The upload route always creates a link, whatever `Id` its form sends, and names its file after the multipart file
+> name, a folder path included (`logs/app.log`); the form's `NewFileName` is not read (a rename goes through the owner's `PUT`). Repeat a link rule — allowed file types, a file that must not be deleted — in the owner's validator (keys like
 > `Attachments[0].NewFileName`). A Regira SPA sends `NewFileName` on every kept link (the slice's `create` copies the
 > stored name), so test `NewBytes` (or `Id <= 0`) for a new file, and compare with the stored name for a rename. Leaving `Attachments` off the owner's input DTO is no way out: start-up warns about it,
 > and a Regira SPA sends renames, order and removals in the owner's save, which are then dropped without an error.

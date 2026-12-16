@@ -48,7 +48,7 @@ These rules apply to all templates.
 
 ### Framework & language
 
-- **TFM:** `net10.0` — do not change unless explicitly asked. Regira also builds for `net11.0`. An app on it takes major 11 for every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package and its EF Core provider, which rules out MySQL until a stable EF Core 11 provider ships. Its x64 hosts need an x86-64-v2 CPU. `dotnet new` writes its own SDK's TFM (SDK 11: `net11.0`): set `<TargetFramework>net10.0</TargetFramework>` right after creating the project.
+- **TFM:** `net10.0` — do not change unless explicitly asked. Regira also builds for `net11.0`. An app on it takes major 11 for every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package and its EF Core provider, which rules out MySQL until a stable EF Core 11 provider ships. Its x64 hosts need an x86-64-v2 CPU. `dotnet new` writes its own SDK's TFM (SDK 11: `net11.0`): set `<TargetFramework>net10.0</TargetFramework>` right after creating the project, then re-add the template's `Microsoft.AspNetCore.OpenApi` with `--version "10.*"`: SDK 11 writes 11.0.0, which installs into `net10.0` without an error.
 - **Solution file:** on .NET 10, `dotnet new sln` emits the XML **`.slnx`** format — target `MyProject.slnx` in `dotnet build` / `dotnet sln` commands; do not assume a `.sln` exists.
 - **C# 14** — use modern features (primary constructors, collection expressions `[..]`, raw string literals `"""`, file-scoped namespaces) where appropriate.
 - `<ImplicitUsings>enable</ImplicitUsings>` and `<Nullable>enable</Nullable>` are always on.

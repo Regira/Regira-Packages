@@ -29,7 +29,8 @@
         "src/Entities.Web/Entities.Web.csproj",
         "src/Entities.Validation.FluentValidation/Entities.Validation.FluentValidation.csproj",
         "src/Entities.Mediator/Entities.Mediator.csproj",
-        "src/Entities.Mapping.Mapster/Entities.Mapping.Mapster.csproj"
+        "src/Entities.Mapping.Mapster/Entities.Mapping.Mapster.csproj",
+        "src/Common.Office/Common.Office.csproj"
       ],
       "guideDirs": [
         "src/Common.Entities/ai",

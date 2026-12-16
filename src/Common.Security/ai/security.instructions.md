@@ -1077,7 +1077,8 @@ decides through `AccountSignInService<TUser>` (`Regira.Security.Authentication.W
 is `false`), `CanSignIn(user)` after the password check, `CreateSuccessResponse(claims,
 clientApp, user.Id)` for the token (with a refresh token when they are on), `TokenClaims(claims)` and the static
 `CreateFailedResponse(isLockedOut, lockedOutEnd)`. Register it with `services.AddScoped<AccountSignInService<AppUser>>()`;
-the lockout checks and `AccessFailedAsync` stay in your endpoint, as in `POST auth`.
+the lockout checks and `AccessFailedAsync` stay in your endpoint, as in `POST auth`: check the `IdentityResult` it
+returns and refuse the attempt when it did not succeed, since an uncounted failure lets parallel guesses through.
 
 **An endpoint of your own that mails a token link** — a minimal-API host (there is no endpoint mapper: the
 account endpoints are these controllers), a resend-confirmation action, or an override that does not call the base —
@@ -1258,7 +1259,9 @@ e-mail address the user has confirmed, or by a stored external login. Never link
 e-mail claim without `email_verified`, or anyone can take over that record. So not at sign-up, where the address is
 not yet confirmed: in a `ConfirmEmail` override (it is `virtual`), once `base.ConfirmEmail` answers `200` and the
 user's `EmailConfirmed` is `true` (it answers `200` for an unknown user too), or by the stored login's issuer and `sub`
-(`tid` + `oid` on Entra ID, which sends no `email_verified` by default).
+(`tid` + `oid` on Entra ID, which sends no `email_verified` by default). The override finds the user as the base does,
+from the token: `JsonSerializer.Deserialize<UserTokenModel>(model.Token.Base64Decode())?.Username`
+(`Regira.Security.Authentication.Web.Models`, `Regira.Utilities`), then `FindByNameAsync`.
 
 ### `AccountControllerBase<TUser>` — route `auth`
 

@@ -778,13 +778,16 @@ search object from the query and call `List(IList<TSearchObject?>, IList<TSortBy
 `IEntityService<TEntity, TSearchObject, TSortBy, TIncludes>`. A direct service call is never capped, so one call
 returns every matching row; no paging loop. A mediator `ListQuery` is clamped to `MaxPageSize`, so send no
 `ListQuery` for an export. Uncapped also means unbounded: keep such an endpoint behind authorization, or, where a
-caller can reach it anonymously, require a filter or pass `new PagingInfo { PageSize = max }`.
+caller can reach it anonymously, require a filter or pass `new PagingInfo { PageSize = max }`. Write the file with the
+CSV package (`office.csv.instructions`): `ICsvService<T>` quotes each field as CSV needs, but it does not escape
+formulas, so prefix user-supplied text as that guide's *Notes* say.
 
 ```csharp
 using Microsoft.AspNetCore.Mvc;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
 using Regira.Entities.Services.Abstractions;
+using Regira.Office.Csv.Abstractions;
 
 public class Product : IEntityWithSerial
 {
@@ -798,18 +801,25 @@ public record ProductSearchObject : SearchObject
 }
 public enum ProductSortBy { Default, Title, Price }
 [Flags] public enum ProductIncludes { Default = 0 }
+public record ProductCsvRow(int Id, string? Title, decimal Price);
 
+// ICsvService<> is registered as the CSV guide shows: services.AddSingleton(typeof(ICsvService<>), typeof(CsvManager<>))
 [ApiController, Route("products/export")]
-public class ProductExportController(IEntityService<Product, ProductSearchObject, ProductSortBy, ProductIncludes> products)
+public class ProductExportController(
+    IEntityService<Product, ProductSearchObject, ProductSortBy, ProductIncludes> products, ICsvService<ProductCsvRow> csv)
     : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Export([FromQuery] ProductSearchObject so, [FromQuery] ProductSortBy[]? sortBy, CancellationToken token)
     {
         var rows = await products.List([so], sortBy ?? [], pagingInfo: null, token: token);
-        var csv = string.Join(Environment.NewLine, rows.Select(x => $"{x.Id};{x.Title};{x.Price}"));
-        return File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv", "products.csv");
+        var text = await csv.Write(rows.Select(x => new ProductCsvRow(x.Id, NoFormula(x.Title), x.Price)), cancellationToken: token);
+        return File(System.Text.Encoding.UTF8.GetBytes(text), "text/csv", "products.csv");
     }
+
+    // a spreadsheet opens text that starts with = + - @, a tab or a carriage return as a formula
+    static string? NoFormula(string? value)
+        => value is { Length: > 0 } && "=+-@\t\r".Contains(value[0]) ? "'" + value : value;
 }
 ```
 
@@ -969,7 +979,9 @@ finally
 
 The flag lives as long as the scope, so left set it lets every later write in that scope past the guard — a second
 request the same handler sends, every write a job makes from one scope. Hold it for the one write, as the `finally`
-does. A seeder that stamps historical states is a trusted writer too — flip the same flag around its writes. The guard
+does. A seeder that stamps historical states is a trusted writer too — flip the same flag around its writes. A seeder or
+job also has no signed-in user for the transition's role check: give its scope an explicit system flag
+(`entities.blueprints` → *Model + current user*), never infer one from a missing `HttpContext`. The guard
 stays in the prepper (not the controller) so *every* write path — CRUD PUT/PATCH, other services, future
 endpoints — passes through it.
 
@@ -1587,8 +1599,10 @@ it. On PostgreSQL an exclusion constraint refuses the overlap without code (`ent
 
 ### Behaviours around every operation
 
-An `IEntityPipelineBehavior<,>` registered as an open generic runs around every request — caching, or a log of the
-operation itself, reads and refused attempts included:
+An `IEntityPipelineBehavior<,>` registered as an open generic runs around every request sent through `IEntitySender` —
+caching, or a log of the operation itself, reads and refused attempts included. A write through `IEntityService` (a
+seeder, a job) passes it by; a repository override sees those too (`entities.instructions` → *Seeing every read and
+write once*):
 
 ```csharp
 using Microsoft.Extensions.Logging;
