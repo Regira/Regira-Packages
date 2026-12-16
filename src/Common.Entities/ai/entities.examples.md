@@ -7,7 +7,7 @@
 
 *Treat these as working patterns, not drop-in files.*
 
-> **Slot budget.** This domain fits the free tier (2 complex / 5 simple): Product and Order are *complex* (typed `SortBy`/`Includes`); Category, Customer, and Supplier are *simple*. Category stays simple yet still eager-loads its parent/child hierarchy through the untyped `Includes` overload — the lever that keeps relation-loading entities off the complex budget. Tier rules: [§License requirement](./entities.instructions.md#license-requirement).
+> **Classification.** Product and Order are *complex* (typed `SortBy`/`Includes`); Category, Customer, and Supplier are *simple*. Category stays simple yet still eager-loads its parent/child hierarchy through the untyped `Includes` overload — a relation that loads unconditionally needs no typed `Includes`. Definitions: [§Step 0](./entities.instructions.md#step-0--classify-every-entity-before-scaffolding).
 
 ## Structure
 
@@ -166,7 +166,7 @@ public class CategoryProcessor(WebshopDbContext dbContext) : IEntityProcessor<Ca
 
 // Entities/Categories/CategoryServiceConfiguration.cs
 public static EntityServiceCollection<WebshopDbContext> AddCategories(this IEntityServiceCollection<WebshopDbContext> services)
-    // Simple registration (1 simple slot) — the untyped Includes overload still eager-loads the hierarchy.
+    // Simple registration — the untyped Includes overload still eager-loads the hierarchy.
     => services.For<Category, int, CategorySearchObject>(e =>
     {
         e.Filter((query, so) =>
@@ -192,6 +192,8 @@ public static EntityServiceCollection<WebshopDbContext> AddCategories(this IEnti
         e.Related(x => x.ChildEntities);
     });
 ```
+
+> **Everything under a category, any depth?** These filters reach direct relations only. → [`entities.blueprints.md`](./entities.blueprints.md) — *Recursive entities* (*Which layer? Match your provider*, and *Filter a whole subtree*); on SQLite use layer 2 (`Regira.TreeList`).
 
 ## Product entity
 
@@ -565,7 +567,7 @@ public class OrderPricingPrepper(WebshopDbContext dbContext) : EntityPrepperBase
                 : 0m;
             return;
         }
-        // original is read like Details, and Includes below loads the lines on every read
+        // original is read like Details (every include flag), so it carries the lines whether Includes gates them or not
         var stored = original?.OrderLines?.ToDictionary(l => l.Id) ?? [];
         var productIds = modified.OrderLines.Select(l => l.ProductId).Distinct().ToList();
         var prices = await dbContext.Products
@@ -663,7 +665,7 @@ public class OrderController : EntityControllerBase<Order, OrderSearchObject, En
 ### Sortable owned child with a per-row toggle
 
 An owned child that is **reorderable** *and* has a **per-row flag the user flips independently** (a checklist item, a
-task line, an enabled/disabled join row). `Related()` keeps it owned — no `.For<>()`, no controller, no budget slot.
+task line, an enabled/disabled join row). `Related()` keeps it owned — no `.For<>()`, no controller.
 
 **Ownership follows write cardinality.** `SortOrder` is only meaningful relative to siblings, so reordering is a
 collection-level write and travels on the parent's input DTO. `IsDone` changes one row in isolation, so it gets its
@@ -1059,7 +1061,7 @@ services.UseEntities<WebshopDbContext>(options =>
 > **Two registrations, two jobs — you need both.** `WithAttachments(factory)` registers the *shared*
 > `Attachment` entity, the file store and the bytes→file primer. `HasAttachments<…>(x => x.Attachments)` — chained on
 > the owner's `For<>()` builder — registers the *typed* per-owner read/write services, the link prepper and
-> the DTO mapping, plus a per-owner join entity. Slot cost: [§License requirement](./entities.instructions.md#license-requirement).
+> the DTO mapping, plus a per-owner join entity, which the startup line counts as a simple registration.
 
 <!-- no-compile -->
 ```csharp
@@ -1101,7 +1103,7 @@ public class Product : IEntityWithSerial, IHasAttachments, IHasAttachments<Produ
 public class ProductAttachmentsController : EntityAttachmentControllerBase<ProductAttachment> { }
 // Endpoints exposed: POST {objectId}/files (upload, multipart field "file"), PUT {objectId}/files/{id} (replace, same field),
 // GET {objectId}/attachments (list), GET attachments/{id}, PUT {objectId}/attachments/{id} (metadata),
-// DELETE attachments/{id}, GET files/{id} and GET {objectId}/files/{fileName} (download).
+// DELETE attachments/{id}, GET files/{id} ({id} = the link id) and GET {objectId}/files/{fileName} (download).
 
 // DbContext:
 public DbSet<Attachment> Attachments { get; set; } = null!;

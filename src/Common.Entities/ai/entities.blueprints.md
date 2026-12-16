@@ -13,7 +13,7 @@ Ready-to-copy **feature slices** proven in the Regira reference applications. Ea
 | [Virtual entity](#virtual-entity--reference-data-without-a-table) | Read-only reference data (countries, currencies) served like any entity, no table |
 | [Owned rows with a public subset](#owned-rows-with-a-public-subset--read-scope-write-scope-attachments) | Users write their own rows, anonymous visitors read the published ones (posts, listings), attachments included |
 
-Budget note (free tier): each blueprint states what it costs in `.For<>()` slots. Owned children managed via `e.Related()` never cost a slot. **Stakeholders doubles as the standard fix for an over-budget domain** — one role-discriminated party replaces `Customer` + `Supplier` + `Employee`.
+Each blueprint states the `.For<>()` registrations it adds. Owned children managed via `e.Related()` never need one. **Stakeholders is also the standard model for several roles of one kind of party** — one role-discriminated party replaces `Customer` + `Supplier` + `Employee`.
 
 Every blueprint is split into `###` parts (*Model*, *Registration*, *DTOs*, *Gotchas*, …) — `get_section_toc(id: "Regira.Entities", section: "blueprints")` lists them, and `get_package(..., section: "blueprints", heading: "<part>")` fetches one for a fraction of the whole slice.
 
@@ -26,7 +26,7 @@ location, a warehouse. The full party model below is *not* a prerequisite: these
 whatever entity already owns the data. (The Fleet reference app hangs both, plus labels, off a plain
 `Operator` entity.)
 
-**Budget:** 0 slots — owned `Related()` children of entities you already registered.
+**Registrations:** none — owned `Related()` children of entities you already registered.
 
 ### Child contracts
 
@@ -90,6 +90,9 @@ public class Supplier : IEntityWithSerial, IHasNormalizedContent,
     IHasContactData, IHasContactData<SupplierContactData> /* … */
 {
     // …
+    public string Title { get; set; } = null!;
+    public string? VatNumber { get; set; }
+    public string? NormalizedContent { get; set; }
     public ICollection<SupplierContactData>? ContactData { get; set; }
     ICollection<IContactDetails>? IHasContactData.ContactData              // non-generic bridge
     {
@@ -117,7 +120,7 @@ modelBuilder.Entity<Supplier>(entity =>
 ```csharp
 services.For<Supplier, SupplierSearchObject, EntitySortBy, SupplierIncludes>(e =>
 {
-    e.Related(item => item.ContactData, item => item.ContactData?.Prepare());   // owned: no For<>, no controller, no slot
+    e.Related(item => item.ContactData, item => item.ContactData?.Prepare());   // owned: no For<>, no controller
     e.Related(item => item.Addresses, item => item.Addresses?.Prepare());
     e.AddNormalizer<SupplierNormalizer>();
 });
@@ -135,8 +138,9 @@ public class SupplierNormalizer(INormalizer normalizer, ContactDataNormalizer co
 {
     public override async Task HandleNormalize(Supplier item, CancellationToken token = default)
     {
-        await base.HandleNormalize(item, token);
-        var entries = new List<string?> { item.NormalizedContent };
+        // compose from the source fields, never from item.NormalizedContent: that holds the stored value, which would
+        // grow on every save (the base HandleNormalize is a no-op)
+        var entries = new List<string?> { DefaultPropertyNormalizer.Normalize(item.Title), DefaultPropertyNormalizer.Normalize(item.VatNumber) };
         if (item.ContactData?.Any() == true)
         {
             await contactDataNormalizer.HandleNormalizeMany(item.ContactData, token);
@@ -154,8 +158,15 @@ public class SupplierNormalizer(INormalizer normalizer, ContactDataNormalizer co
 
 `ContactDataNormalizer` and `AddressNormalizer` are app classes too: an `EntityNormalizerBase<IContactDetails>` that
 fills `NormalizedValue` and an `EntityNormalizerBase<AddressBase>` that fills `NormalizedContent`, each registered with
-`services.AddTransient<…>()`. Normalize phone numbers with `Regira.Globalization.LibPhoneNumber`'s
-`PhoneNumberFormatter` inside the contact-data normalizer, so `+32 475…` and `32475…` find the row. `?q=` itself is not
+`services.AddTransient<ContactDataNormalizer, ContactDataNormalizer>()` and
+`services.AddTransient<AddressNormalizer, AddressNormalizer>()` (on the entity collection the one-type `AddTransient`
+takes a factory). Normalize phone numbers with `Regira.Globalization.LibPhoneNumber`'s
+`PhoneNumberFormatter` inside the contact-data normalizer, so `+32 475…` and `32475…` find the row. Construct it with a
+culture that has a region (`new PhoneNumberFormatter(new CultureInfo("nl-BE"))`): on the invariant or a neutral
+culture only a `+`-prefixed number parses, and a national number throws. It normalizes, it
+does not validate: reject an invalid number in the owner's validator with the same formatter's `IsValid(input)`, which
+checks the number's length and prefixes for its region and returns `false`, without throwing, for input that is no
+phone number at all. `RegexUtility.IsValidPhoneNumber` (`Regira.Common`) checks only the shape, when that is enough. `?q=` itself is not
 phone-normalized: a national-format query (`0475…`) matches only when the national form is stored too, so append it to
 `NormalizedValue`.
 
@@ -181,10 +192,10 @@ base, one thin subclass and table per owner, folded into the owner's search text
 One aggregate models every person/organization the app deals with (customers, suppliers, employees), instead of a table per role. Three ideas carry the blueprint:
 
 1. **TPH party hierarchy** — abstract `Party` base, `Person`/`Organization` leaves, single table with a string discriminator.
-2. **Owned child concerns** — contact data, addresses and relations are collections on the party, synced with nested `e.Related()`; they have no own `.For<>()`, controller, or budget slot.
+2. **Owned child concerns** — contact data, addresses and relations are collections on the party, synced with nested `e.Related()`; they have no own `.For<>()` or controller.
 3. **Typed self-relations** — parties link to parties through a join entity carrying a `RelationshipType` (employee-of, subsidiary-of, …).
 
-**Budget:** 1 complex slot (`Party` — the TPH base counts once, however many leaf types) + 1 simple slot (`RelationshipType`).
+**Registrations:** 1 complex (`Party` — the TPH base counts once, however many leaf types) + 1 simple (`RelationshipType`).
 
 ### When you don't need the full party model
 
@@ -194,7 +205,7 @@ first — pick by what the app actually queries, and mix freely:
 1. **Child collections on an existing entity** — the app already has the aggregate (a `Supplier`, an
    `Operator`) and only needs phone numbers or an address list on it. Use
    [Contact data & addresses on any entity](#contact-data--addresses-on-any-entity); no new registration.
-2. **A single flat `Contact` entity** — one contacts table, no subtypes, no polymorphic DTOs. 1 slot:
+2. **A single flat `Contact` entity** — one contacts table, no subtypes, no polymorphic DTOs. 1 registration:
 
    <!-- no-compile -->
    ```csharp
@@ -219,7 +230,7 @@ first — pick by what the app actually queries, and mix freely:
    mapping, no `MapWith`. Choose this when nothing branches on person-vs-organization: no subtype-specific
    fields, no typed relations, no per-subtype search.
 3. **The full TPH party (this blueprint)** — when subtypes carry different fields, parties relate to
-   parties, or one role-discriminated party consolidates an over-budget `Customer` + `Supplier` +
+   parties, or one role-discriminated party consolidates a `Customer` + `Supplier` +
    `Employee` domain.
 
 Moving up later is ordinary schema evolution, not a rewrite — the child collections carry over unchanged.
@@ -495,7 +506,7 @@ confirmed, or by a stored external login (`Regira.Security` → `security.instru
 - **Filtered includes trip an EF warning.** A filtered include chained into a `ThenInclude` (`.Include(x => x.ParentRelationships!.Where(r => r.TypeId == typeId)).ThenInclude(...)`) triggers `CoreEventId.NavigationBaseIncludeIgnored`; suppress it in `AddDbContext`: `options.ConfigureWarnings(w => w.Ignore(CoreEventId.NavigationBaseIncludeIgnored))`. Archived counterparts need no such predicate — the archived query filter reaches into `Include()` on its own.
 - **Normalize children before composing the parent.** The party normalizer first runs the contact-data/address normalizers, then joins their normalized output into the party's `NormalizedContent` — so one global `Q` filter finds parties by phone number or city (see §Filtering with Normalized Content in the instructions). Normalize phone numbers with `Regira.Globalization.LibPhoneNumber`'s `PhoneNumberFormatter` so `+32 475…` and `32475…` match; `?q=` is not phone-normalized, so store the national form (`0475…`) too when users search by it.
 - **Sorting builder:** implement `ISortedQueryBuilder<Party, int, PartySortBy>` directly (there is no `SortedQueryBuilderBase`) and continue existing ordering with `OrderOrThenBy(...)`/`OrderOrThenByDescending(...)` — never a hand-rolled `is IOrderedQueryable<T>` check.
-- **TPH costs one budget slot**, not one per subtype — a strong reason to prefer TPH over a table per party type.
+- **TPH is one registration**, not one per subtype — a strong reason to prefer TPH over a table per party type.
 
 ---
 
@@ -503,7 +514,7 @@ confirmed, or by a stored external login (`Regira.Security` → `security.instru
 
 User-defined `Title`/`Value` pairs ("IP address = 10.0.0.5", "serial = X-123") attached to an entity, editable inside the owner's form, orderable, and searchable through the owner's `Q`. **Not** a polymorphic single-table design: each owner gets its own thin label subclass and table — no `ObjectType` discriminator, no cross-owner queries to guard, cheap FKs. (The same abstract-base + per-owner-subclass shape as [Contact data & addresses](#contact-data--addresses-on-any-entity) — the three compose freely on one owner.)
 
-**Budget:** 0 slots — labels are owned `Related()` children of entities you already registered.
+**Registrations:** none — labels are owned `Related()` children of entities you already registered.
 
 ### Contract + base + per-owner subclass
 
@@ -544,6 +555,8 @@ public interface IHasLabels<T> where T : IEntityLabel { ICollection<T>? Labels {
 public class Vehicle : IEntityWithSerial, IHasNormalizedContent, IHasLabels<VehicleLabel>, IHasLabels /* … */
 {
     // …
+    public string LicensePlate { get; set; } = null!;
+    public string? NormalizedContent { get; set; }
     public ICollection<VehicleLabel>? Labels { get; set; }
     ICollection<IEntityLabel>? IHasLabels.Labels               // non-generic bridge for shared services
     {
@@ -606,7 +619,7 @@ services.UseEntities<AppDbContext>(options =>
 .For<Vehicle, VehicleSearchObject, EntitySortBy, VehicleIncludes>(e =>
 {
     e.AddNormalizer<VehicleNormalizer>();
-    e.Related(item => item.Labels, item => item.Labels?.SetSortOrder()); // owned: no For<>, no controller, no slot
+    e.Related(item => item.Labels, item => item.Labels?.SetSortOrder()); // owned: no For<>, no controller
     // gate eager-loading behind an includes flag, ordered for display:
     e.Includes((query, includes) => includes?.HasFlag(VehicleIncludes.Labels) == true
         ? query.Include(x => x.Labels!.OrderBy(l => l.SortOrder))
@@ -633,8 +646,8 @@ public class VehicleNormalizer(INormalizer normalizer, IEntityNormalizer<IEntity
 {
     public override async Task HandleNormalize(Vehicle item, CancellationToken token = default)
     {
-        await base.HandleNormalize(item, token);
-        var entries = new List<string?> { item.NormalizedContent };
+        // compose from the source fields, never from item.NormalizedContent (it would grow on every save)
+        var entries = new List<string?> { DefaultPropertyNormalizer.Normalize(item.LicensePlate) };
         if (item.Labels?.Any() == true)
         {
             await labelNormalizer.HandleNormalizeMany(item.Labels, token);
@@ -659,7 +672,7 @@ public class VehicleNormalizer(INormalizer normalizer, IEntityNormalizer<IEntity
 
 Row-level tenant isolation in three small pieces: a marker interface on tenant-owned entities, **one global query filter** that scopes every read, and **one primer** that stamps every write. Nothing per-entity — implementing the interface is all an entity needs.
 
-**Budget:** the plumbing costs 0 slots; the `Tenant` entity itself (if exposed) is 1 complex slot.
+**Registrations:** none for the plumbing; the `Tenant` entity itself (if exposed) is 1 complex.
 
 ### Marker + tenant context
 
@@ -794,7 +807,7 @@ Three escalating layers for self-referencing entities. Layers 1–2 are covered 
 
 The blueprint continues the multi-parent `Category`/`RelatedCategory` example (join table `RelatedCategories`, entities table `Categories`).
 
-**Budget:** 0 extra slots — everything below attaches to entities you already registered. (Keyless projections are not entity registrations.)
+**Registrations:** none extra — everything below attaches to entities you already registered. (Keyless projections are not entity registrations.)
 
 ### 1. Keyless projection + mapped functions on the DbContext
 
@@ -999,7 +1012,7 @@ public async Task<IActionResult> GetOffspring([FromQuery] IList<int> ids, [FromQ
 
 Expose ASP.NET Core Identity users with the same List/Search/Details/Save surface, DTO mapping and SearchObject filtering as any entity — one custom `IEntityRepository` implementation wrapping `UserManager<TUser>`, then a plain thin controller. Password hashing, validation and claim storage stay Identity's job.
 
-**Budget:** 1 complex slot as shown. A simple slot works when the users need no `SortBy` and no `Includes`:
+**Registrations:** 1 complex as shown. A simple registration works when the users need no `SortBy` and no `Includes`:
 `For<AppUserEntity, string, AppUserSearchObject>`, an `IEntityRepository<AppUserEntity, string, AppUserSearchObject>`
 and the five-type `EntityControllerBase<AppUserEntity, string, AppUserSearchObject, AppUserDto, AppUserInputDto>`;
 claims are then loaded always or never. Need users only as names to pick or assign? Leave them unexposed and link a
@@ -1103,7 +1116,7 @@ public class AppUserController : EntityControllerBase<AppUserEntity, string, App
 
 Serve static/computed reference data (countries, currencies, time zones) through the standard entity surface — same endpoints, same SPA components — by implementing `IEntityService` over an in-memory source and swapping it in with `UseEntityService`. No DbContext, no table, no migration.
 
-**Budget:** 1 simple slot.
+**Registrations:** 1 simple.
 
 ### Model + in-memory IEntityService
 
@@ -1165,7 +1178,7 @@ for the read scope, the same scope on the attachment links, a prepper that stamp
 it on every write. Read scope and write scope are kept apart on purpose: a published row is readable by everyone and
 writable by its owner only.
 
-**Budget:** 1 slot for the owner (simple or complex by its registration) + 1 simple for its attachment join.
+**Registrations:** 1 for the owner (simple or complex) + 1 simple for its attachment join.
 
 ### Model + current user
 
@@ -1235,8 +1248,8 @@ public class ArticleAttachmentScopeFilter(AppDbContext db, ICurrentUser currentU
 }
 ```
 
-Both open with the scope, never with `if (so == null) return query;`: a details read and the write existence checks
-run without a search object.
+Both open with the scope, never with `if (so == null) return query;`: `List()` and `Count()` called without a search
+object, and `POST /{entity}/list` or `/search` with the body `[]`, hand them a null one.
 
 ### Write scope — prepper + validators
 
@@ -1339,16 +1352,17 @@ Copy the **Contact data & addresses blueprint**: an interface + abstract base pe
 `e.Related(x => x.ContactData, x => x.ContactData?.Prepare())` (`Prepare()` is the app helper under
 Stakeholders § Registration) — and folded into the owner's
 `NormalizedContent` so the global `Q` filter finds owners by phone number or city. No party model
-required, one shared DTO pair per shape (Mapster convention mapping), 0 budget slots. For a full
+required, one shared DTO pair per shape (Mapster convention mapping), no registrations of its own. For a full
 person/organization model on top, see the `stakeholders` recipe; for a lighter single contacts table,
 the Stakeholders blueprint's *When you don't need the full party model*.
 
 **See:** `get_package(id: "Regira.Entities", section: "blueprints", heading: "Contact data & addresses on any entity")`.
+Front end (Vue): `how_to(task: "contact-data-editor")` and `how_to(task: "addresses-editor")`.
 
 ### Model parties with contact data and addresses (stakeholders)
 <!-- how_to: key=stakeholders aliases=party,parties,stakeholder,crm,person,organization,relation,relations -->
 Copy the **Stakeholders blueprint**: a TPH `Party` base (`Person`/`Organization` leaves, string
-discriminator, 1 budget slot total) with `ContactData`, `Addresses` and typed `PartyRelationship`
+discriminator, 1 registration in total) with `ContactData`, `Addresses` and typed `PartyRelationship`
 collections managed as owned children via nested `e.Related(...)` — no own registrations. DTOs are
 polymorphic (`[JsonPolymorphic]` + Mapster `MapWith` branching on the runtime type). Link users via a
 1:1 `PartyUser { UserId, PartyId }` join, not a field on `Party`. Lighter needs — an address on an
@@ -1363,8 +1377,8 @@ Copy the **EntityLabels blueprint**: an abstract `EntityLabelBase` (`Title`/`Val
 `SortOrder`) with one empty subclass **per owner** (own table, FK `ObjectId`, cascade). Wire as an owned
 collection — `e.Related(x => x.Labels, x => x.Labels?.SetSortOrder())` — behind an includes flag ordered by
 `SortOrder`. Search works by folding label text into the owner's `NormalizedContent` via one global
-`options.AddNormalizer<IEntityLabel, EntityLabelNormalizer>()` + the owner's normalizer. Costs no
-budget slots.
+`options.AddNormalizer<IEntityLabel, EntityLabelNormalizer>()` + the owner's normalizer. Needs no
+registrations of its own.
 
 **See:** `get_package(id: "Regira.Entities", section: "blueprints", heading: "EntityLabels")`.
 

@@ -137,7 +137,29 @@ docker run --rm -p 3000:3000 gotenberg/gotenberg:8 gotenberg --chromium-deny-pri
 **SelectPdf behaviour:** a header or footer is rendered as a page of its own, with the default 8px around its body —
 reset it (`body{margin:0}`) to fill the band — and shows no page numbers. Every page holds the whole document, clipped
 to its own part, so text read per page from a SelectPdf PDF (`GetTextPerPage`, `RemoveEmptyPages`) is the whole
-document's on every page.
+document's on every page. By default it treats the HTML as untrusted, in the page, the header and the footer alike:
+scripts and plugins do not run, `file:` URLs do not load, and a part that takes longer than 15 seconds to load fails
+the conversion. Web URLs do load, fetched from the host it runs on, internal addresses and cloud metadata
+(`169.254.169.254`) included: convert HTML built from user input only once its URLs are removed or allow-listed, or on
+a host whose outbound network is restricted.
+
+For HTML the application trusts, such as its own templates, `SelectPdfConfig` runs scripts (`EnableJavaScript`),
+loads `file:` URLs (`AllowLocalFileAccess`) or waits longer (`MaxPageLoadTime`, 15 s by default); plugins stay off.
+Never pass it for HTML a caller sends. Registered for DI, `PdfManager` takes the `SelectPdfConfig` registered beside
+it, and the defaults when none is. `MaxPageLoadTime` does not stop a script that keeps running: with scripts on, one
+that never ends holds the conversion. Its WebKit engine is an old one: a page that depends on its scripts belongs on
+Playwright, Puppeteer or Gotenberg, which run a current Chromium.
+
+```csharp
+using Regira.Office.PDF.SelectPdf;
+
+var pdfService = new PdfManager(new SelectPdfConfig
+{
+    EnableJavaScript = true,
+    AllowLocalFileAccess = true,
+    MaxPageLoadTime = TimeSpan.FromSeconds(30)
+});
+```
 
 **PdfPig behaviour** (`Regira.Office.PDF.PdfPig.PdfService`, constructed with an `IImageService` — `Regira.Drawing.SkiaSharp.Services.ImageService`, package `Regira.Drawing.SkiaSharp`):
 - `ImagesToPdf` puts each image on a page of its own, of the input's `Format` and `Orientation` (A4 portrait by

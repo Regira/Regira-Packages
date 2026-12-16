@@ -49,23 +49,30 @@ public class AccountSignInService<TUser>(ITokenHelper tokenHelper, UserManager<T
     /// Whether a sign-in may name <paramref name="audience"/> for its token: one of the audiences the registered JWT
     /// scheme accepts (<see cref="JwtTokenOptions.Audiences"/>, or else <see cref="JwtTokenOptions.Audience"/>),
     /// compared ordinally; with several schemes registered, one of any of them. Any value passes when no audience is
-    /// configured, and <c>null</c> always does: the token then carries the configured audience. Check it before the
-    /// user is looked up, so a refusal says nothing about the account. <c>ITokenHelper.Create</c> itself writes
-    /// whatever audience it is given, so a caller's value that skips this check can name another application's.
+    /// configured. No audience (<c>null</c> or whitespace) gives a token for the configured <see cref="JwtTokenOptions.Audience"/>,
+    /// so it passes only where such a token validates: when no audience is configured, or when <c>Audience</c> is one of
+    /// the audiences its scheme accepts; an API with only an <c>Audiences</c> list has its clients name one. With several
+    /// schemes registered, a missing audience passes when any scheme's <c>Audience</c> validates, while the token carries
+    /// the <c>Audience</c> of the last-registered scheme's token helper. Check it before the user is looked up, so a
+    /// refusal says nothing about the account. <c>ITokenHelper.Create</c> itself writes whatever non-blank audience it
+    /// is given, so a caller's value that skips this check can name another application's.
     /// </summary>
     public bool IsAllowedAudience(string? audience)
     {
-        if (audience == null)
+        var schemes = services.GetServices<JwtTokenOptions>().ToArray();
+        if (string.IsNullOrWhiteSpace(audience))
         {
-            return true;
+            return schemes.All(options => AcceptedAudiences(options).Length == 0)
+                || schemes.Any(options => !string.IsNullOrWhiteSpace(options.Audience) && AcceptedAudiences(options).Contains(options.Audience, StringComparer.Ordinal));
         }
 
-        // as AddJwtAuthentication validates: an Audiences list replaces the single Audience
-        var audiences = services.GetServices<JwtTokenOptions>()
-            .SelectMany(options => options.Audiences ?? (!string.IsNullOrWhiteSpace(options.Audience) ? [options.Audience] : []))
-            .ToArray();
+        var audiences = schemes.SelectMany(AcceptedAudiences).ToArray();
         return audiences.Length == 0 || audiences.Contains(audience, StringComparer.Ordinal);
     }
+
+    // as AddJwtAuthentication validates: an Audiences list replaces the single Audience
+    private static string[] AcceptedAudiences(JwtTokenOptions options)
+        => options.Audiences?.ToArray() ?? (!string.IsNullOrWhiteSpace(options.Audience) ? [options.Audience] : []);
 
     /// <summary>
     /// Mints the sign-in response, including a refresh token when an <c>IRefreshTokenService</c> is registered.

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Entities.Testing;
 
@@ -15,7 +16,10 @@ internal sealed class StartupValidationHarness : ILoggerProvider
     public List<string> Warnings => Of(LogLevel.Warning);
     public List<string> Errors => Of(LogLevel.Error);
 
-    public ILogger CreateLogger(string categoryName) => new CaptureLogger(this);
+    // The license line is not startup validation and has tests of its own (Entities.DependencyInjection.Testing):
+    // a host without an environment counts as Production, where a missing key warns.
+    public ILogger CreateLogger(string categoryName)
+        => categoryName == "Regira.Licensing" ? NullLogger.Instance : new CaptureLogger(this);
     public void Dispose() { }
 
     /// <summary>Starts every hosted service, as the host does: the startup validation among them.</summary>

@@ -35,7 +35,9 @@ string? local = be.Normalize("0471 12 34 56");        // "+32471123456"
 | `Normalize` | E.164 (e.g. `+32471123456`) — suitable for storage |
 | `Format` | International display (e.g. `+32 471 12 34 56`) |
 
-`null` or whitespace input is returned unchanged. Input that cannot be parsed as a phone number throws a `PhoneNumbers.NumberParseException` — wrap calls in a try/catch when the input is untrusted. Parsing is not validation: a number that parses need not be valid for its region, and is normalized as it is. Check it with libphonenumber when that matters: `var util = PhoneNumbers.PhoneNumberUtil.GetInstance(); bool valid = util.IsValidNumber(util.Parse(input, "BE"));`.
+`null` or whitespace input is returned unchanged. Input that cannot be parsed as a phone number throws a `PhoneNumbers.NumberParseException` — wrap calls in a try/catch when the input is untrusted. Parsing is not validation: a number that parses need not be valid for its region, and is normalized as it is. Check it with `fmt.IsValid(input)` when that matters: it parses as `Normalize` does and checks the number's length and prefixes for its region, returning `false` for `null`, whitespace and input that is no phone number, without throwing.
+
+The culture supplies the region of a number without a country prefix. A formatter on `CultureInfo.InvariantCulture` or a neutral culture (`nl`) has no region: only a number with a `+` country prefix parses, and a national number throws. `new PhoneNumberFormatter()` takes `CultureInfo.CurrentCulture`, which follows the host: the OS culture on Windows, and the invariant culture in a container without a locale or under invariant globalization mode — pass the app's culture where national numbers come in.
 
 ## Country Utilities (Common)
 
@@ -53,4 +55,4 @@ Country? found = CountryUtility.GetCountries()
 
 ## License
 
-Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). A few companion packages are commercially licensed with a free tier; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).
+Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). Regira Entities is commercially licensed, free under the Community terms; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).

@@ -994,7 +994,7 @@ public class EntityServiceCollection<TContext>
 // Typed per-owner attachment registration — extension on the For<>() builder
 // (Regira.Entities.DependencyInjection.Attachments.EntityServiceBuilderExtensions).
 // Registers the typed read/write services, the link prepper, RelatedAttachments and DTO mapping,
-// plus a per-owner join entity (e.g. ProductAttachment). For slot cost see §License requirement.
+// plus a per-owner join entity (e.g. ProductAttachment), counted as a simple registration.
 // Usage: services.For<Product>(e => e.HasAttachments<AppDbContext, Product, ProductAttachment>(x => x.Attachments));
 public static class EntityServiceBuilderExtensions
 {
@@ -1039,6 +1039,8 @@ public partial class EntityServiceBuilder<TContext, TEntity, TKey> : EntityServi
     EntityServiceBuilder<TContext, TEntity, TKey> AddMapping<TSource, TTarget>();
 
     // Service registration
+    // Registers the shape's default repository as IEntityService<TEntity, ...>: EntityRepository<…>, or the app's
+    // type of the same shape set with UseEntities(o => o.UseRepository(...)).
     EntityServiceBuilder<TContext, TEntity, TKey> AddDefaultService();
 
     // Registers TService under every IEntityService<TEntity, ...> it implements — the int shortcut IEntityService<TEntity>
@@ -1697,7 +1699,7 @@ public interface IEntityChange
     EntityChangeKind Kind { get; }
     object Entity { get; }                                // as committed; Deleted: as it was stored
     object? Original { get; }                             // as stored before the save; null for Added
-    IReadOnlyCollection<string> ChangedProperties { get; }  // Modified only; complex members as "Address.City"
+    IReadOnlyCollection<string> ChangedProperties { get; }  // Modified only; complex members as "Address.City", a complex collection as "Labels"
 }
 public interface IEntityChange<out TEntity> : IEntityChange
 {

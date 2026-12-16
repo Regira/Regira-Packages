@@ -21,12 +21,18 @@ Always prefer clear, conventional patterns over clever solutions. Default to the
 
 ## License requirement
 
-`Regira.Entities.DependencyInjection` validates a license key at startup (product code `regira.entities`). **The free tier needs no call — omit `UseRegira()` entirely.** To apply **paid** keys, register them **once** via `UseRegira()` before calling `UseEntities()`:
+`Regira.Entities.DependencyInjection` reads an optional license key at startup (product code `regira.entities`) and
+**limits nothing**: no number of registrations and no key state stops the application. Development, tests and CI need
+no key and no `UseRegira()` call. Who needs a key in Production, under the free Community terms or a Commercial plan, is
+on [regira.com/licensing](https://regira.com/licensing). To register keys, call `UseRegira()` **once**, before
+`UseEntities()`:
 
 <!-- no-compile -->
 ```csharp
 // Program.cs — before UseEntities
-services.UseRegira(configuration); // paid keys only — omit this line on the free tier
+using Regira.Licensing.DependencyInjection; // UseRegira
+
+services.UseRegira(configuration); // optional: the keys under Regira:LicenseKeys
 
 services.UseEntities<AppDbContext>(options =>
 {
@@ -35,9 +41,7 @@ services.UseEntities<AppDbContext>(options =>
 });
 ```
 
-Without a key, the **free tier** applies automatically — no configuration for dev/CI: **5 simple + 2 complex registrations**, two independent buckets (counted separately, not a shared pool of 7), one slot per distinct entity type, and one extra *simple* slot per attachment owner (the per-owner join entity via `HasAttachments`; the shared `Attachment` base via `WithAttachments` is free infrastructure, however many owners use it). Exceeding either bucket throws at startup naming the offenders. **Classify each entity and tally the budget before scaffolding — the decision table, the simple/complex definitions, and a worked example live in [§Step 0](#step-0--classify-every-entity-before-scaffolding), the canonical spot.**
-
-Store paid keys under `Regira:LicenseKeys` in configuration: user-secrets in development, the environment or a key vault in production. A single key can cover multiple products; add more keys to the array to combine them — the system picks the best per product (a key for the running major first, then paid over free). A key is valid for the major version it was issued for: `UseEntities` refuses a key for another major at startup. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
+Store keys under `Regira:LicenseKeys` in configuration: user-secrets in development, the environment or a key vault in production. A single key can cover multiple products; add more keys to the array to combine them. A key with an expiry date covers every release built on or before that date, whatever its major version; a key without one (a lifetime key) covers its own major version. When several keys cover `regira.entities`, one that covers the running release wins, then a Commercial key, then a Community key, then the latest expiry. A key that cannot be read is logged as an error and ignored, never thrown. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
 
 ```json
 { "Regira": { "LicenseKeys": [ "<your-license-key>" ] } }
@@ -47,9 +51,9 @@ Store paid keys under `Regira:LicenseKeys` in configuration: user-secrets in dev
 dotnet user-secrets set "Regira:LicenseKeys:0" "<key>"   # Regira__LicenseKeys__0 in the environment
 ```
 
-The keys are read when the first `For<>()` runs. A key that was not registered by then — `UseRegira()` after `UseEntities()`, a misspelled section, a single string under `LicenseKeys`, which must be an array — leaves the free tier, and the startup error opens with *No Regira license key covering regira.entities was registered*.
+A key that does not load — a misspelled section, a single string under `LicenseKeys`, which must be an array, user secrets that were not loaded (an assembly built before `dotnet user-secrets init`, started with `--no-build`) — counts as no key.
 
-`UseRegira` reports each registered key in one line, on the console when it runs and through `ILogger` (category `Regira.Licensing`, `Information`) when the host starts, so a file sink holds it too: `[Regira] License — Customer: … | Products: … | Version: 6 | Issued: … | Expires: … | Limits: …`. `Version` is the major the key is bound to: `any` for a key without a version, `unreadable` for a version that cannot be read. `UseEntities` then logs `Regira.Entities: n simple / n complex registered → tier = …`, the tier the registrations run under.
+`UseRegira` reports each registered key in one line, on the console when it runs and through `ILogger` (category `Regira.Licensing`, `Information`) when the host starts, so a file sink holds it too: `[Regira] License — Customer: … | Products: … | Version: 6 | Issued: … | Expires: … | Limits: …`. `Version` is the major version in the key, which binds only a lifetime key: `any` for a key without a version, `unreadable` for a version that cannot be read. When the host starts, `UseEntities` logs the registrations as `Information` (category `Regira.Entities`), `Regira.Entities: 3 simple / 1 complex registered (simple: …; complex: …)`, and the license state (category `Regira.Licensing`), such as `Regira.Entities: paid license. The license key is valid until 2027-12-31.` Only Production warns: when no key covers the running release, once at startup and every 24 hours after; every other environment logs that as `Information`. `services.AddHealthChecks().AddRegiraLicense()` (namespace `Regira.Entities.DependencyInjection.Extensions`) reports the same state as a check named `regira-license` (pass a name to change it), never Unhealthy: in Production it is Degraded when no key covers the running release, and every other environment reports it Healthy. Its description is the license line, and its data holds `state` (`Missing`, `Expired`, `Valid`, …), plus `tier` and `expiresAt` when the key has them. ASP.NET Core's default writer prints only the overall status: give `MapHealthChecks` a `ResponseWriter` to show them, on an endpoint kept off public access (`.RequireAuthorization()`, or a second endpoint beside an anonymous one that shows the status alone).
 
 ---
 
@@ -131,18 +135,18 @@ The two rules that are easy to get wrong and that `entities.setup.md` assumes yo
 
 > **`IEntityServiceCollection<T>` vs `EntityServiceCollection<T>`:** `UseEntities<TContext>()` returns the concrete `EntityServiceCollection<TContext>`, which implements `IEntityServiceCollection<TContext>`. Write your extension methods with the **interface as the `this` parameter** (`this IEntityServiceCollection<TContext> services`) but declare the **return type as the concrete `EntityServiceCollection<TContext>`** — every `For<>()` overload already returns the concrete type, and only the concrete type implements `IServiceCollection`. This means chains can be assigned to or returned as `IServiceCollection` without any extra unwrapping call.
 
-> **`EntityServiceCollection<TContext>` implements `IServiceCollection`** — it inherits from `ServiceCollectionWrapper : IServiceCollection`, so returning it from a method typed `IServiceCollection` compiles directly. You can also call `.GetServices<TContext>()` to explicitly unwrap to `IServiceCollection` if needed, e.g. when the chain is broken across multiple statements.
+> **`EntityServiceCollection<TContext>` implements `IServiceCollection`** — it inherits from `ServiceCollectionWrapper : IServiceCollection`, so returning it from a method typed `IServiceCollection` compiles directly. To unwrap to `IServiceCollection` explicitly, e.g. when the chain is broken across multiple statements, read `.Services`, or call `.GetServices<TContext>()` with `using Regira.Entities.DependencyInjection.Extensions;` — without that using, C# binds `ServiceProviderServiceExtensions.GetServices<T>` instead and reports CS0411.
 
 ---
 
 ## Step 0 — Classify every entity before scaffolding
 
-> The canonical classification/budget spot — the card and §License requirement point here. Three decisions per
-> entity, then a budget tally. Do this for the **whole domain** before scaffolding anything.
+> The canonical classification spot — the card points here. Three decisions per entity. Do this for the **whole
+> domain** before scaffolding anything.
 >
 > | Decision | Pick | Consequence |
 > |---|---|---|
-> | **Addressable or owned?** | independently addressable **entity**, or **owned child** (order lines, join / share / member rows) | Owned child → `e.Related()` on the parent, **no `.For<>()`, no controller, no budget slot**; the SPA edits it inside the parent form. Give it its own `.For<>()` + controller only when clients must address its rows outside the parent. Deciding late is the most expensive rework (§Relationship Patterns — Decision Table). A child with files of its own is an entity: `HasAttachments` chains on a `For<>()` builder only, and its link takes one more simple slot. |
+> | **Addressable or owned?** | independently addressable **entity**, or **owned child** (order lines, join / share / member rows) | Owned child → `e.Related()` on the parent, **no `.For<>()`, no controller**; the SPA edits it inside the parent form. Give it its own `.For<>()` + controller only when clients must address its rows outside the parent. Deciding late is the most expensive rework (§Relationship Patterns — Decision Table). A child with files of its own is an entity: `HasAttachments` chains on a `For<>()` builder only. Several entities that share their fields and differ only in who they are to you (`Customer`, `Supplier`, `Employee`) are usually one role-discriminated party: blueprint **Stakeholders** ([`entities.blueprints.md`](./entities.blueprints.md)). |
 > | **Simple or complex?** | **simple** = `For<>()` without `TSortBy`/`TIncludes`; **complex** = `For<…, TSortBy, TIncludes>()` | Sets the `.For<>()` overload, the `EntityControllerBase<>` generics (Step 13), and which endpoints exist. Complex is required for typed sorting/includes and the batch `POST /list` & `POST /search`; `GET /search` (with `count`) exists for simple too. An attachment owner's `HasAttachments` join entity is classified **simple**. |
 > | **⚠️ Who writes it?** | one writer per save path | A parent's `Related()` sync and the child's own `IEntityService<T>` coexist **only while the parent's input DTO leaves that collection `null`** (the sync then no-ops). Send it and the parent wins — `[]` deletes every row, and fields missing from the child input DTO reset to default: silent data loss. Startup validation warns for top-level `Related()` pairings only (a nested one isn't detected). Need an owned child's own endpoint (a per-row toggle)? Supported — keep the collection off the parent's input DTO and give each field a narrow route. |
 >
@@ -150,45 +154,19 @@ The two rules that are easy to get wrong and that `entities.setup.md` assumes yo
 > on the parent DTO, so the collection can't be omitted — guard per-row fields with a `Prepare` hook instead
 > ([`entities.patterns.md`](./entities.patterns.md) → *Owned children that are both sortable and individually togglable*).
 >
-> **Budget tally (free tier = 5 simple + 2 complex, two independent buckets — not a shared pool of 7).** One
-> slot per distinct entity type; the built-in attachment feature costs one extra *simple* slot per owner (the
-> per-owner join entity registered by `HasAttachments`). The shared `Attachment` base that `WithAttachments`
-> registers is **free infrastructure** — it costs nothing, however many owners use it. Write the tally as a
-> comment block atop your `Add{Entities}()` extension:
+> **Example.** Write the classification as a comment block atop your `Add{Entities}()` extension:
 >
-> | Entity | Classification | Running tally |
-> |---|---|---|
-> | `Category` | simple | 1/5 simple |
-> | `Product` | simple | 2/5 simple |
-> | `Order` | complex (typed `TSortBy`/`TIncludes`) | 1/2 complex |
-> | `OrderLine` | owned child via `e.Related()` — no slot | — |
-> | `Attachment` | shared base via `WithAttachments` — no slot | — |
-> | `ProductAttachment` | simple (`HasAttachments` join) | 3/5 simple |
+> | Entity | Classification |
+> |---|---|
+> | `Category` | simple |
+> | `Product` | simple |
+> | `Order` | complex (typed `TSortBy`/`TIncludes`) |
+> | `OrderLine` | owned child via `e.Related()` — no `.For<>()` |
+> | `Attachment` | shared base via `WithAttachments` — no `.For<>()` of its own |
+> | `ProductAttachment` | simple (`HasAttachments` join) |
 >
-> **→ 3 simple / 1 complex → fits free.** Confirm the tally at runtime: the app logs
-> `Regira.Entities: 3 simple / 1 complex registered → tier = free` at `Information` on every start.
-
-### Step 0 overflow — what to actually do
-
-⚠️ **The free tier caps at 7 registrations in total (5 simple + 2 complex), and the buckets don't lend.** "Promote one to complex" only helps while the complex bucket has room — it *moves* a slot, it never creates one. A domain with 8+ addressable entity types therefore cannot be rescued by re-classifying at all; it needs a model change or a key. Apply in this order:
-
-| Remedy | Cost | Use when |
-|---|---|---|
-| **Role-discriminated actor** — one `Person` / `Party` / `Stakeholder` entity with a role enum (or TPH subtype) instead of `Customer` + `Supplier` + `Employee` | none — this is usually the *better* model, since one human is often several roles | several entities share ~the same fields and differ only in who they are to you. Ready-made slice: [`entities.blueprints.md`](./entities.blueprints.md) — **Stakeholders** |
-| **Demote to owned child** (`e.Related()` on the parent) | ⚠️ loses its queryable endpoints — no `/search`, no paging, no filtering of its own rows; it is only reachable through the parent | rows are never addressed outside their parent (order lines, join rows, per-parent settings) |
-| **Promote simple → complex** | one complex slot; gains typed sorting/includes | the simple bucket is full **and** the complex bucket has room |
-| **Paid key** | `UseRegira(configuration)` — §License requirement | none of the above fits the domain |
-
-**Worked overflow.** A field-service brief names `Customer`, `Supplier`, `Technician`, `Site`, `Asset`, `WorkOrder`, `WorkOrderLine`, `Invoice`. Registered naively that is **8 simple** against a cap of 5 — and promoting the two allowed complex entities still leaves 6 simple. Re-classification alone cannot fix it.
-
-| Move | Running total |
-|---|---|
-| start — one `.For<>()` per name | 8 simple / 0 complex ❌ |
-| `WorkOrderLine` → owned child via `e.Related()` on `WorkOrder` | 7 simple ❌ |
-| `Customer` + `Supplier` + `Technician` → one `Party` + `PartyRole` enum | 5 simple ✅ (at the cap) |
-| `WorkOrder` → complex (typed sort + includes) | **4/5 simple** (`Party`, `Site`, `Asset`, `Invoice`) + **1/2 complex** ✅ |
-
-The merge is the move that actually created capacity; the other two only rearranged it.
+> **→ 3 simple / 1 complex.** Confirm it at runtime: the app logs
+> `Regira.Entities: 3 simple / 1 complex registered (simple: …; complex: …)` at `Information` on every start.
 
 ---
 
@@ -198,7 +176,7 @@ The merge is the move that actually created capacity; the other two only rearran
 
 > Resolve every namespace from [`entities.namespaces.md`](./entities.namespaces.md) **before** writing the first entity — guessing one is the most common early misstep.
 
-**Order of work:** §Step 0 (classify + tally) → the happy path below → only the optional steps a row in the table sends you to → §Steps 11–15 (wiring + runtime verification, never skipped). The step detail lives in three sections you can fetch on their own: §Steps 1–5, §Steps 6–10, §Steps 11–15.
+**Order of work:** §Step 0 (classify) → the happy path below → only the optional steps a row in the table sends you to → §Steps 11–15 (wiring + runtime verification, never skipped). The step detail lives in three sections you can fetch on their own: §Steps 1–5, §Steps 6–10, §Steps 11–15.
 
 ### Minimal entity (happy path)
 
@@ -238,7 +216,7 @@ The table below lists the optional steps; the required steps (1–6, 11–15) fo
 | 9. Primers & Reactors | Skip by default | A **primer**: you need EF Core interceptor behavior during `SaveChanges()` or transaction-aware stamping across modified entities. A **reactor**: a side effect must follow a committed change — mail, a background job, a follow-up workflow when a status changes |
 | 10. Mapping & AfterMappers | Skip extra mapping config by default | DTO enrichment needs an after-mapper (`UseMapping<…>().After(...)`; the entity's own DTO only — a value also shown where the DTO is nested is a `[NotMapped]` getter, Step 10), or a nested/child type whose shape differs from its entity needs a mapping rule (`UseMapsterMapping(config => …)`, Step 10) |
 
-**Mnemonic:** Preppers run synchronously inside `Add()` / `Modify()` / `Save()`, *before* the change tracker — so computed values (totals, codes, FKs) are set the moment `await service.Add(item)` returns. Validators run right after the last prepper (and inside `Remove`), and refuse the write before the entity is tracked. Primers run later, in the `SaveChanges` interceptor, and can inspect every entity in the transaction. Reactors run last, once the transaction is committed.
+**Mnemonic:** Preppers run synchronously inside `Add()` / `Modify()` / `Save()`, *before* the change tracker — so computed values (totals, codes, FKs) are set the moment `await service.Add(item)` returns. Validators run right after the last prepper (and inside `Remove`), and refuse the write before the entity itself is tracked (its incoming `Related()` rows already are). Primers run later, in the `SaveChanges` interceptor, and can inspect every entity in the transaction. Reactors run last, once the transaction is committed.
 
 ---
 
@@ -556,7 +534,7 @@ One save, fixed order. It matters as soon as an entity carries more than one of 
 | # | Stage | Runs where | Sees |
 |---|---|---|---|
 | 1 | DTO → entity mapping | the controller / your caller | the request payload |
-| 2 | **Preppers, in registration order** — `e.Prepare(...)` delegates, `e.AddPrepper<T>()` classes, and the `Related()` collection sync alike | `IEntityService.Add`/`Modify`/`Save`, **before** `SaveChanges()` | the mapped entity, plus the stored `original` on the `EntityPrepperBase` shape |
+| 2 | **Preppers, in registration order** — `e.Prepare(...)` delegates, `e.AddPrepper<T>()` classes, `e.ServerOwned(…)` and the `Related()` collection sync alike; the `[ServerOwned]` attribute's restore, which `UseDefaults()` registers, runs before all of them | `IEntityService.Add`/`Modify`/`Save`, **before** `SaveChanges()` | the mapped entity, plus the stored `original` on the `EntityPrepperBase` shape |
 | 3 | **Validators, every one in scope** — `e.Validate(...)` delegates, `e.AddValidator<T>()` classes and the global ones alike | `IEntityService.Add`/`Modify`/`Save` after **every** prepper, and `Remove` | the entity as the preppers left it, and the stored `original` on `Modify`; all of their errors reach the client as one 400 (§Validators below) |
 | 4 | `SaveChanges()` | your call (base controllers make it for you) | — |
 | 5 | **Primers** | an EF `SaveChangesInterceptor`, **inside** the save | the `EntityEntry`, so `entry.State` and `entry.OriginalValues` |
@@ -591,9 +569,13 @@ A validator checks the entity a write is about to save or remove, and refuses th
 inside `Add` / `Modify` / `Save` after **every** prepper — the global ones and the `Related()` sync included,
 whatever the registration order — and inside `Remove`, where no prepper runs. Every validator in scope runs and
 adds to one list; when any error was added, the write service throws one `EntityInputException<TEntity>` of the
-entity it saves, before the entity is tracked, and the client gets every error in one **400** (§Error Handling).
+entity it saves, before the entity itself is tracked (its incoming `Related()` rows already are), and the client gets
+every error in one **400** (§Error Handling).
 Validators read and never write: `ctx.Item` is the instance that gets saved, so a value a validator sets is still
 written — changing the entity is a prepper's job. A capacity, quota or duplicate rule counts the pending rows of the same save too (the ⚠️ cap rule above).
+Those include the item's own incoming rows, which the `Related()` sync has tracked as `Added`, so count each row once:
+`var own = new HashSet<OrderLine>(ctx.Item.Lines ?? [], ReferenceEqualityComparer.Instance);` and skip
+`own.Contains(entry.Entity)` among the pending entries.
 
 <!-- no-compile -->
 ```csharp
@@ -726,11 +708,15 @@ read as the rule (`ValueTooLarge`, `order.notOpen`). The 400 body is in §Respon
   back in, and a tracked copy of the row being written then makes the write throw *"cannot be tracked because another
   instance with the same key value … is already being tracked"*, a 500.
 
-**What a refusal leaves behind.** A refused `Add` or `Modify` takes back what its preppers marked, every row the write
-started tracking: the rows a `Related()` sync added, changed or deleted, and a row a prepper added with `dbContext.Add`
-or loaded with tracking. It also leaves the item itself untracked, even one the job loaded with tracking and edited.
-A prepper's plain edit to another row the scope already tracked stays, since EF notices it only at `SaveChanges()`:
-keep a prepper to the item and its own children. A refused `Remove` is checked before anything is marked.
+**What a refusal leaves behind.** An `Add` or `Modify` that a validator refuses, or that a prepper throws in, takes
+back what its preppers marked, every row the write started tracking: the rows a `Related()` sync added, changed or
+deleted, and a row a prepper added with `dbContext.Add` or loaded with tracking, its edits with it. It also leaves the
+item itself untracked, even one the job loaded with tracking and edited. A prepper's plain edit to another row the scope
+already tracked stays, since EF notices it only at `SaveChanges()`: keep a prepper to the item and its own children, or
+make such an edit only once nothing after it can throw. A `Modify` whose stored row is not found runs its preppers and
+no validator, answers `null`, and takes nothing back: a prepper that throws there leaves what it marked. A refused
+`Remove` is checked before anything is marked. A batch (a seeder, an import) can catch the `EntityInputException` of one
+item and go on with the next in the same scope.
 
 **Where they run.** `EntityWriteService` runs them; a subclass must take `IEnumerable<IEntityValidator>` and pass it
 to the base constructor — the constructor without it runs none. A custom `IEntityRepository` over another store
@@ -766,9 +752,9 @@ startup warning** — validate children from the parent: `RuleForEach(x => x.Lin
 > error. Hand `Modify` a **detached** instance (`AsNoTracking()`, or `new Cart { Id = id, …, Items = null }`);
 > `[ServerOwned]` restores what you left off.
 
-> **`Related()` children cost no budget slot.** A child collection managed via `e.Related(...)` gets **no
-> `.For<>()` and no controller** — it rides on the parent's endpoints. Giving `OrderLine` its own registration
-> is the classic way to blow the free-tier bucket for nothing (see Step 0). Editing a m2m join from a SPA:
+> **`Related()` children get no registration of their own.** A child collection managed via `e.Related(...)` gets
+> **no `.For<>()` and no controller** — it rides on the parent's endpoints. Giving `OrderLine` its own registration
+> as well adds a second writer for the same rows (see Step 0, *Who writes it?*). Editing a m2m join from a SPA:
 > bind the join rows through the related entity's picker — see the front-end guide
 > (`regira_modules.vue.entities` → patterns → *Editing a many-to-many join*).
 
@@ -835,13 +821,20 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
   `change.ChangedTo(x => x.IsArchived, true)`.
 - `Entity` — the row as committed, store-generated keys filled in (for `Deleted`, as it was stored); `Original`
   — the row as stored before the save, `null` for `Added`. Both are detached snapshots of the scalar and complex
-  properties: navigations are not loaded (re-read through a service for them), and changing them persists nothing.
+  properties, including optional complex properties, complex value types, complex properties mapped to JSON and
+  complex collections, a collection inside a complex property included (EF Core 10 and later). Each snapshot holds
+  its own copy of every complex and primitive collection, so `Entity`, `Original` and the tracked entity share none. Navigations are
+  not loaded (re-read through a service for them), and changing a snapshot persists nothing. A snapshot's members are
+  written the way EF materializes a row: through the backing field under the default access mode, so a setter's logic
+  (a guard, a member it stamps) does not run, and an indexer property (a property bag) through its indexer.
 - `change.HasChanged(x => x.Status)` / `ChangedProperties` — `Modified` rows only; `Added` and `Deleted` report
-  none. `change.ChangedTo(x => x.Status, value)` covers both an insert holding the value and an update that
+  none. A complex member is reported as its path (`Address.City`). A complex collection whose items changed is
+  reported by its own name (`Labels`), as is an optional complex property set from or to `null`. `change.ChangedTo(x => x.Status, value)` covers both an insert holding the value and an update that
   brought it there — the usual trigger for a pipeline.
 - The stored values are the database's on every write — a tracked edit, `Update()` of a detached entity, a stub
   `Attach(new Order { Id = id })` then edited, a stub `Remove(...)`: the save reads the stored rows of its updates and
-  deletes, one query per entity type (a row at a time for a composite, converted or owned key), and only for entity
+  deletes, one query per entity type (a row at a time for a composite, converted or owned key, an optional complex
+  property or a complex collection; the stored complex collections take one more query per type), and only for entity
   types a reactor is registered for. `ExecuteUpdate` /
   `ExecuteDelete` bypass the change tracker: no reactor (and no primer) sees them.
 
@@ -870,7 +863,9 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
   save that commits on its own; `Commit()` / `CommitAsync()` for the saves inside `BeginTransaction()`, whose own
   `SaveChanges()` returns before anything reacts; the `Dispose()` that ends a completed `TransactionScope`, which
   runs them synchronously. Hand slow or retryable work to a job system: the reactor only enqueues it
-  (`IBackgroundJobClient.Enqueue(...)`).
+  (`IJobScheduler.Enqueue<TJob, TInput>(input)`, the scheduling contract of `Regira.System`).
+- **In the saving code's culture** — inline, so `CultureInfo.CurrentCulture` is the request's for an API save and the
+  host's for a seeder's or a job's. A reactor that formats for a fixed audience (a mail) sets its own culture.
 - **Reactor by reactor, in registration order; the reactions of one commit share one DI scope of their own**
   (a fresh one after a reactor throws), with a fresh `DbContext`: each reactor gets the changes it covers in the
   order they were saved — row by row, or in one call for a batch reactor — before the next reactor starts. A reactor
@@ -898,7 +893,9 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
 - **At most once** — a crash between the commit and the reaction loses it, the enqueue to a job system included,
   and nothing retries a reactor that threw. Work that must happen writes a row of its own in the same save (an
   outbox), and a hosted service delivers each row at least once, the row's id serving the receiver as its
-  deduplication key. The mail reactor above is the best-effort case.
+  deduplication key. A recurring job is that hosted service without a hand-written loop: `AddScheduling` in
+  `Regira.System.Hosting` (`get_package(id: "Regira.System", section: "system.instructions")`, *Scheduling*). The
+  mail reactor above is the best-effort case.
 - On **every** `SaveChanges()` — the `IEntityService` path and raw `DbContext` writers, sync and async alike.
   Wired by `UseDefaults()` (`DbContextWiring.Reactors`); à la carte, add that flag to `options.WireDbContext(...)` on
   the `UseEntities` options.
@@ -1089,10 +1086,10 @@ After wiring up a new entity, always run the application — not just `dotnet bu
 `dotnet build` catches compilation errors. Startup DI validation catches mismatches between `.For<>()` type arguments, `EntityControllerBase<>` generics, and `IEntityService<>` injections — a wrong generic parameter throws at startup rather than silently failing on the first request.
 
 **Runtime checklist (Scalar / `curl`) — catches what a build cannot:**
-1. The app **starts** without a `LicenseException` or DI-validation throw, and logs
-   `Regira.Entities: {n} simple / {n} complex registered → tier = free` at `Information`
-   (`EntityLicenseStartupLogger`). Those two counts are the **only** confirmation that your §Step 0 tally
-   matches what was actually registered — check them before anything else.
+1. The app **starts** without a DI-validation throw, and logs
+   `Regira.Entities: {n} simple / {n} complex registered (simple: …; complex: …)` at `Information`
+   (`EntityLicenseStartupLogger`). That line is the **only** confirmation that your §Step 0 classification
+   matches what was actually registered — check it before anything else.
 2. `GET /{entity}/{id}` returns a **fully populated** DTO — confirm every field serializes (catches field-vs-property DTO bugs) and that nested related collections are present (catches missing `Includes`).
 3. `GET /{entity}` and `GET /{entity}/search` return results, and any relation you eager-load appears on **List/Search rows** (not only on `Details`); on complex entities also check the batch `POST /list` / `POST /search`.
 4. `POST`/`PUT` round-trips, including any child collections synced via `Related()`.
@@ -1129,7 +1126,7 @@ Rows scoped to a user/tenant, or endpoints gated by role? One more check applies
 > **Three traps:** name the token — `List(null, token: token)` — or it binds as the *search object* and filters nothing; `SaveChanges()` clears the change tracker (saved entities detach); `e.Related()` owned/join rows have no service of their own.
 
 - **Seed between `builder.Build()` and `app.Run()`.** `app.Run()` blocks until shutdown, so seeding code placed after it never executes — and the app looks empty with no error anywhere.
-- **Reactors fire for seeded rows too** — every committed save runs them, so a reactor that mails on create mails every seeded row. There is no built-in switch: a singleton flag the seeder sets around its waves, checked in the reactor's `CanReact` (`change => !seeding.IsRunning && …`), keeps the side effects out. A reactor, a job and a seeder run outside a request, in the host's culture, not a request's: set `CultureInfo.DefaultThreadCurrentCulture` at startup, or pass a culture to `ToString`, when they format dates or numbers (HTML for a PDF or a mail included).
+- **Reactors fire for seeded rows too** — every committed save runs them, so a reactor that mails on create mails every seeded row. There is no built-in switch: a singleton flag the seeder sets around its waves, checked in the reactor's `CanReact` (`change => !seeding.IsRunning && …`), keeps the side effects out. A job and a seeder run outside a request, in the host's culture; a reactor runs in the culture of whatever saved — the request's for an API save, the host's during seeding. Set `CultureInfo.DefaultThreadCurrentCulture` at startup, or pass a culture to `ToString`, when they format dates or numbers (HTML for a PDF or a mail included).
 - Every `.For<>()` registers `IEntityService<TEntity, TKey>` — resolve that shape (e.g. `IEntityService<Product, int>`) in a scope for seeding/jobs, whatever the builder overload.
 - A job that wants one endpoint's answer — DTO in, re-read DTO out — sends that endpoint's request instead: [`entities.patterns.md`](./entities.patterns.md) → *Entity operations outside a controller*.
 - On that universal interface, `List`/`Count` take `object? so` **first** — a positionally-passed `CancellationToken` binds as the *search object* and silently filters nothing. Name the token: `List(null, token: token)`.
@@ -1182,8 +1179,8 @@ Examples:
 
 To give **every** entity the same repository behaviour (auditing, caching, a logging hook), derive generic
 classes from `EntityRepository` and register them once with `UseRepository()`. Every `For<>()` that names no
-repository of its own then uses them, as `IEntityRepository<…>` and as `IEntityService<…>`; `e.HasRepository<T>()`
-and `e.UseEntityService<T>()` still win per entity.
+repository of its own then uses them, as `IEntityRepository<…>` and as `IEntityService<…>` — `e.AddDefaultService()`
+registers them too; `e.HasRepository<T>()` and `e.UseEntityService<T>()` still win per entity.
 
 A type is matched to a `For<>()` by its **number of type parameters**, mirroring the `EntityRepository` it
 derives from — so write one class per shape the app registers:
@@ -1298,7 +1295,10 @@ A concern that has to see every call — logging, timing, auditing — overrides
 its call straight to the read or write service, so one call reaches one member, with one exception:
 `Details(id, archived)` returns `Details(id)` when the filter changes nothing — no filter, or an entity that is not
 `IArchivable`. `Save` goes to the write service, which decides between insert and update itself, so it never passes
-through the repository's `Add` or `Modify`.
+through the repository's `Add` or `Modify`. A search is two calls, `Count` then `List`, so it shows here twice. To see
+each operation once, refused attempts included, use a pipeline behaviour (`entities.patterns` → *Behaviours around
+every operation*); it sees only what is sent through `IEntitySender`, so a seeder or job that writes through
+`IEntityService` shows only here.
 
 | Members | Shapes | Called by |
 |---|---|---|
@@ -1488,7 +1488,8 @@ in the Development environment by default. It catches, with actionable messages:
 - **Attachments the input DTO cannot carry** (warning) — an `IHasAttachments` entity whose input DTO (its
   `UseMapping` one, its entity controller's `TInputDto`, or the one its mapped endpoints bind) declares no `Attachments` collection. Every parent write then maps the collection to `null`
   ("not sent"), so attachment adds/removes/reorders through the owner's own endpoints are silently ignored
-  (§Attachments step 3).
+  (§Attachments step 3). It can be ignored for an owner whose attachments are written only through its
+  attachment routes.
 - **Null attachment `Uri`** (warning) — an attachment controller, or an owner's downloads mapped by
   `MapEntityEndpoints()`, is in place while the null resolver is, i.e. `UseAttachmentUris()` was omitted or set on a
   different options instance.
@@ -1748,7 +1749,7 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
    `public class ProductAttachment : EntityAttachment { public ProductAttachment() => ObjectType = nameof(Product); }`.
    **One subclass per owner entity** — the class *is* the join table, and its constructor pins a single
    `ObjectType`, so a second owner needs its own subclass, `DbSet`, controller (unless its endpoints are mapped, step 4)
-   and registration. Budget it as one extra simple slot per owner — simple even when the owner is complex — not one for the whole app.
+   and registration. The startup line counts it as one more simple registration per owner, simple even when the owner is complex.
 2. Implement `IHasAttachments` and `IHasAttachments<TAttachment>` on the owning entity. The typed collection
    is the ordinary property; the **non-generic** one takes the explicit implementation, casting both ways.
    Both interfaces also require `HasAttachment` — a flag, not a column (on an entity that already maps it, the
@@ -1763,7 +1764,7 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
        set => Attachments = value?.Cast<ProductAttachment>().ToArray();
    }
    ```
-3. **Owner with its own input DTO (on the controller, or through `UseMapping` for mapped endpoints — a controller app needs no `UseMapping`, and a mediator send names its DTO types itself)? Declare the collection on it:** `public ICollection<EntityAttachmentInputDto>? Attachments { get; set; }` (or your derived attachment input DTO). Without it the convention map drops the incoming collection on every save and the sync reads that as "attachments not sent" — adds, removes and reorders through the parent are silently ignored (200 OK, no error; the `/{objectId}/attachments` sub-routes still work, which masks it). Startup validation warns. Mirror on the read DTO with `ICollection<EntityAttachmentDto>?`.
+3. **Owner with its own input DTO (on the controller, or through `UseMapping` for mapped endpoints — a controller app needs no `UseMapping`, and a mediator send names its DTO types itself)? Declare the collection on it:** `public ICollection<EntityAttachmentInputDto>? Attachments { get; set; }` (or your derived attachment input DTO). Without it the convention map drops the incoming collection on every save and the sync reads that as "attachments not sent" — adds, removes and reorders through the parent are silently ignored (200 OK, no error; the `/{objectId}/attachments` sub-routes still work, which masks it). Startup validation warns. It still warns about an owner whose attachments are written only through its attachment routes (`/{objectId}/files`, `/{objectId}/attachments`); when its input DTO leaves `Attachments` out on purpose, the warning can be ignored. Mirror on the read DTO with `ICollection<EntityAttachmentDto>?`.
 4. *(skip when the owner's endpoints are mapped — `MapEntityEndpoints()` serves these routes under the owner for the
    `int`-keyed link: [`entities.patterns.md`](./entities.patterns.md) § Mapped entity endpoints)* Create a controller inheriting `EntityAttachmentControllerBase<TAttachment>` — **name it after the attachment type** (`ProductAttachmentController` or `ProductAttachmentsController` for a `ProductAttachment`; any other name makes `Uri` unresolvable, see 7) and set the class route to the **owner base path** — the same route as the owner's controller, e.g. `[Route("products")]` (resource-relative — see the route-prefix note in §Step 13). The base controller appends the sub-routes `{objectId}/attachments`, `attachments/{id}`, `{objectId}/files`, ….
 5. Add `DbSet<Attachment>` and `DbSet<TAttachment>` to the DbContext and map **both** relationships in
@@ -1782,6 +1783,7 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
    - The reactor reads the attachment's row by key, past query filters, before it removes a file: a save an interceptor suppressed, or one a rollback to a savepoint undid, keeps the file the row still names. Only that row is read, so two attachment rows naming one path (one added with another's `Path` and no content of its own) share a file that deleting either removes.
    - Removing a link, or giving it a new attachment, deletes the attachment it leaves, with its file, unless another link of the same type still names it (a new link may name an attachment its owner links already; a link of another owner type does not count, so an attachment several owner types link is deleted all the same). `e.HasAttachments<…>(x => x.Attachments, a => a.HasStrictRelation = false)` keeps the attachments the owner's links leave on the owner's save; the link's own `DELETE` and a file replace still delete an attachment no other link names.
    - **Deleting the owner leaves its attachments, by design.** Its links go with it, but the `Attachment` rows and their files stay: an attachment can be linked from more than one entity, so the library does not decide that it is no longer needed. To delete them with the owner, mark them in its write service: *Deleting an owner's attachments with it* below.
+   - A rule about the file (allowed types, a size cap) is a link validator: `e.HasAttachments<AppDbContext, Product, ProductAttachment>(x => x.Attachments, a => a.AddValidator<ProductAttachmentValidator>())`; the upload route runs only that one. Repeat it in the owner's validator (*A link rule belongs in the owner's validator too* below).
 7. *(web apps)* Call `options.UseAttachmentUris()` (before registering entities, on the **same** `UseEntities` options instance) and register `AddHttpContextAccessor()` so attachment DTOs resolve a `Uri`: a link to the owner's mapped download when `MapEntityEndpoints()` serves it, else to the attachment controller's `GetFile` action. The `Uri` takes the request's host, so behind a proxy (the SPA's dev server) add `app.UseForwardedHeaders(...)` with `XForwardedHost | XForwardedProto`, or it names the API's own origin (`entities.setup` → P3).
 
 > **Deleting an owner's attachments with it.** Not in a reactor: it runs after the commit, when the links are
@@ -1823,12 +1825,14 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
 
 > ⚠️ **A link rule belongs in the owner's validator too.** Validators scoped to the link entity run for the
 > attachment endpoints — upload, replace, update and delete. A `POST` or `PUT` of the owner whose input carries
-> `Attachments` (step 3) syncs the links itself: it adds one for each new entry with `NewBytes`, and on a `PUT` renames
+> `Attachments` (step 3) syncs the links itself: it adds one for each new entry with `NewBytes` (on an owner's insert
+> stored under the owner id `0`, the id it had then, and final: the files never move), and on a `PUT` renames
 > and replaces a kept link's file from its `NewFileName` and `NewBytes` and deletes the ones the array leaves out, and
 > only the owner's validators run. A kept link keeps its attachment, whatever `attachmentId` the entry sends, and a new one may point
 > only at an attachment the owner already links: one naming another owner's is cleared, and without `NewBytes` of its
 > own the save answers 409.
-> The upload route always creates a link, whatever `Id` its form sends. Repeat a link rule — allowed file types, a file that must not be deleted — in the owner's validator (keys like
+> The upload route always creates a link, whatever `Id` its form sends, and names its file after the multipart file
+> name, a folder path included (`logs/app.log`); the form's `NewFileName` is not read (a rename goes through the owner's `PUT`). Repeat a link rule — allowed file types, a file that must not be deleted — in the owner's validator (keys like
 > `Attachments[0].NewFileName`). A Regira SPA sends `NewFileName` on every kept link (the slice's `create` copies the
 > stored name), so test `NewBytes` (or `Id <= 0`) for a new file, and compare with the stored name for a rename. Leaving `Attachments` off the owner's input DTO is no way out: start-up warns about it,
 > and a Regira SPA sends renames, order and removals in the owner's save, which are then dropped without an error.
@@ -1894,7 +1898,9 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
 
 > **`FileName` carries the client's virtual folders; storage never does.** `FileName` is the client's own
 > value and may be a path (`folder1/folder2/report.pdf`) — that is how attachments are organised. The
-> identifier is generated independently (`{Owner}/Attachments/{ObjectId}/{slug}-{guid}{ext}`; a file sent inline
+> identifier is generated independently (`{Owner}/Attachments/{ObjectId}/{slug}-{guid}{ext}`, where `{Owner}` is the
+> link class's name without `Attachment`: `ProductAttachment` → `Product/`; list an owner's files with
+> `GET {objectId}/attachments`, not the folder; a file sent inline
 > with an owner that is still being created lands under `0`, the id it had then, and the guid keeps it apart), so **re-filing
 > is just writing a different `FileName`**: the download URL changes, the bytes never move. Downloads use a
 > catch-all (`{objectId}/files/{*fileName}`) so a multi-segment name resolves. Empty and relative segments
@@ -2214,7 +2220,7 @@ Generated endpoints ship **anonymous** — no controller base carries `[Authoriz
   - ⚠️ **An attachment upload is a create no filter sees, the link filter included.** `POST /{owner}/{id}/files` takes the owner id from the **route**, stamps it on a new link row and saves — no query runs, so no global filter applies, and any authenticated caller can attach a file to a row they cannot read. Add a validator on the **link** entity (registered on its `HasAttachments` builder: §Attachments, the link-rule callout after step 7) that re-runs the owner's scope over the owner's `DbSet` on `Add` and throws `EntityNotFoundException` when it resolves nothing, so the upload answers **404**, as the read path does for a foreign row (§Error Handling); a row the caller reads but may not change throws `EntityForbiddenException` (403).
   - ⚠️ **A row scope does not reach an `Include`.** A global filter runs on its own entity's queries only: `Include(x => x.Comments)` on the parent loads every child row, the ones the child's filter hides included (internal notes, another tenant's rows). Keep a scoped child off the parent's DTO and includes and read it through its own endpoint, or repeat the predicate in a filtered include. A to-one is no exception: a scoped reference that another entity includes on every row (a staff-only Employee as a ticket's Assignee) reaches every caller of that entity with each column its DTO maps, so map it to a narrow core DTO (Id, Name) there.
   - ⚠️ **Read scope is not write scope.** The write endpoints' existence checks run the *same* filter, so a read scope you widened deliberately — a manager who may see their reports' rows — silently grants that manager `PATCH`/`DELETE` on them too. When the two differ, keep the filter at read width and put the ownership check in a validator, which runs on a delete too (no prepper does).
-- **Scope before any early return.** The idiomatic query-builder shape opens with `if (so == null) return query;` — for a security filter that is a hole, because `Details(id)` and the write existence checks can run with a null search object and would skip the scoping entirely. Derive from `GlobalFilteredQueryBuilderBase<TEntity>` (it runs on every query and takes no search object), apply the ownership predicate unconditionally, and return `query.Where(_ => false)` when no identity resolves — an anonymous or stale-token call must see nothing, not everything. A seeder or hosted job has no request either, so its `IEntityService` reads see nothing too — and so does `Modify`, whose re-read of the stored row then finds none and saves nothing: give it an explicit identity through a context it sets (the shape of `WritableTenantContext` in [`entities.blueprints.md`](./entities.blueprints.md) → Multi-tenancy — IHasTenantId + global filter + primer). Its reads may go to the `DbContext` directly, as §Seeding via IEntityService reads keys, but its writes still go through the service, and a `Modify` there needs the identity. Don't equate "no `HttpContext`" with "system": work started from inside a request inherits that request's context.
+- **Scope before any early return.** The idiomatic query-builder shape opens with `if (so == null) return query;` — for a security filter that is a hole, because every read that hands the filter a null search object would skip the scoping entirely: `List()` and `Count()` called without one, `POST /{entity}/list` or `/search` with the body `[]` (an empty list filters as one null search object), and every query of an entity whose key type is not the filter's, `Details(id)` included — a search object of another key type reaches the filter as null, and `GlobalFilteredQueryBuilderBase<TEntity>` is the int-keyed variant. Derive from `GlobalFilteredQueryBuilderBase<TEntity>` (it runs on every query and takes no search object; override `Build(IQueryable<TEntity> query, ISearchObject<int>? so)` — a worked one is [`entities.blueprints.md`](./entities.blueprints.md) → Read scope — the owner and its links), apply the ownership predicate unconditionally, and return `query.Where(_ => false)` when no identity resolves — an anonymous or stale-token call must see nothing, not everything. A seeder or hosted job has no request either, so its `IEntityService` reads see nothing too — and so does `Modify`, whose re-read of the stored row then finds none and saves nothing: give it an explicit identity through a context it sets (the shape of `WritableTenantContext` in [`entities.blueprints.md`](./entities.blueprints.md) → Multi-tenancy — IHasTenantId + global filter + primer). Its reads may go to the `DbContext` directly, as §Seeding via IEntityService reads keys, but its writes still go through the service, and a `Modify` there needs the identity. Don't equate "no `HttpContext`" with "system": work started from inside a request inherits that request's context.
 - **Multiple global filters accumulate (AND).** Every registered filter whose `TEntity` the entity satisfies runs, and their predicates compose — so an `IHasUserId`-wide filter and a `ShoppingList`-specific one both apply. `TEntity` may be an interface, a base class, **or the concrete entity type**. The one case that does *not* stack is the key variants of a single filter family (`FilterArchivablesQueryBuilder` vs `<Guid>`): one variant runs, preferring the key-matching one. Two filters deriving separately from `GlobalFilteredQueryBuilderBase<>` are always distinct families and never suppress each other. A filter scoped to a type **no registered entity satisfies** never runs at all — startup validation warns about this, which is your signal that a security filter is inert.
 - **Role/permission tiers** (admin vs editor): declare claim policies (`AddAuthorization(o => o.AddPolicy("EditorOnly", p => p.RequireClaim(...)))`) and gate the baseline with `MapControllers().RequireAuthorization("AdminOrEditor")`. For "everyone reads, some roles write", one global filter carries the tier — worked recipe with the traps in [`entities.patterns.md`](./entities.patterns.md) § Role-gated write authorization filter. ⚠️ Key that filter on your controller types and let it fail closed — a write to a controller it has no entry for, the account controllers included, is refused — and remember `POST /{entity}/search` and `POST /{entity}/list` are reads. Make it an authorization filter, which runs before model binding, and exempt only a write whose action carries `[AllowAnonymous]` itself: a controller opened for anonymous reads with `[AllowAnonymous]` keeps its writes gated. ⚠️ `RequireClaim`/`RequireRole` and any hand-written claim read must use the spelling the *validated* principal carries, and getting it wrong costs rows, not errors (next bullet). The claim contract is one lookup away in `security.instructions` → *Claims emitted per scheme* and *Claim normalization*. The schemes do **not** all agree on the role claim type (`role`, Entra's `roles`, and the long `ClaimTypes.Role` URI are all in play), so read roles with `User.FindRoles()` and scopes with `User.HasScope()` rather than a single `HasClaim`; the external bearer, Entra ID, OpenID Connect and cookie (`SignInWithClaimsAsync`) schemes normalize the principal, so the canonical `sub`/`name`/`email`/`role` spellings are present alongside the provider's. The self-issued JWT (`AddJwtAuthentication`) runs no normalizer: it carries `role` and `name` as issued (`role` once Identity's `RoleClaimType` is set to it, `security.instructions` → *Roles end-to-end*), and `sub` arrives as `ClaimTypes.NameIdentifier`. The API key spells the role as the `ClaimTypes.Role` URI.
 - **Verify per identity, not per endpoint.** Log in as each role (and each tenant) and compare `GET /{entity}/search` totals: an administrator sees more than an owner, a second tenant sees none of the first's. A filter that never ran, a role claim that did not survive validation, and a scope matching no registered entity all answer **200 with fewer rows** — invisible to a build, to DI validation, and to a single-user smoke test. Do this once per app after the first scoped entity works, then whenever a filter or claim changes.
@@ -2272,6 +2278,7 @@ Generated endpoints ship **anonymous** — no controller base carries `[Authoriz
 | CS0246 on `FilteredQueryBuilderBase<>` / `IFilteredQueryBuilder<>` / `ISortedQueryBuilder<>` / `IIncludableQueryBuilder<>` | Reached for `Regira.Entities.EFcore.QueryBuilders` (which holds the *concrete* implementations) | These bases and interfaces live in **`Regira.Entities.QueryBuilders.Abstractions`** — the EFcore namespace only holds the concrete `QueryBuilder<>`/`SortedQueryBuilder<>` types you rarely reference directly |
 | CS1593: wrong number of args on `SortBy(...)` | Using two-arg lambda `(query, sortBy) =>` with a simple `For<>` builder that has no `TSortBy` type parameter | Simple builders take a 1-arg lambda: `e.SortBy(query => ...)`. The 2-arg form `(query, sortBy) =>` is only available with complex builders — `For<TEntity, TSearchObject, TSortBy, TIncludes>()` or `For<TEntity, TKey, TSearchObject, TSortBy, TIncludes>()` |
 | CS1061: no `.AfterInput` after `.After<TImplementation>()` | The class-based `After<T>()` returns the untyped builder — `TDto`/`TInputDto` are dropped | Chain the typed `.After(...)`/`.AfterInput(...)` inline on the `UseMapping<TDto, TInputDto>()` builder; use `.After<T>()` only when nothing typed follows |
+| CS1061: `RelatedEntityBuilder<…>` does not contain a definition for `<Nav>`, on `e.Related(x => x.Nav, x => …)` | The prepare lambda did not compile (often a missing `using` for an app helper such as `Prepare()`), so overload resolution fell through to the `configure` overload and reports that error instead | Fix the lambda, or name it so the compiler reports the real error: `e.Related(x => x.Nav, prepareFunc: x => …)` |
 | `List(null)` compiler error | Ambiguous overload between typed and untyped variants | Omit the argument (`service.List()`) or cast: `service.List((TSearchObject?)null)`. **`Count` differs by interface:** the typed `IEntityService<…, TSearchObject>` has a parameterless `Count()`, but the universal `IEntityService<TEntity, TKey>` exposes only `Count(object? so)` — call `await service.Count(null)` when you hold the universal interface (e.g. seeding). |
 | `SetSortOrder()` won't resolve on a child collection | The extension targets `IEnumerable<ISortable>`; it resolves on `ICollection<T>`/`IEnumerable<T>` only when the element type `T` statically implements `ISortable` (covariance) | If `T : ISortable`, call it directly: `items.SetSortOrder()`. If the element type isn't statically `ISortable`, cast first: `(items as IEnumerable<ISortable>)?.SetSortOrder()` |
 | Wrong method name, parameters, or return type | Signature guessed or assumed | Look up the exact signature in [`entities.signatures.md`](./entities.signatures.md) |
@@ -2287,7 +2294,7 @@ Generated endpoints ship **anonymous** — no controller base carries `[Authoriz
 | Reactor never runs | Interceptor not wired (no `UseDefaults()`, no `DbContextWiring.Reactors`); or the save ran inside a transaction that was never committed through EF | Wire it (startup validation warns); commit through the `IDbContextTransaction` — §Step 9 → Reactors |
 | `EntityControllerBase<>` constructor errors / DI fails to resolve controller | Explicit constructor injecting `IEntityService<>` declared inside the controller class | Drop the `IEntityService<>` parameter — `EntityControllerBase<>` resolves its service internally via the framework; a constructor is needed only for what your own actions use |
 | `EntityWrappingServiceBase` — infinite loop | Inner service is the wrapper itself | Ensure `UseEntityService<T>()` registers the wrapper; `AddTransient` registers the interface |
-| Startup throws a `LicenseException` naming entities | A registration bucket is full (free tier: 5 simple + 2 complex) | Compare the startup log line `N simple / N complex registered → tier =` against your §Step 0 tally, then apply an overflow remedy from §Step 0 |
+| Production logs *Regira.Entities runs in Production without a license key* | No key covering `regira.entities` loaded: `Regira:LicenseKeys` missing, misspelled or a single string instead of an array | Register the key (§License requirement); an unreadable key shows as an error under `Regira.Licensing`. Nothing is limited meanwhile |
 
 ### Troubleshooting — packages and provider versions
 

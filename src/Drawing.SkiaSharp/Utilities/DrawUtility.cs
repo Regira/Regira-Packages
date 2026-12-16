@@ -63,6 +63,6 @@ public static class DrawUtility
         // Position
         var coordinate = DrawImageUtility.GetPoint(options, targetSize, new ImageSize(rotatedImage.Width, rotatedImage.Height));
 
-        canvas.DrawBitmap(rotatedImage, coordinate.X, coordinate.Y);
+        canvas.DrawBitmap(rotatedImage, coordinate.X, coordinate.Y, SKSamplingOptions.Default);
     }
 }

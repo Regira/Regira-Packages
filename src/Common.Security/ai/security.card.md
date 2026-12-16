@@ -11,8 +11,9 @@
 - **JWT wiring one-liner:** `AddJwtAuthentication(o => configuration.GetSection(AuthenticationSections.Jwt).Bind(o))` —
   `Secret` **≥ 64 ASCII characters** (HS512 default) or startup throws; `Algorithm` is a JWA id
   (`"HS512"`), leave unset for the default.
-- **`Audience` = the SPA's `clientApp`.** Login is `POST auth?clientApp=…`; a `clientApp` that is not a configured
-  audience answers `400`. Give each application its own `Secret`.
+- **`Audience` = the SPA's `clientApp`.** Login is `POST auth?clientApp=…`; `clientApp` is optional (without it the
+  token carries `Jwt:Audience`; with only an `Audiences` list it answers `400`), and one that is not a configured audience answers `400`. Give each application its
+  own `Secret`.
 - **Roles end-to-end** (Identity → JWT → SPA) is a dedicated recipe: `security.instructions` →
   *Roles end-to-end* (`how_to` key `roles-end-to-end`). The two load-bearing lines: `.AddRoles<IdentityRole>()`
   and `o.ClaimsIdentity.RoleClaimType = RegiraClaimTypes.Role` — without them, Identity emits no role claims /

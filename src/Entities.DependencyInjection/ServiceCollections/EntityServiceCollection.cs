@@ -33,7 +33,7 @@ public class EntityServiceCollection<TContext>(EntityServiceCollectionOptions op
     public EntityServiceCollection<TContext> For<TEntity>(Action<EntityIntServiceBuilder<TContext, TEntity>>? configure = null)
         where TEntity : class, IEntity<int>
     {
-        _licenseValidator.TrackSimple(options.Services, typeof(TEntity));
+        _licenseValidator.TrackSimple(typeof(TEntity));
         _registrationLog.TrackEntity(typeof(TContext), typeof(TEntity), typeof(int), typeof(SearchObject<int>), isComplex: false);
         var builder = new EntityIntServiceBuilder<TContext, TEntity>(Options);
         var configuredFrom = Services.Count;
@@ -72,7 +72,7 @@ public class EntityServiceCollection<TContext>(EntityServiceCollectionOptions op
     public EntityServiceCollection<TContext> For<TEntity, TKey>(Action<EntityServiceBuilder<TContext, TEntity, TKey>>? configure = null)
         where TEntity : class, IEntity<TKey>
     {
-        _licenseValidator.TrackSimple(options.Services, typeof(TEntity));
+        _licenseValidator.TrackSimple(typeof(TEntity));
         _registrationLog.TrackEntity(typeof(TContext), typeof(TEntity), typeof(TKey), typeof(SearchObject<TKey>), isComplex: false);
         var builder = new EntityServiceBuilder<TContext, TEntity, TKey>(options);
         var configuredFrom = Services.Count;
@@ -107,7 +107,7 @@ public class EntityServiceCollection<TContext>(EntityServiceCollectionOptions op
         where TEntity : class, IEntity<TKey>
         where TSearchObject : class, ISearchObject<TKey>, new()
     {
-        _licenseValidator.TrackSimple(options.Services, typeof(TEntity));
+        _licenseValidator.TrackSimple(typeof(TEntity));
         _registrationLog.TrackEntity(typeof(TContext), typeof(TEntity), typeof(TKey), typeof(TSearchObject), isComplex: false);
         var builder = new EntitySearchObjectServiceBuilder<TContext, TEntity, TKey, TSearchObject>(Options);
         var configuredFrom = Services.Count;
@@ -145,7 +145,7 @@ public class EntityServiceCollection<TContext>(EntityServiceCollectionOptions op
         where TSortBy : struct, Enum
         where TIncludes : struct, Enum
     {
-        _licenseValidator.TrackComplex(options.Services, typeof(TEntity));
+        _licenseValidator.TrackComplex(typeof(TEntity));
         _registrationLog.TrackEntity(typeof(TContext), typeof(TEntity), typeof(int), typeof(TSearchObject), typeof(TSortBy), typeof(TIncludes));
         var simpleBuilder = new EntitySearchObjectServiceBuilder<TContext, TEntity, int, TSearchObject>(Options);
         var builder = new ComplexEntityIntServiceBuilder<TContext, TEntity, TSearchObject, TSortBy, TIncludes>(simpleBuilder);
@@ -194,7 +194,7 @@ public class EntityServiceCollection<TContext>(EntityServiceCollectionOptions op
         where TSortBy : struct, Enum
         where TIncludes : struct, Enum
     {
-        _licenseValidator.TrackComplex(options.Services, typeof(TEntity));
+        _licenseValidator.TrackComplex(typeof(TEntity));
         _registrationLog.TrackEntity(typeof(TContext), typeof(TEntity), typeof(TKey), typeof(TSearchObject), typeof(TSortBy), typeof(TIncludes));
         var simpleBuilder = new EntitySearchObjectServiceBuilder<TContext, TEntity, TKey, TSearchObject>(Options);
         var builder = new ComplexEntityServiceBuilder<TContext, TEntity, TKey, TSearchObject, TSortBy, TIncludes>(simpleBuilder);

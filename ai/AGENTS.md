@@ -17,17 +17,18 @@ than its one-liner.
 
 | # | Phase | Do | Checkpoint |
 |---|-------|----|------------|
-| 0 | Classify | List top-level entities, their owned collections, and the auth mode. Owned rows are configured through the parent's `Related(...)` — they are not entities, cost no registration slot, and get no controller. | Free tier fits: 5 simple + 2 complex registrations |
+| 0 | Classify | List top-level entities, their owned collections, and the auth mode. Owned rows are configured through the parent's `Related(...)` — they are not entities, get no `.For<>()` and no controller. | Every entity marked simple or complex, every owned collection named |
 | 1 | Probe | `dotnet --version`, `node -v`, `npm -v`, `git --version` | All four resolve |
 | 2 | API host | `project.setup` (a section of `Regira.Setup` — `get_package(id: "Regira.Setup", section: "project.setup")`) → host, `DbContext`, `UseEntities<TContext>(e => e.UseDefaults())`, `ConfigureDefaultJsonOptions()`. **Settle the route prefix now** — for controllers `opts.UseCentralRoutePrefix(new RouteAttribute("api"))` from `Regira.Web.Routing`, for mapped entity endpoints `app.MapEntityEndpoints(o => o.Prefix = "api")`, or none: the SPA's config, its axios base and the dev proxy all have to agree with it, and changing it after phase 4 re-verifies every URL | `dotnet build` clean; `/openapi/v1.json` served |
-| 3 | Register | One `.For<>()` per top-level entity; one `e.Related(...)` per owned collection | Every startup **warning** answered — an ignored `?q=` or an out-of-scope global filter is a defect, not noise (informational lines are expected; a custom `Filter(...)` that never reads `so.Q` gets a `?q=` warning of its own: read it there, or the keyword box does nothing). Four may stand by design, since the validators read the model's shape and registrations, not your DTOs, queries or custom services: a dual write path whose parent input DTO leaves the collection out, an archivable parent whose dependents' reads never join it, and the `?q=` warning for an entity whose own repository or service reads `Q` (the Identity-users and Virtual-entity blueprints), and the `?q=` warning for an entity with no text to search (a per-user cart) — note the reason beside the registration. On `net10.0`, EF's `PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning` is expected for an aggregate parent — see `entities.instructions` Step 11 |
+| 3 | Register | One `.For<>()` per top-level entity; one `e.Related(...)` per owned collection | Every startup **warning** answered — an ignored `?q=` or an out-of-scope global filter is a defect, not noise (informational lines are expected; on an entity without `IHasNormalizedContent`, a custom `Filter(...)` that never reads `so.Q` gets a `?q=` warning of its own (with the interface, the global filter answers `?q=`: leave `Q` to it): read it there with `FilterQ` or `EF.Functions.Like` (a `string.Contains` is case-sensitive on SQLite), or the keyword box does nothing). Four may stand by design, since the validators read the model's shape and registrations, not your DTOs, queries or custom services: a dual write path whose parent input DTO leaves the collection out, an archivable parent whose dependents' reads never join it, and the `?q=` warning for an entity whose own repository or service reads `Q` (the Identity-users and Virtual-entity blueprints), and the `?q=` warning for an entity with no text to search (a per-user cart) — note the reason beside the registration. On `net10.0`, EF's `PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning` is expected for an aggregate parent — see `entities.instructions` Step 11 |
 | 4 | Prove the API | create → update → **update again** → re-read | The second save is idempotent and owned rows survive it |
-| 5 | SPA shell | `get_bootstrap_guide(platform: "frontend")`, then the shell generator (`--no-auth` when there is no auth) | `npm run dev` serves the shell; `index.html` has the `#modals` host; a no-auth app reaches `AppStatus.Ready` |
-| 6 | Slices | One generator run per entity (`--rel`, `--owns` as needed); register each in `src/entities/index.ts` | Every list, details view and selector renders against the live API |
+| 5 | SPA shell | `get_bootstrap_guide(platform: "frontend")`, then the shell generator (`--no-auth` when there is no auth). React: no generator; `createRegira` and a hand-written shell per `react.examples` | `npm run dev` serves the shell. Vue: `index.html` has the `#modals` host, and a no-auth app reaches `AppStatus.Ready`. React (no `#modals` host or `AppStatus`): `useAuth().ready` turns true after `regira.start()` |
+| 6 | Slices | One generator run per entity (`--rel`, `--owns` as needed); the generator registers each in `src/entities/index.ts`, or prints the step when it cannot. React: no generator; hand-written pages per entity over the hooks, per `react.examples`, same checkpoint | Every list, details view and selector renders against the live API |
 | 7 | Prove it end to end | List, details, create, two consecutive updates, reopen, marked deletion, narrow viewport | Each passes in the browser, not just in tests |
 
-**Generate before you write.** The shell and every entity slice come from the generators; hand-authoring
-them is the exception, and reviewing a generated file is far cheaper than reconstructing one.
+**Generate before you write.** On Vue, the shell and every entity slice come from the generators (React has none:
+follow `react.examples`); hand-authoring them is the exception, and reviewing a generated file is far cheaper than
+reconstructing one.
 
 ## MCP server
 
@@ -82,7 +83,7 @@ The local file-extraction system (`dotnet build` → `.regira/instructions/`) re
 Run this checklist before any code generation:
 
 - [ ] **The app's `AGENTS.md`:** in an existing app, it was read first. A new app gets one, with `.mcp.json` and `CLAUDE.md`, once its template and packages are chosen (*The app's own AGENTS.md*)
-- [ ] **If using licensed packages (e.g. `Regira.Entities.DependencyInjection`, `Regira.Office.Clients`):** on the **free tier, no `UseRegira()` call is needed** — free limits apply automatically. With license keys, store them under `Regira:LicenseKeys` and call `services.UseRegira(configuration)` **before** any module setup calls (e.g. `UseEntities()`). A single key can cover multiple products; add more keys to the array to combine them — the system picks the best per product (a key for the running major first, then paid over free). A key is valid for the major version it was issued for.
+- [ ] **If using Regira Entities or `Regira.Office.Clients`:** a license key is optional. Regira Entities limits nothing without one: in Production it logs a warning, elsewhere an information line. The hosted Office API rate-limits calls without a key. With keys, store them under `Regira:LicenseKeys` (user secrets or the environment, never a committed file) and call `services.UseRegira(configuration)` **before** any module setup calls (e.g. `UseEntities()`). A single key can cover multiple products; add more keys to the array to combine them.
 - [ ] **If MCP is configured:** used `get_package_toc` to discover section keys, `get_section_toc` to list headings, and `get_package` (with `section=` and optional `heading=`) to read the relevant guides for each installed Regira module — no build step required
 - [ ] **If MCP is not configured:** `dotnet restore` and `dotnet build` succeeded so installed Regira packages could extract their embedded `ai/*.md` files into `.regira/instructions/`, and that folder was checked for `*.instructions.md` files and relevant setup references at the solution root (a build of a single project extracts nothing — see *Default workflow* below)
 - [ ] Primary guides relevant to the selected modules (`project.setup.md`, `shared.setup.md`, matching `*.instructions.md`) had their core sections read before writing application code in that area, and deep references were consulted on demand — following the **minimum viable read** in *Guide loading rules* below
@@ -150,7 +151,7 @@ knowledge and is not re-explained here — own it before the first build, includ
 
 Keep setup aligned with the selected `projectTemplate`. This file must remain enough for the normal one-file consumer flow even when no extracted local guides exist yet.
 
-- Use the latest stable .NET framework and latest C# features unless the consumer project already targets something else. The LTS version is **.NET 10**.
+- Target **.NET 10**, the LTS, and the latest C# features unless the consumer project already targets something else. Regira also ships `net11.0` builds: an app on .NET 11 adds every `Microsoft.AspNetCore.*` and `Microsoft.EntityFrameworkCore.*` package, and its EF Core provider, with major 11.
 - When adding a NuGet package, install the latest stable version rather than pinning an older one — outdated versions may carry known vulnerabilities (e.g. avoid `Microsoft.EntityFrameworkCore.Sqlite` 10.0.0; use the latest patched release). After restoring, run `dotnet list package --vulnerable --include-transitive` and upgrade any flagged package to a patched version. The one exception is a dependency whose newer majors need a commercial licence the app has no key for: MediatR 13 and later do, so such an app pins MediatR 12.5.0, the last Apache-2.0 release.
 - Keep `Program.cs` thin and move service registration or middleware setup into extension methods.
 - Prefer `Microsoft.Extensions.DependencyInjection` and depend on abstractions instead of concrete implementations.
@@ -197,7 +198,7 @@ Write it by these rules:
 - **No secrets:** name the user-secrets keys, never their values.
 - **Current:** update it in the same change as anything its last section lists.
 - **True when written:** write it after the README, then check each fact against the code before you finish: the ports
-  against `launchSettings.json` and `vite.config.ts`, the counts against the start-up tier line, the layout against
+  against `launchSettings.json` and `vite.config.ts`, the counts against the start-up registrations line, the layout against
   the folders that hold code (the front end's `src/` included), the secrets against every configuration key the code
   reads for a password, key or connection string, *no exceptions* against the files that declare more than one
   top-level type, and the deviations against the README's: every one the README declares, and every option changed
@@ -227,15 +228,15 @@ The template; leave out the lines that do not apply:
   instead of guessing it.
 - Packages, all on Regira <version>:
   - `<package>`: <what the app uses it for>
-- Entities: <n> simple and <n> complex registrations, <within the free tier | licensed: the key is the user secret
-  `Regira:LicenseKeys:0`>.
-- Front-end: `@regira/modules` <version>; slices from `scaffold.mjs` under `src/entities/`; ejected components:
-  <list> | none.
+- Entities: <n> simple and <n> complex registrations; license key <none | the user secret `Regira:LicenseKeys:0`>.
+- Front-end: `@regira/modules` <version>; <Vue: slices from `scaffold.mjs` under `src/entities/`; ejected components:
+  <list> | none | React on `@regira/modules/react`: where the pages and services live>.
 
 ## Layout
 
 - <Single project | Layered solution> (`entities.setup` → *Project Structure*).
-- One type per file, named after it; <the grouping this app allows | no exceptions>.
+- One type per file, named after it, in the API; <the grouping this app allows | no exceptions>. Front-end: <its file
+  grouping, such as a service file that holds its API shapes>.
 - <Each folder beyond `Entities/`, and what it holds.>
 
 ## Conventions
@@ -251,15 +252,14 @@ The template; leave out the lines that do not apply:
 ## Before a change is done
 
 - `dotnet build <solution>`, `dotnet list package --vulnerable --include-transitive`, <tests>, and `npm run build`
-  (vue-tsc) in `<folder>`.
+  (`vue-tsc`, or `tsc -b` for React) in `<folder>`.
 - This file still matches the code: the ports, the registration counts, the files that hold more than one type, and
   every deviation the README declares or default the code changes.
 
 ## Keep this file current
 
 Update this file in the same change when the app moves to the layered solution, adds a host or a second `DbContext`,
-adds, removes or upgrades a Regira package, goes beyond the free tier, or adds a service, a port, a secret or a
-deviation.
+adds, removes or upgrades a Regira package, or adds a service, a port, a secret or a deviation.
 ```
 
 ## Regira package routing
@@ -285,7 +285,7 @@ When the consumer project already contains Regira packages, inspect the project'
 | `Regira.Printing.GDI` | `Printing` | No dedicated family guide | GDI-based document printing utilities on Windows | `Regira.Printing.GDI` |
 | `Regira.Security*` | `Security` | Dedicated module guides | Hashing, cryptography, and every authentication scheme — self-issued JWT (+ refresh tokens), API keys, cookie sessions, Microsoft Entra ID, OpenID Connect sign-in, multi-scheme selection | `Regira.Security`, `Regira.Security.Hashing.BCryptNet` (preferred for passwords), `Regira.Security.Authentication`, `Regira.Security.Authentication.Web` |
 | `Regira.Web*` | `Web` | Dedicated module guides | Razor rendering, middleware, visit/page-view analytics, and optional Swagger/OpenAPI auth helpers | `Regira.Web`, `Regira.Web.Analytics`, `Regira.Web.Analytics.GeoIP2`, `Regira.Web.HTML.RazorEngineCore`, `Regira.Web.HTML.RazorLight` (Razor template text rendered at runtime, e.g. templates stored in a database), `Regira.Web.HTML.RazorComponents` (`.razor` templates that ship with the app: checked at build time, no runtime compiler), `Regira.Web.Swagger` |
-| `Regira.System*` | `System` | Dedicated module guides | Windows Service hosting, background tasks, and `.csproj` project tooling | `Regira.System`, `Regira.System.Hosting`, `Regira.System.Projects` |
+| `Regira.System*` | `System` | Dedicated module guides | Windows Service hosting, background tasks, scheduled and deferred jobs (run now, once at a time, or on a cron schedule), and `.csproj` project tooling | `Regira.System`, `Regira.System.Hosting` (includes the in-memory job scheduler: development, tests, a single node), `Regira.System.Projects`, `Regira.System.Scheduling.Quartz` (jobs that survive a restart or run on several nodes, on Quartz.NET 4; `net10.0` and later), `Regira.System.Scheduling.Hangfire` (the same on Hangfire, also on `net8.0`; its Hangfire.Core dependency is LGPL-3.0) |
 | `Regira.Invoicing*` | `Invoicing` | Dedicated module guides | Invoice models, UBL, Peppol, accounting integration, and AP gateway transmission | `Regira.Invoicing`, `Regira.Invoicing.Billit`, `Regira.Invoicing.UblSharp`, `Regira.Invoicing.ViaAdValvas` |
 | `Regira.Payments*` | `Payments` | Dedicated module guides | Payment providers, payment links, webhooks | `Regira.Payments`, `Regira.Payments.Mollie`, `Regira.Payments.Pom` |
 | `Regira.TreeList` | `TreeList` | Dedicated module guides | Hierarchical tree structures | `Regira.TreeList` |
@@ -313,7 +313,9 @@ Regira's browser front-end is a separate **npm / TypeScript** family published f
 repo (ids like `regira_modules.vue.entities`) — not the .NET packages above. For a **Vue 3 SPA / admin
 UI / CRUD client**, load the **front-end consumer bootstrap** and follow its reading order:
 `get_bootstrap_guide(platform: "frontend")` — the same guide as `get_package id="regira_modules" section="frontend.bootstrap"`
-(or `list_packages category="vue"`).
+(or `list_packages category="vue"`). A React 19 SPA skips that guide: read
+`get_package(id: "regira_modules.react", section: "react.instructions")`, then its `react.examples` and the
+`regira_modules.core` `core.examples` (no scaffold, no UI kit; `theme.css` styles the class contract).
 
 The front-end **default is a full, scalable SPA** using the complete `regira` package (full plugin
 stack + per-entity slice + app shell); only build a headless/lean/demo variant when the user explicitly asks

@@ -94,11 +94,14 @@ Task<IMailResponse> Send(IMessageObject message, CancellationToken cancellationT
 ```csharp
 using Regira.Office.Mail.Models;                        // MailAddress, MailRecipient
 
-MailAddress addr  = "alice@example.com";  // implicit from a bare address only: "Alice <alice@example.com>" throws EmailFormatException; set DisplayName instead
+MailAddress addr  = "alice@example.com";          // implicit from a bare address
+MailAddress text  = "Alice <alice@example.com>";  // or "Name <address>", the name optionally in double quotes: DisplayName = "Alice"
 MailAddress named = new() { Email = "alice@example.com", DisplayName = "Alice" };
 ```
 
-`ToString()` returns `"Alice <alice@example.com>"` when `DisplayName` is set.
+`ToString()` returns `"Alice <alice@example.com>"` when `DisplayName` is set. A string that holds no valid address in
+either form throws `EmailFormatException`, as does assigning anything but a bare address to `Email`. The
+`Name <address>` form needs `Regira.Office` 6.7.0; an earlier version throws `EmailFormatException` for it.
 
 The implicit conversions from a string — this one and `MailRecipient`'s below — apply only where the concrete type is
 expected. `Send` takes `IMailAddress` and `IEnumerable<IMailRecipient>`, so a string passed to it fails with CS1503:
@@ -338,6 +341,9 @@ services.AddSingleton<IEmailSender>(provider =>
         new IdentityMailerOptions { Sender = "no-reply@example.com", FormatPlainText = true }
     ));
 ```
+
+A display name may be given as `Sender = "My App <no-reply@example.com>"` or as
+`new MailAddress { Email = "no-reply@example.com", DisplayName = "My App" }`.
 
 It sends Identity's `htmlMessage` as an HTML body (`IsHtml` stays `true`). The Regira account controllers write
 that message as plain text (`security.instructions` → *PasswordControllerBase*), and `FormatPlainText = true` turns

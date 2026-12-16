@@ -81,3 +81,6 @@ services.AddSingleton<IEmailSender>(sp =>
         new IdentityMailerOptions { Sender = "no-reply@myshop.com", FormatPlainText = true }   // the account mails are plain text
     ));
 ```
+
+A display name may be given as `Sender = "MyShop <no-reply@myshop.com>"` or as
+`new MailAddress { Email = "no-reply@myshop.com", DisplayName = "MyShop" }`.

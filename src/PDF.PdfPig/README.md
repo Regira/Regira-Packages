@@ -21,4 +21,4 @@ The constructor takes an `IImageService` from [Regira Drawing](https://regira.gi
 
 ## License
 
-Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). PdfPig is Apache-2.0 licensed, PDFtoImage MIT, and the PDFium binaries it ships (bblanchon.PDFium) Apache-2.0. A few companion packages are commercially licensed with a free tier; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).
+Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). PdfPig is Apache-2.0 licensed, PDFtoImage MIT, and the PDFium binaries it ships (bblanchon.PDFium) Apache-2.0. Regira Entities is commercially licensed, free under the Community terms; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).

@@ -1,6 +1,6 @@
 # Regira.Office.Word.Mini
 
-Lightweight Word backend for [Regira Office](https://regira.github.io/Regira-Packages/src/Common.Office/), built on [MiniWord](https://www.nuget.org/packages/MiniWord). `WordService` implements `IWordCreator`, `IWordTextExtractor` and `IWordImageExtractor` (`WordCreator` is an `[Obsolete]` alias): it fills templates and extracts text and images, with no vendor licence and no document size cap. MiniWord has no layout engine, so conversion, merging and page images are unavailable — pair it with Word.Gotenberg for PDF output and page images.
+Lightweight Word backend for [Regira Office](https://regira.github.io/Regira-Packages/src/Common.Office/), built on [MiniWord](https://www.nuget.org/packages/MiniWord). `WordService` implements `IWordCreator`, `IWordTextExtractor` and `IWordImageExtractor` (`WordCreator` is an `[Obsolete]` alias): it fills templates and extracts text and images, with no vendor licence and no document size cap. MiniWord has no layout engine, so conversion, merging and page images are unavailable — pair it with Word.Gotenberg (a server) for PDF output and page images, or with PDF.MiniPdf for PDF output in process.
 
 ## Installation
 
@@ -18,4 +18,4 @@ Templates follow MiniWord's own tag syntax, which differs from the other backend
 
 ## License
 
-Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). A few companion packages are commercially licensed with a free tier; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).
+Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). Regira Entities is commercially licensed, free under the Community terms; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).

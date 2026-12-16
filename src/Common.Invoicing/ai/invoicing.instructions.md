@@ -103,7 +103,7 @@ IInvoice invoice = new Invoice
     InvoiceLines = [new InvoiceLine { Title = "Brake service", Quantity = 1, UnitPriceExcl = 100, VatPercentage = 21 }]
 };
 
-var converter = new UblConverter();
+var converter = new UblConverter();   // stateless; to inject it: services.AddSingleton<IUblConverter, UblConverter>()
 XDocument ubl = converter.Convert(new UblDocumentInput
 {
     Invoice  = invoice,            // required

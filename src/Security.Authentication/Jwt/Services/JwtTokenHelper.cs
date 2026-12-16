@@ -30,7 +30,8 @@ public class JwtTokenHelper(JwtTokenOptions options) : ITokenHelper
         {
             Subject = new ClaimsIdentity(claims),
             Issuer = _authority,
-            Audience = audience ?? _defaultAudience,
+            // no audience (null or whitespace): the configured one
+            Audience = string.IsNullOrWhiteSpace(audience) ? _defaultAudience : audience,
             Expires = lifeSpan.Value > 0 ? DateTime.UtcNow.AddSeconds(lifeSpan.Value) : null,
             SigningCredentials = new SigningCredentials(symmetricKey, _algorithm),
             IssuedAt = _includeIssuedDate ? DateTime.UtcNow : null

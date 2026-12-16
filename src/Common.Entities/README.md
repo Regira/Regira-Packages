@@ -97,7 +97,7 @@ basic sample setup which whill register a `IEntityService` for Category, Product
 <!-- no-compile -->
 ```csharp
 builder.Services
-    .UseRegira(LICENSE) // free tier and trial available
+    .UseRegira(LICENSE) // optional; see the licensing note below
     .UseEntities<MyDbContext>(options => options.UseDefaults())
     .For<Category>()
     .For<Product, int, ProductSearchObject>(item => {
@@ -129,7 +129,7 @@ public class ProductController : EntityControllerBase<Product, int, ProductSearc
 public class OrderController : EntityControllerBase<Order, int, OrderSearchObject, OrderSortBy, OrderIncludes, OrderDto, OrderInputDto>;
 ```
 
-> **Free tier available:** this package (`Regira.Entities`) is Apache-2.0 — the abstractions are free to reference anywhere. The implementation packages (`Regira.Entities.EFcore`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Mediator`, `Regira.Entities.Web`, the mapping and FluentValidation packages) carry the Regira Commercial License; the registration package `Regira.Entities.DependencyInjection` validates keys, with a free tier of 5 simple + 2 complex entity registrations per application, and a license key is required beyond that. Register the key with `services.UseRegira(configuration)` (reads `Regira:LicenseKeys`) **before** calling `UseEntities()`. Without a key the free tier applies automatically. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
+> **Licensing:** this package (`Regira.Entities`) is Apache-2.0 — the abstractions are free to reference anywhere. The implementation packages (`Regira.Entities.EFcore`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Mediator`, `Regira.Entities.Web`, the mapping and FluentValidation packages) carry the Regira Commercial License: free under the Community terms for individuals, open-source projects, education, non-profits and small organizations, and a plan for other organizations. Nothing is limited at runtime. Without a key that covers the release, Production logs a warning at startup and other environments an information line. Register a key with `services.UseRegira(configuration)` (reads `Regira:LicenseKeys`) **before** calling `UseEntities()`; keys and plans are at [regira.com/licensing](https://regira.com/licensing), and the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html) has the details.
 
 > **Paging defaults:** set `options.DefaultPageSize` / `options.MaxPageSize` in the `UseEntities()` callback (or per entity with `e.SetPageSize(...)`) so List/Search endpoints page automatically instead of returning the full set. See [Web Endpoints → Paging](https://regira.github.io/Regira-Packages/src/Common.Entities/docs/web-endpoints.html#paging).
 
@@ -150,4 +150,4 @@ public class OrderController : EntityControllerBase<Order, int, OrderSearchObjec
 
 ## License
 
-Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). A few companion packages are commercially licensed with a free tier; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).
+Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). Regira Entities is commercially licensed, free under the Community terms; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).

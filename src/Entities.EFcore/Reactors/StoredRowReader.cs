@@ -12,7 +12,7 @@ namespace Regira.Entities.EFcore.Reactors;
 /// entry, in one keyed query per entity type, so a save of twenty rows is one read rather than twenty. Like <c>GetDatabaseValues</c>, it reads past query filters and tracks
 /// nothing. A lone row, a row the query did not return, and an entity type a keyed <c>IN</c> query does not cover — an
 /// owned or shared-type entity, a composite or converted key, a complex collection or an optional complex property —
-/// are read by <c>GetDatabaseValues</c> itself.
+/// are read by <c>GetDatabaseValues</c> itself. Neither reads a complex collection: <c>StoredCollectionReader</c> does.
 /// </summary>
 internal static class StoredRowReader
 {

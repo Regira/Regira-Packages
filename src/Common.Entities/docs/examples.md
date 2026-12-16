@@ -333,9 +333,9 @@ public class ProductAttachmentsController : EntityAttachmentControllerBase<Produ
 ### Dependency Injection
 
 Attachments need **two** registrations: `WithAttachments(factory)` registers the shared `Attachment`
-entity, the file store and the bytes→file primer (framework infrastructure — **no license slot**), and
+entity, the file store and the bytes→file primer (framework infrastructure, with no `For<>()` of its own), and
 `HasAttachments<…>(x => x.Attachments)` — chained on the owner's `For<>()` builder — registers the typed
-per-owner services, the link prepper and DTO mapping (**one simple-tier slot** — the per-owner join entity).
+per-owner services, the link prepper and DTO mapping (the per-owner join entity, one simple registration).
 
 <!-- no-compile -->
 ```csharp
@@ -359,7 +359,7 @@ services
         options.UseAttachmentUris();                   // web apps: resolve attachment DTO Uri's (opt-in)
         /* ... */
     })
-    // 1. shared Attachment entity + file store + bytes→file primer (framework infrastructure — no license slot)
+    // 1. shared Attachment entity + file store + bytes→file primer (framework infrastructure, no For<>() of its own)
     .WithAttachments(sp => new BinaryFileService(
         new FileSystemOptions { RootFolder = "uploads/products" }))
     // 2. typed per-owner services + link prepper + DTO mapping

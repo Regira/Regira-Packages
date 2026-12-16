@@ -68,8 +68,9 @@ processHelper.OpenFileByOS(binaryFile);
 1. [Index](../README.md) — Overview, projects, and installation
 1. **[Process Execution](processes.md)** — Running commands and executables, capturing their output
 1. [Hosting](hosting.md) — `WebHostOptions`, background task queues, Windows Service installer
+1. [Scheduling](scheduling.md) — Jobs that run now, later or on a cron schedule, on the built-in backend, Quartz or Hangfire
 1. [Project Files](projects.md) — Parsing and managing `.csproj` files
 
 ## License
 
-Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). A few companion packages are commercially licensed with a free tier; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).
+Apache License 2.0 — this package contains no license validation and no runtime limits. See [LICENSE](https://github.com/Regira/Regira-Packages/blob/main/LICENSE). Regira Entities is commercially licensed, free under the Community terms; see the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html).

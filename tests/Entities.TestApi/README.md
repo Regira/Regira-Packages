@@ -30,4 +30,4 @@ With `TestApi:Surface` set to `Endpoints` (`dotnet run --project tests/Entities.
 `MapEntityEndpoints()` serves the course routes in place of the course controllers, which MVC then does not discover;
 departments and persons stay on their controllers, and enrollments are disabled for the mapped endpoints.
 
-No license key is needed: its 5 simple and 1 complex entity registrations fit the Entities free tier.
+No license key is needed: Regira Entities limits nothing at runtime, and outside Production a missing key is only an information line.

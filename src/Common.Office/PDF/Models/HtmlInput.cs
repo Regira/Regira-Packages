@@ -6,8 +6,9 @@ namespace Regira.Office.PDF.Models;
 public class HtmlInput(int dpi = DimensionsUtility.DPI.DEFAULT) : PdfInputBase(dpi)
 {
     /// <summary>
-    /// The HTML to convert. A backend fetches every URL it names from the host it runs on, so remove or check the URLs
-    /// of HTML built from user input.
+    /// The HTML to convert. A backend fetches every web URL it names from the host it runs on, internal addresses
+    /// included, so remove or check the URLs of HTML built from user input. The Chromium backends also run its
+    /// scripts; SelectPdf, unless its configuration says otherwise, runs none and loads no local files.
     /// </summary>
     public string? HtmlContent { get; set; }
     /// <summary>

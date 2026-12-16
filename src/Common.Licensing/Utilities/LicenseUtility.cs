@@ -30,8 +30,10 @@ public static class LicenseUtility
             ? new Dictionary<string, int>()
             : new Dictionary<string, int>(license.Limits);
 
+#pragma warning disable CS0618 // kept until 7.0 so a free License still describes itself as before
         if (products.Contains(LicenseDefaults.Products.Entities))
             foreach (var (k, v) in LicenseDefaults.EntityFreeLimits) limits[k] = v;
+#pragma warning restore CS0618
         if (products.Contains(LicenseDefaults.Products.Services))
             foreach (var (k, v) in LicenseDefaults.ServiceFreeLimits) limits[k] = v;
         if (products.Contains(LicenseDefaults.Products.Mcp))

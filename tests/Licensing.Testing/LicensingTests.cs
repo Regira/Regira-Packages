@@ -183,20 +183,56 @@ public class LicensingTests
         Assert.That(ex!.Message, Does.Contain("expired"));
     }
 
+    // An expired key still covers the releases built before its expiry, so registering it is no error: the product
+    // that reads it says what it covers.
     [Test]
-    public void UseRegira_KeyExpiredWithinGracePeriod_WarnsOnConsoleError()
+    public void UseRegira_ExpiredKey_WritesNothingToConsoleError_AndRegistersTheKey()
     {
-        var key = LicenseSigner.Sign(ExpiredLicense(TimeSpan.FromDays(1)), _rsa);
-        var stderr = CaptureConsoleError(() => new ServiceCollection().UseRegira(key));
-        Assert.That(stderr, Does.Contain("WARNING").And.Contain("expired"));
+        var key = LicenseSigner.Sign(ExpiredLicense(LicenseValidator.ExpiryGracePeriod + TimeSpan.FromDays(1)), _rsa);
+        var services = new ServiceCollection();
+        var stderr = CaptureConsoleError(() => services.UseRegira(key));
+        Assert.That(stderr, Is.Empty);
+        Assert.That(services.Count(d => d.ServiceType == typeof(License)), Is.EqualTo(1));
+    }
+
+    [TestCase("not.a.valid.license")]
+    [TestCase("only-one-segment")]
+    public void UseRegira_MalformedKey_DoesNotThrow_WritesAnError_AndRegistersNoKey(string malformed)
+    {
+        var services = new ServiceCollection();
+        var stderr = CaptureConsoleError(() => Assert.DoesNotThrow(() => services.UseRegira(malformed)));
+        Assert.That(stderr, Does.Contain("[Regira] ERROR").And.Contain("could not be read").And.Contain("ignored"));
+        Assert.That(stderr, Does.Not.Contain(malformed), "the key itself is never written out");
+        Assert.That(services.Any(d => d.ServiceType == typeof(License)), Is.False);
     }
 
     [Test]
-    public void UseRegira_KeyExpiredBeyondGracePeriod_ReportsErrorOnConsoleError()
+    public void UseRegira_KeySignedBySomeoneElse_DoesNotThrow_AndRegistersNoKey()
     {
-        var key = LicenseSigner.Sign(ExpiredLicense(LicenseValidator.ExpiryGracePeriod + TimeSpan.FromDays(1)), _rsa);
-        var stderr = CaptureConsoleError(() => new ServiceCollection().UseRegira(key));
-        Assert.That(stderr, Does.Contain("ERROR").And.Contain("no longer accepted"));
+        using var otherRsa = RSA.Create(2048);
+        var key = LicenseSigner.Sign(ValidLicense(), otherRsa);
+        var services = new ServiceCollection();
+        var stderr = CaptureConsoleError(() => Assert.DoesNotThrow(() => services.UseRegira(key)));
+        Assert.That(stderr, Does.Contain("signature is invalid"));
+        Assert.That(services.Any(d => d.ServiceType == typeof(License)), Is.False);
+    }
+
+    [Test]
+    public async Task UseRegira_HostStart_LogsAnUnreadableKeyAsAnError()
+    {
+        var services = new ServiceCollection();
+        CaptureConsole(() => services.UseRegira("not.a.valid.license", LicenseSigner.Sign(ValidLicense(), _rsa)));
+        var loggerFactory = new CapturingLoggerFactory();
+        services.AddSingleton<ILoggerFactory>(loggerFactory);
+
+        await using var provider = services.BuildServiceProvider();
+        foreach (var hostedService in provider.GetServices<IHostedService>())
+            await hostedService.StartAsync(CancellationToken.None);
+
+        Assert.That(loggerFactory.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message),
+            Has.Exactly(1).Contains("could not be read"));
+        Assert.That(loggerFactory.Entries.Where(e => e.Level == LogLevel.Information).Select(e => e.Message),
+            Has.Exactly(1).StartsWith("[Regira] License"), "the readable key beside it still registers");
     }
 
     [Test]
@@ -532,10 +568,11 @@ public class LicensingTests
     };
 }
 
-/// <summary>Collects every message logged through it, with the logger's category.</summary>
+/// <summary>Collects every message logged through it, with the logger's category and level.</summary>
 internal sealed class CapturingLoggerFactory : ILoggerFactory, ILoggerProvider
 {
-    public List<(string Category, string Message)> Messages { get; } = [];
+    public List<(string Category, LogLevel Level, string Message)> Entries { get; } = [];
+    public IEnumerable<(string Category, string Message)> Messages => Entries.Select(e => (e.Category, e.Message));
 
     public ILogger CreateLogger(string categoryName) => new CapturingLogger(this, categoryName);
     public void AddProvider(ILoggerProvider provider) { }
@@ -546,6 +583,6 @@ internal sealed class CapturingLoggerFactory : ILoggerFactory, ILoggerProvider
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => factory.Messages.Add((category, formatter(state, exception)));
+            => factory.Entries.Add((category, logLevel, formatter(state, exception)));
     }
 }

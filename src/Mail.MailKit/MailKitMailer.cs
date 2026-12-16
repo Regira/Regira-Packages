@@ -29,7 +29,8 @@ public class MailKitMailer(MailKitConfig config) : MailerBase
                 await client.AuthenticateAsync(config.UserName, config.Password ?? string.Empty, cancellationToken);
             }
             // One refused recipient aborts the whole message: nothing is delivered, and the exception names the address
-            reply = await client.SendAsync(mail, cancellationToken);
+            var result = await client.SendAsync(mail, cancellationToken);
+            reply = result.ResponseText;
         }
         catch (SmtpCommandException ex)
         {

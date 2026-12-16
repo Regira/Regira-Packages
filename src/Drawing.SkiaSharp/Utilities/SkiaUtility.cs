@@ -9,12 +9,14 @@ namespace Regira.Drawing.SkiaSharp.Utilities;
 public static class SkiaUtility
 {
     // https://docs.microsoft.com/en-us/xamarin/xamarin-forms/user-interface/graphics/skiasharp/bitmaps/drawing
+    // SKSamplingOptions.Default (nearest neighbour) is what the obsolete overloads without sampling options drew with:
+    // the output is the same pixel for pixel, rotated and scaled draws included.
 
     public static SKBitmap CropRectangle(SKBitmap src, SKRect rect)
     {
         var target = new SKBitmap(new SKImageInfo((int)rect.Width, (int)rect.Height, src.ColorType, src.AlphaType));
         using var canvas = new SKCanvas(target);
-        canvas.DrawBitmap(src, rect, new SKRect(0, 0, rect.Width, rect.Height));
+        canvas.DrawBitmap(src, rect, new SKRect(0, 0, rect.Width, rect.Height), SKSamplingOptions.Default);
         return target;
     }
 
@@ -44,7 +46,7 @@ public static class SkiaUtility
         canvas.Translate(rotated.Width / 2f, rotated.Height / 2f);
         canvas.RotateDegrees(degrees);
         canvas.Translate(-src.Width / 2f, -src.Height / 2f);
-        canvas.DrawBitmap(src, new SKPoint());
+        canvas.DrawBitmap(src, new SKPoint(), SKSamplingOptions.Default);
         return rotated;
     }
     public static SKBitmap FlipHorizontal(SKBitmap src)
@@ -53,7 +55,7 @@ public static class SkiaUtility
         using var canvas = new SKCanvas(flippedBitmap);
         canvas.Clear();
         canvas.Scale(-1, 1, src.Width / 2f, 0);
-        canvas.DrawBitmap(src, new SKPoint());
+        canvas.DrawBitmap(src, new SKPoint(), SKSamplingOptions.Default);
         return flippedBitmap;
     }
     public static SKBitmap FlipVertical(SKBitmap source)
@@ -62,7 +64,7 @@ public static class SkiaUtility
         using var canvas = new SKCanvas(flippedBitmap);
         canvas.Clear();
         canvas.Scale(1, -1, 0, source.Height / 2f);
-        canvas.DrawBitmap(source, new SKPoint());
+        canvas.DrawBitmap(source, new SKPoint(), SKSamplingOptions.Default);
         return flippedBitmap;
     }
 
@@ -73,7 +75,7 @@ public static class SkiaUtility
         using (var canvas = new SKCanvas(converted))
         {
             canvas.Clear(SKColors.White);
-            canvas.DrawBitmap(src, new SKPoint());
+            canvas.DrawBitmap(src, new SKPoint(), SKSamplingOptions.Default);
         }
         using var img = SKImage.FromBitmap(converted);
         var data = img.Encode(targetFormat, 100);
@@ -113,7 +115,7 @@ public static class SkiaUtility
 
         using var canvas = new SKCanvas(newImg);
 
-        canvas.DrawBitmap(img, 0, 0);
+        canvas.DrawBitmap(img, 0, 0, SKSamplingOptions.Default);
 
         using var paint = new SKPaint();
         paint.Color = new SKColor(255, 255, 255, (byte)(opacity * 255));
@@ -168,7 +170,7 @@ public static class SkiaUtility
         float x = padding;
         float y = padding - font.Metrics.Ascent;
 
-        canvas.DrawText(options.Text, x, y, font, paint);
+        canvas.DrawText(options.Text, x, y, SKTextAlign.Left, font, paint);
 
         // Step 5: Save to file
         using var image = surface.Snapshot();

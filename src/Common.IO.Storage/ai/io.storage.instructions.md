@@ -480,6 +480,15 @@ requires — an archive made on Windows unzips into the same folders on Linux. `
 Neither `ZipUtility.Unzip` nor `ZipFileService` caps what an archive unpacks to: for one from an untrusted source,
 such as an upload, use `ZipManager` with `MaxUnzippedSize` (below).
 
+A damaged entry, whose data no longer matches the CRC-32 the archive records, reads differently per runtime:
+
+| Target | `ZipUtility.Unzip` / `ExtractFiles` / `ZipFileService.GetBytes` |
+|---|---|
+| `net11.0` | throws `InvalidDataException` once the entry is read to its end |
+| `net8.0`, `net10.0` | returns the damaged bytes without an error |
+
+Catch `InvalidDataException` where an archive comes from outside, as you would for a file that is not a zip at all.
+
 ### `ZipManager` — password-protected archives
 
 **Package:** `Regira.IO.Compression.SharpZipLib`
@@ -497,12 +506,19 @@ var items   = await zipManager.Unzip(archive, password);      // a BinaryFileCol
 
 - A password encrypts every entry with AES-256. 7-Zip and WinZip open the archive; the ZIP folders built into
   Windows Explorer do not.
-- `Unzip` decrypts AES and ZipCrypto entries, and copies a stream that cannot seek into memory first. Entry names come
-  back with `/` separators; one that would leave the folder it is extracted into (a `..` segment, a leading separator
+- `Unzip` decrypts AES and ZipCrypto entries, and copies a stream that cannot seek into memory first. Each entry comes
+  back as a `BinaryFileItem` whose `FileName` is its path, with `/` separators (`Identifier` stays empty); one that would leave the folder it is extracted into (a `..` segment, a leading separator
   or a drive) throws `UnauthorizedAccessException` before anything of it is read. `Zip` drops a leading separator
   or drive from a file name and refuses a `..` segment the same way, so it never writes an archive `Unzip` refuses.
+- `Unzip` returns file entries only. A directory entry — an empty folder such as `docs/`, which `Zip` writes for a
+  file named with a trailing `/` — is skipped, so empty folders do not survive a round trip. `ZipUtility.Unzip(IBinaryFile)`
+  returns one as an empty item whose `Identifier` ends in `/`, for an archive without a password; it neither refuses a
+  `..` name nor caps the size (*Key Concept: Identifier vs. Path vs. URI* → *Path containment*, above), so check each `Identifier` before using it as a path.
 - `MaxUnzippedSize` caps the bytes `Unzip` extracts, all entries together, counted while reading:
   `InvalidDataException` past it. Set it for an archive from an untrusted source, such as an upload.
+- An input that is not a ZIP, or whose central directory is damaged, throws SharpZipLib's `ZipException`
+  (`ICSharpCode.SharpZipLib.Zip`), as a wrong password does. For an upload, catch it beside `InvalidDataException` and
+  `UnauthorizedAccessException` and answer a 400.
 
 ---
 

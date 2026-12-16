@@ -52,10 +52,18 @@ BinaryFileCollection contents = await zip.Unzip(archiveStream, password: configu
 
 Returns a `BinaryFileCollection` (a disposable `List<IBinaryFile>`) — each entry has `FileName` and `Bytes` populated.
 The password opens AES and ZipCrypto entries alike, and a wrong one throws `ZipException`. The archive's central
-directory sits at its end, so a stream that cannot seek is copied into memory first.
+directory sits at its end, so a stream that cannot seek is copied into memory first. An input that is not a ZIP, or
+whose central directory is damaged, throws SharpZipLib's `ZipException` (`ICSharpCode.SharpZipLib.Zip`) too: for an
+upload, answer it with a 400.
 
 Entry names come back with `/` as the separator. An entry whose name would leave the folder it is extracted into — a
 `..` segment, a leading separator or a drive — throws `UnauthorizedAccessException` before anything of it is read.
+
+`Unzip` returns file entries only. A directory entry — an empty folder such as `docs/`, which `Zip` writes for a file
+named with a trailing `/` — is skipped, so empty folders do not survive a round trip. For an archive without a
+password, `ZipUtility.Unzip(IBinaryFile)` returns one as an empty item whose `Identifier` ends in `/`; it neither
+refuses a `..` name nor caps the size ([path containment](../README.md#ibinaryfileidentifier-and-ibinaryfileprefix)), so
+check each `Identifier` before using it as a path.
 
 For an archive from an untrusted source, such as an upload, also cap what it may unpack to. `MaxUnzippedSize` counts
 the bytes of all entries together while reading them, so an entry's declared size cannot hide a larger one; past it,

@@ -3,7 +3,7 @@
 ## Setup
 
 - [ ] Install required packages
-- [ ] **Configure license key (optional)** — without a key the free tier applies automatically (5 simple / 2 complex entity registrations). *Simple* = `For<>()` without `TSortBy`/`TIncludes` type parameters; *complex* = with them. For paid limits, add a `Regira:LicenseKeys` array to `appsettings.json` and call `services.UseRegira(configuration)` before `UseEntities()`. A single key can cover multiple products; add more keys to the array to combine them — the system picks the best per product. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
+- [ ] **Configure license key (optional)** — nothing is limited without a key; in Production a missing key logs a warning at startup, and the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html) says who needs a Community or a Commercial key. Add a `Regira:LicenseKeys` array to the configuration (user secrets, the environment or a key vault, not a committed `appsettings.json`) and call `services.UseRegira(configuration)` before `UseEntities()`. A single key can cover multiple products; add more keys to the array to combine them. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
 - [ ] Create/configure **DbContext** (inherit from `DbContext`)
     - DbSets
     - Model configuration

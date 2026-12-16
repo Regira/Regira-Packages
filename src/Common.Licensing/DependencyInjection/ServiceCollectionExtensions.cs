@@ -30,31 +30,43 @@ public static class ServiceCollectionExtensions
     /// Parses and registers each Regira license key as a singleton, writing its settings to the console and, once the
     /// host starts, to the <c>Regira.Licensing</c> logger, so a file sink holds the line too.
     /// A key that expires within <see cref="LicenseValidator.RenewalReminderPeriod"/> additionally writes a renewal
-    /// reminder to the console; a key past its expiry date writes a warning to the console's error stream.
+    /// reminder to the console. A key that cannot be read (a malformed key or one whose signature does not verify)
+    /// never throws: it writes an error to the console's error stream and the logger, and counts as no key.
     /// A null or empty key registers a free-tier <see cref="License"/> with the default limits from
-    /// <see cref="LicenseDefaults"/>; calling with no keys registers nothing and the licensed modules
-    /// fall back to the free tier automatically.
+    /// <see cref="LicenseDefaults"/>; calling with no keys registers nothing.
     /// A single key can cover multiple products; pass several keys to combine them — they coexist and
-    /// the system picks the best license per product (one for the running major first, then paid over free).
+    /// each product picks the key that serves it best.
     /// </summary>
     public static IServiceCollection UseRegira(this IServiceCollection services, params string?[] licenseKeys)
     {
         foreach (var licenseKey in licenseKeys)
         {
-            var license = string.IsNullOrWhiteSpace(licenseKey)
-                ? LicenseUtility.CreateFree()
-                : LicenseParser.Parse(licenseKey);
+            License license;
+            if (string.IsNullOrWhiteSpace(licenseKey))
+            {
+                license = LicenseUtility.CreateFree();
+            }
+            else
+            {
+                try
+                {
+                    license = LicenseParser.Parse(licenseKey);
+                }
+                catch (LicenseException ex)
+                {
+                    var error = new LicenseKeyError(DescribeUnreadableKey(ex));
+                    Console.Error.WriteLine($"[Regira] ERROR: {error.Message}");
+                    services.AddSingleton(error);
+                    continue;
+                }
+            }
 
             var (customerId, products, version, issuedAt, expiresAt, limits) = Describe(license);
 
             Console.WriteLine($"[Regira] License — Customer: {customerId} | Products: {products} | Version: {version} | Issued: {issuedAt} | Expires: {expiresAt} | Limits: {limits}");
 
             var now = DateTimeOffset.UtcNow;
-            if (LicenseValidator.IsRefusedAsExpired(license, now))
-                Console.Error.WriteLine($"[Regira] ERROR: The license for {products} expired on {expiresAt} and is no longer accepted. Renew at https://regira.com/licensing");
-            else if (LicenseValidator.IsPastExpiry(license, now))
-                Console.Error.WriteLine($"[Regira] WARNING: The license for {products} expired on {expiresAt}. It will stop working any time soon — renew at https://regira.com/licensing");
-            else if (LicenseValidator.IsExpiringSoon(license, now))
+            if (LicenseValidator.IsExpiringSoon(license, now))
             {
                 // Standard output on purpose: collectors file stderr as error level, and a healthy application
                 // with days left on its key should not start with an error line.
@@ -65,12 +77,16 @@ public static class ServiceCollectionExtensions
             services.AddSingleton(license);
         }
 
-        // The console line above is written while services are registered, before any logger exists;
-        // this repeats it through ILogger at host start, so a logging pipeline (a file sink) holds it too.
+        // The console lines above are written while services are registered, before any logger exists;
+        // this repeats them through ILogger at host start, so a logging pipeline (a file sink) holds them too.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, LicenseStartupLogger>());
 
         return services;
     }
+
+    /// <summary>The error line for a key that could not be read. Never quotes the key itself.</summary>
+    private static string DescribeUnreadableKey(LicenseException ex)
+        => $"A Regira license key could not be read ({ex.Message.TrimEnd('.')}) and is ignored, as if no key were registered. Verify the key at https://regira.com/licensing";
 
     /// <summary>The fields of the startup line, formatted as the console and the logger both write them.</summary>
     internal static (string CustomerId, string Products, string Version, string IssuedAt, string ExpiresAt, string Limits) Describe(License license) =>
@@ -85,3 +101,6 @@ public static class ServiceCollectionExtensions
             : "(none)"
     );
 }
+
+/// <summary>A license key <c>UseRegira</c> could not read, kept so the startup logger can report it.</summary>
+internal sealed record LicenseKeyError(string Message);

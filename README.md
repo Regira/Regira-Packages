@@ -6,7 +6,7 @@
 [![Docs](https://img.shields.io/badge/docs-regira.github.io-blue)](https://regira.github.io/Regira-Packages/)
 [![MCP server](https://img.shields.io/badge/MCP-mcp.regira.com-8A2BE2)](https://mcp.regira.com/mcp)
 
-This is the **public, source-available** repository for the Regira NuGet packages, published on [nuget.org](https://www.nuget.org/profiles/regira-bbv). Most packages are [Apache-2.0](LICENSE); the nine commercially licensed packages ship the [Regira Commercial License](legal/REGIRA-COMMERCIAL-LICENSE.md) with a free tier — see [Licensing](#licensing). Homepage: [regira.com](https://regira.com) · Documentation: [regira.github.io/Regira-Packages](https://regira.github.io/Regira-Packages/).
+This is the **public, source-available** repository for the Regira NuGet packages, published on [nuget.org](https://www.nuget.org/profiles/regira-bbv). Most packages are [Apache-2.0](LICENSE); the seven Regira Entities packages ship the [Regira Commercial License](legal/REGIRA-COMMERCIAL-LICENSE.md), free under the Community terms — see [Licensing](#licensing). Homepage: [regira.com](https://regira.com) · Documentation: [regira.github.io/Regira-Packages](https://regira.github.io/Regira-Packages/).
 
 Regira is a collection of .NET libraries providing unified abstractions for common application concerns. All packages follow the same pattern: a shared interface in a `Common.*` project, with one or more backend implementations as separate packages. This repository supersedes the former private Regira-Codebase: public history starts at the 6.0.0 release (2026-08-05), but the libraries were extracted from a longer-running private codebase that powers production systems such as the [live demos](#samples--demos) below.
 
@@ -100,7 +100,7 @@ dotnet add package Regira.IO.Storage        # unified file storage
 dotnet add package Regira.Office            # PDF/Excel/Word/mail contracts
 ```
 
-All packages target `net8.0` and `net10.0`. See [docs/quickstart.md](docs/quickstart.md) for an end-to-end first project.
+All packages target `net8.0`, `net10.0` and `net11.0`, except `Regira.System.Scheduling.Quartz`, which targets `net10.0` and `net11.0` as Quartz 4 does. On `net8.0`, the Microsoft packages a build depends on (ASP.NET Core 8, EF Core 9) are past their end of support. See [docs/quickstart.md](docs/quickstart.md) for an end-to-end first project.
 
 ---
 
@@ -143,7 +143,7 @@ The hosted server lives at `https://mcp.regira.com/mcp`. No key or sign-up is ne
 
 **First prompt.** Describe the app and let the agent follow the bootstrap guide: *"Scaffold a Regira Entities API for a shopping list with categories and articles — start from the Regira MCP server's bootstrap guide."* The agent calls `get_bootstrap_guide` first and works through the golden path's checkpoints.
 
-**What to expect.** A back-end API takes roughly 15–45 minutes and 20–25 MCP calls; adding the Vue SPA about doubles that. Most of the budget goes to documentation reads rather than code — that is by design, so the agent doesn't guess signatures. The free tier covers 5 simple + 2 complex entity registrations per application; the agent counts your entities in phase 0 and tells you if the design won't fit (see [Licensing](#licensing)).
+**What to expect.** A back-end API takes roughly 15–45 minutes and 20–25 MCP calls; adding the Vue SPA about doubles that. Most of the budget goes to documentation reads rather than code — that is by design, so the agent doesn't guess signatures.
 
 #### Available tools
 
@@ -191,14 +191,14 @@ At a glance:
 
 | Packages | License | Key needed? |
 |----------|---------|-------------|
-| Everything except the nine below | [Apache-2.0](LICENSE) | Never — no license validation |
-| `Regira.Licensing`, `Regira.Entities.EFcore`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Web`, `Regira.Entities.Mediator`, `Regira.Entities.Mapping.Mapster`, `Regira.Entities.Mapping.AutoMapper`, `Regira.Entities.Validation.FluentValidation`, `Regira.Office.Clients` | [Regira Commercial](legal/REGIRA-COMMERCIAL-LICENSE.md) — free tier included | Only beyond the free tier |
+| Everything except the seven below, `Regira.Licensing` and `Regira.Office.Clients` included | [Apache-2.0](LICENSE) | Never |
+| `Regira.Entities.EFcore`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Web`, `Regira.Entities.Mediator`, `Regira.Entities.Mapping.Mapster`, `Regira.Entities.Mapping.AutoMapper`, `Regira.Entities.Validation.FluentValidation` | [Regira Commercial](legal/REGIRA-COMMERCIAL-LICENSE.md) — free under the Community terms | Optional; it tells Production that its use is licensed |
 
-Full limits, definitions, and prices: [licensing.md](licensing.md).
+Who qualifies for Community, what each key state logs, the health check and which releases a key covers: [licensing.md](licensing.md).
 
-The commercial packages validate an optional license key at startup. Validation is fully offline using an RSA-signed token. Obtain a license at [https://regira.com/licensing](https://regira.com/licensing).
+Nothing is limited at runtime: a license never stops an application. Regira Entities reads an optional key at startup, fully offline from an RSA-signed token, and logs the license state; in Production, a missing key or one that does not cover the release is a warning. Keys and plans: [regira.com/licensing](https://regira.com/licensing).
 
-Register each license **once**, before the corresponding module setup. Without a key the **free tier** applies automatically; a single key can cover multiple products.
+Register each license **once**, before the corresponding module setup. A single key can cover multiple products.
 
 ### From configuration
 
@@ -226,5 +226,5 @@ Pass one or more keys directly:
 services.UseRegira(licenseKey);
 ```
 
-When several keys are registered, the best license per product is selected (paid always wins over free).
+When several keys are registered, Regira Entities uses one that covers the running release, preferring a Commercial key, then a Community key, then the latest expiry date.
 

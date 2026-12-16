@@ -14,9 +14,11 @@ namespace Regira.Entities.EFcore.Reactors;
 /// The stored values and the columns an update writes are taken here: both are gone once the change is accepted. The
 /// written values are read after the save, when store-generated keys and values are known.
 /// </summary>
-internal sealed class CapturedChange(EntityEntry entry, EntityChangeKind kind, PropertyValues? stored, IReadOnlySet<IProperty> written)
+internal sealed class CapturedChange(EntityEntry entry, EntityChangeKind kind, PropertyValues? stored, IReadOnlySet<IProperty> written,
+    IReadOnlySet<IComplexProperty> writtenComplex, IReadOnlyDictionary<IComplexProperty, object?>? storedCollections)
 {
     private static readonly IReadOnlySet<IProperty> NoneWritten = new HashSet<IProperty>();
+    private static readonly IReadOnlySet<IComplexProperty> NoComplexWritten = new HashSet<IComplexProperty>();
 
     /// <summary>
     /// Captures the pending <paramref name="entries"/>. An update or delete is reported against the stored row, read
@@ -26,10 +28,15 @@ internal sealed class CapturedChange(EntityEntry entry, EntityChangeKind kind, P
     {
         var stored = entries.Where(e => e.State != EntityState.Added).ToArray();
         var read = await StoredRowReader.Read(dbContext, stored, async, token);
-        return entries.Select(entry => Capture(entry, read.GetValueOrDefault(entry))).ToList();
+#if NET10_0_OR_GREATER
+        var collections = await StoredCollectionReader.Read(dbContext, stored, async, token);
+#else
+        IReadOnlyDictionary<EntityEntry, IReadOnlyDictionary<IComplexProperty, object?>> collections = new Dictionary<EntityEntry, IReadOnlyDictionary<IComplexProperty, object?>>();
+#endif
+        return entries.Select(entry => Capture(entry, read.GetValueOrDefault(entry), collections.GetValueOrDefault(entry))).ToList();
     }
 
-    private static CapturedChange Capture(EntityEntry entry, PropertyValues? stored)
+    private static CapturedChange Capture(EntityEntry entry, PropertyValues? stored, IReadOnlyDictionary<IComplexProperty, object?>? storedCollections)
     {
         var kind = entry.State switch
         {
@@ -39,28 +46,44 @@ internal sealed class CapturedChange(EntityEntry entry, EntityChangeKind kind, P
         };
         if (kind == EntityChangeKind.Added)
         {
-            return new CapturedChange(entry, kind, null, NoneWritten);
+            return new CapturedChange(entry, kind, null, NoneWritten, NoComplexWritten, null);
         }
         // a copy: the entry's own originals are accepted (overwritten) by the save. A row that is no longer stored
         // leaves nothing better than what the entry holds — the save will fail on it anyway.
-        return new CapturedChange(entry, kind, stored ?? entry.OriginalValues.Clone(),
-            kind == EntityChangeKind.Modified ? WrittenProperties(entry) : NoneWritten);
+        if (kind != EntityChangeKind.Modified)
+        {
+            return new CapturedChange(entry, kind, stored ?? entry.OriginalValues.Clone(), NoneWritten, NoComplexWritten, storedCollections);
+        }
+        var written = new HashSet<IProperty>();
+        var writtenComplex = new HashSet<IComplexProperty>();
+        AddWritten(entry, written, writtenComplex);
+        return new CapturedChange(entry, kind, stored ?? entry.OriginalValues.Clone(), written, writtenComplex, storedCollections);
     }
 
-    // the columns the update writes: flagged now, after the primers, which is what the save sends
-    private static HashSet<IProperty> WrittenProperties(EntityEntry entry)
+    // the columns the update writes: flagged now, after the primers, which is what the save sends. A complex property
+    // counts as written when EF flags it, which is how it reports one set from or to null, or a changed collection.
+    private static void AddWritten(EntityEntry entry, HashSet<IProperty> written, HashSet<IComplexProperty> writtenComplex)
     {
-        var written = new HashSet<IProperty>(entry.Properties.Where(p => p.IsModified).Select(p => p.Metadata));
-        AddWritten(entry.ComplexProperties, written);
-        return written;
+        written.UnionWith(entry.Properties.Where(p => p.IsModified).Select(p => p.Metadata));
+        AddWritten(entry.ComplexProperties, written, writtenComplex);
+#if NET10_0_OR_GREATER
+        writtenComplex.UnionWith(entry.ComplexCollections.Where(c => c.IsModified).Select(c => c.Metadata));
+#endif
     }
 
-    private static void AddWritten(IEnumerable<ComplexPropertyEntry> complexProperties, HashSet<IProperty> written)
+    private static void AddWritten(IEnumerable<ComplexPropertyEntry> complexProperties, HashSet<IProperty> written, HashSet<IComplexProperty> writtenComplex)
     {
         foreach (var complexProperty in complexProperties)
         {
+            if (complexProperty.IsModified)
+            {
+                writtenComplex.Add(complexProperty.Metadata);
+            }
             written.UnionWith(complexProperty.Properties.Where(p => p.IsModified).Select(p => p.Metadata));
-            AddWritten(complexProperty.ComplexProperties, written);
+#if NET10_0_OR_GREATER
+            writtenComplex.UnionWith(complexProperty.ComplexCollections.Where(c => c.IsModified).Select(c => c.Metadata));
+#endif
+            AddWritten(complexProperty.ComplexProperties, written, writtenComplex);
         }
     }
 
@@ -71,13 +94,13 @@ internal sealed class CapturedChange(EntityEntry entry, EntityChangeKind kind, P
         if (kind == EntityChangeKind.Deleted)
         {
             // the row as it was stored: a stub delete carries nothing but its key
-            return EntityChangeFactory.Create(entityType, kind, stored!.ToObject(), stored.ToObject(), []);
+            return EntityChangeFactory.Create(entityType, kind, ToObject(stored!, storedCollections), ToObject(stored!, storedCollections), []);
         }
 
         var current = entry.CurrentValues;
         if (kind == EntityChangeKind.Added)
         {
-            return EntityChangeFactory.Create(entityType, kind, current.ToObject(), null, []);
+            return EntityChangeFactory.Create(entityType, kind, ToObject(current, null), null, []);
         }
 
         // The committed row is the stored one with what the update wrote: a column it left alone kept its stored value,
@@ -95,7 +118,53 @@ internal sealed class CapturedChange(EntityEntry entry, EntityChangeKind kind, P
                 changed.Add(PathOf(property));
             }
         }
-        return EntityChangeFactory.Create(entityType, kind, committed.ToObject(), stored.ToObject(), changed);
+        var original = ToObject(stored, storedCollections);
+        var entity = ToObject(committed, storedCollections);
+        if (writtenComplex.Count > 0)
+        {
+            ApplyWrittenComplex(entity, original, ToObject(current, null), changed);
+        }
+        return EntityChangeFactory.Create(entityType, kind, entity, original, changed);
+    }
+
+    private object ToObject(PropertyValues values, IReadOnlyDictionary<IComplexProperty, object?>? collections)
+        => ComplexSnapshot.ToObject(entry.Metadata, values, collections);
+
+    /// <summary>
+    /// What the member-by-member copy cannot carry: a written complex collection, and a written optional complex
+    /// property set from or to <c>null</c>. Both are taken whole from the current values, and reported as changed when
+    /// they differ from the stored row.
+    /// </summary>
+    private void ApplyWrittenComplex(object entity, object original, object current, HashSet<string> changed)
+    {
+        foreach (var complexProperty in writtenComplex)
+        {
+            if (!complexProperty.IsCollection && !complexProperty.IsNullable)
+            {
+                continue;
+            }
+            if (ComplexSnapshot.Container(entity, complexProperty.DeclaringType) is not { } target
+                || ComplexSnapshot.Container(current, complexProperty.DeclaringType) is not { } source)
+            {
+                continue;
+            }
+
+            var committed = ComplexSnapshot.Get(complexProperty, target);
+            var value = ComplexSnapshot.Get(complexProperty, source);
+            if (complexProperty.IsCollection || (committed == null) != (value == null))
+            {
+                ComplexSnapshot.Set(complexProperty, target, value);
+                committed = value;
+            }
+
+            var stored = ComplexSnapshot.Container(original, complexProperty.DeclaringType) is { } storedContainer
+                ? ComplexSnapshot.Get(complexProperty, storedContainer)
+                : null;
+            if (!ComplexSnapshot.AreEqual(complexProperty, stored, committed))
+            {
+                changed.Add(PathOf(complexProperty));
+            }
+        }
     }
 
     // a complex type's member as the dotted path a selector (x => x.Address.City) spells

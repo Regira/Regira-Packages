@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Regira.Security.Authentication.Jwt.Models;
 using Regira.Security.Authentication.Web.Models;
 using Regira.Utilities;
 using Shouldly;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -260,6 +262,41 @@ public class RefreshTokenEndpointTests : IClassFixture<TestingWebApplicationFact
         var renewed = await bearer.PostAsync("auth/refresh", null);
         renewed.StatusCode.ShouldBe(HttpStatusCode.OK);
         ShouldCarryNoSecurityStamp((await renewed.Content.ReadFromJsonAsync<AuthenticateResponseDto>())!.Token!);
+    }
+
+    /// <summary>
+    /// A sign-in without <c>clientApp</c> gets a token for the configured audience, and so do both renewals: <c>auth/refresh</c>
+    /// reuses the token's own <c>aud</c>, and <c>auth/refresh-token</c> mints for the audience the sign-in stored.
+    /// </summary>
+    [Fact]
+    public async Task Test_Renewals_Of_A_Sign_In_Without_ClientApp_Carry_The_Configured_Audience()
+    {
+        var factory = _withRefresh.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            ((JwtTokenOptions)services.Single(x => x.ServiceType == typeof(JwtTokenOptions)).ImplementationInstance!).Audience = "spa"));
+        await CreateUser(factory);
+        var signIn = await factory.CreateClient().PostAsJsonAsync("auth", new { username = Username, password = Password });
+        signIn.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var signedIn = (await signIn.Content.ReadFromJsonAsync<AuthenticateResponseDto>())!;
+
+        var bearer = factory.CreateClient();
+        bearer.DefaultRequestHeaders.Authorization = new("Bearer", signedIn.Token);
+        var refreshed = await bearer.PostAsync("auth/refresh", null);
+        var exchanged = await factory.CreateClient().PostAsJsonAsync("auth/refresh-token", new { refreshToken = signedIn.RefreshToken });
+
+        refreshed.StatusCode.ShouldBe(HttpStatusCode.OK);
+        exchanged.StatusCode.ShouldBe(HttpStatusCode.OK);
+        foreach (var token in new[]
+                 {
+                     signedIn.Token!,
+                     (await refreshed.Content.ReadFromJsonAsync<AuthenticateResponseDto>())!.Token!,
+                     (await exchanged.Content.ReadFromJsonAsync<AuthenticateResponseDto>())!.Token!
+                 })
+        {
+            new JwtSecurityTokenHandler().ReadJwtToken(token).Audiences.ShouldBe(["spa"]);
+            var client = factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+            (await client.PostAsync("auth/validate", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
     }
 
     private static void ShouldCarryNoSecurityStamp(string jwt)
