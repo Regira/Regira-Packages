@@ -7,6 +7,15 @@ and leaves that package's `<Version>` higher than its last published version. At
 Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
 and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
+## Unreleased
+
+- `Regira.Office`, `Regira.Office.PDF.Gotenberg`, `Regira.Office.PDF.PdfPig` 6.7.1 — the Gotenberg card's "Every using" points to the namespaces' *HTML → PDF* group and the PdfPig card's to *Merge / split / read an existing PDF*, which name `PageSize`, `PageOrientation` and `IMemoryFile`; the *PDF* table says `HtmlInput`'s `Format`, `Orientation` and `Margins` are `Regira.Office.Models` types.
+- `Regira.Media` 6.7.1 — the thumbnail examples read `GetDimensions` first, so a photo smaller than the thumbnail is not enlarged.
+- `Regira.Entities` 6.7.1 — the room-lock pattern marks `BookingVersion` `[ServerOwned]`, so a room edit keeps it.
+- `Regira.Entities` 6.7.1 — the mediator type list says write commands take no search object, sort or includes types.
+- `Regira.Entities` 6.7.1 — the multi-tenancy blueprint says the tenant primer does not check the foreign keys a write sets (check them in a validator) and runs after validators, so a validator that reads `TenantId` on create needs a prepper.
+- `Regira.System` 6.7.1 — scheduling rule 3 points a once-per-row notice (a reminder) to the stamp-then-send recipe.
+
 ## 6.7.0 — 2026-12-16
 
 Every package is aligned at 6.7.0 and gains a `net11.0` target. Two packages are new: `Regira.System.Scheduling.Quartz` and `Regira.System.Scheduling.Hangfire`. Thirty-three more have changes of their own below. Nine ship only dependency moves: `Regira.DAL.MongoDB`, `Regira.IO.Storage.SSH`, `Regira.Office.Barcodes.QRCoder`, `Regira.Office.OCR.PaddleOCR`, `Regira.Office.PDF.MsPlaywright`, `Regira.Office.PDF.PdfPig`, `Regira.Office.Word.Aspose`, `Regira.Security.Hashing.BCryptNet` and `Regira.Web.Analytics.GeoIP2`. The other forty-five change only by the new target and the per-target framework references. Nothing is published outside the aligned number.

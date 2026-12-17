@@ -1132,7 +1132,8 @@ public class PriceImporter(IEntitySender sender)
 
 - **The type list is the controller's.** `EntityControllerBase<Product, ProductDto, ProductInputDto>` sends
   `DetailsQuery<Product, int, ProductDto>`; a complex entity's `ListQuery` and `SearchQuery` take its search object,
-  sort and includes types too. A list that matches no `For<>()` registration fails at its first send, naming what
+  sort and includes types too; `SaveCommand`, `PatchCommand` and `DeleteCommand` never do, so a simple and a complex
+  controller send the same write list. A list that matches no `For<>()` registration fails at its first send, naming what
   was registered.
 - **`null` means not found.** A refused write throws, as the write pipeline does: `EntityInputException`,
   `EntityForbiddenException`, `EntityNotFoundException`, `EntityConstraintException`, `EntityConcurrencyException`.
@@ -1482,13 +1483,14 @@ waits at its `ExecuteUpdate`, and its validator then sees the first booking.
 using System.Text.Json;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
+using Regira.Entities.Attributes;
 using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Mediator.Handlers;
 using Regira.Entities.Mediator.Requests;
 using Regira.Entities.Models.Abstractions;
 using Regira.Entities.Web.Models;
 
-public class MeetingRoom : IEntityWithSerial { public int Id { get; set; } public string? Title { get; set; } public int BookingVersion { get; set; } }
+public class MeetingRoom : IEntityWithSerial { public int Id { get; set; } public string? Title { get; set; } [ServerOwned] public int BookingVersion { get; set; } }
 public class Reservation : IEntityWithSerial
 {
     public int Id { get; set; }
@@ -1591,7 +1593,8 @@ public static class ReservationOperations
 }
 ```
 
-`BookingVersion` is an `int` column on the booked resource, there only to be written. The handlers answer for every
+`BookingVersion` is an `int` column on the booked resource, there only to be written: leave it off the
+room's `TInputDto` and mark it `[ServerOwned]`, so a room edit keeps it. The handlers answer for every
 sender (*Replacing one operation for one entity* above): the endpoints, a mapped endpoint and a job alike, so no
 controller override is needed. `RoomLock` takes the `AppDbContext` the entity services write through, so the save
 joins its transaction, and a send inside an open transaction (*Several sends in one transaction* above) locks inside

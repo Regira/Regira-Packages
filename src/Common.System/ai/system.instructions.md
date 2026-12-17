@@ -155,7 +155,9 @@ What a job can rely on, whichever backend runs it:
 2. **The input is a small JSON-serializable value** with plain properties (an id, a few fields). It is stored, and another
    node may read it. The built-in backend serializes it too, so an input that cannot be stored is refused in development.
 3. **A run may happen more than once** (a retry, a recovery after a crash, a second node). Write the handler so that
-   repeating it is safe.
+   repeating it is safe. A notice that must go out once per row (a reminder before a start) stamps the row as sent
+   before it sends: `how_to(task: "reminder")`, or `get_package(id: "Regira.Entities", section: "entities.patterns",
+   heading: "React to a committed change")` → *Not for a time-based trigger*.
 4. **A schedule is a cron expression in an explicit time zone** (UTC unless set), in the subset below.
 5. **A recurring job does not overlap itself** unless `AllowConcurrent` is set: a run that would start while the previous
    one is still going is skipped or held back, per backend.

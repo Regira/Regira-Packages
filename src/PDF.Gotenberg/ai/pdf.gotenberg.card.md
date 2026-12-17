@@ -19,4 +19,4 @@
 - **A refused request throws `HttpRequestException`** with Gotenberg's status and message: `400` for settings Chromium
   refuses, `403` for a refused page, `503` past `--api-timeout`.
 - Text renders in the fonts installed in the Gotenberg image, not the host's. Every using:
-  `get_package(id: "Regira.Office", section: "office.namespaces", heading: "PDF")`.
+  `get_package(id: "Regira.Office", section: "office.namespaces", heading: "HTML → PDF")`.

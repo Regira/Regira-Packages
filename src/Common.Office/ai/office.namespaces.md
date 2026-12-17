@@ -36,7 +36,7 @@ like it has no content accessor at all.
 | Namespace | Types |
 |---|---|
 | `Regira.Office.PDF.Abstractions` | `IPdfService`, `IHtmlToPdfService`, `IDocumentToPdfService`, `IPdfEditor`, `IPdfMerger`, `IPdfSplitter`, `IPdfTextExtractor`, `IPdfTextService`, `IPdfImageService`, `IImagesToPdfService`, `IPdfToImageService`, `IPdfToImageAsyncService`, `IPdfPrinter`, `PdfInputBase` |
-| `Regira.Office.PDF.Models` | `HtmlInput`, `DocumentInput`, `ImagesInput`, `PdfSplitRange`, `PdfToImagesOptions` (its `Size` and `Format` types: see *Shared across every module*) |
+| `Regira.Office.PDF.Models` | `HtmlInput` (its `Format`, `Orientation` and `Margins`: `PageSize`, `PageOrientation` and `Margins` of `Regira.Office.Models`), `DocumentInput`, `ImagesInput`, `PdfSplitRange`, `PdfToImagesOptions` (its `Size` and `Format` types: see *Shared across every module*) |
 | `Regira.Office.PDF.Defaults` | `PdfDefaults` |
 | `Regira.Office.PDF.Drawing` | `PdfImageCreator`, `PdfToImageLayerOptions` |
 | `Regira.Office.PDF.Printer` | `PdfPrinterInput` |
