@@ -29,8 +29,11 @@ services.AddSingleton<IImageService, Regira.Drawing.SkiaSharp.Services.ImageServ
 
 // Use
 using var image   = (await imageService.Parse(inputBytes))!;
-using var resized = await imageService.Resize(image, new ImageSize(200, 200));
-using var webp    = await imageService.ChangeFormat(resized, ImageFormat.Webp);
+var size          = await imageService.GetDimensions(image);
+using var resized = size.Width > 200 || size.Height > 200   // Resize also enlarges
+    ? await imageService.Resize(image, new ImageSize(200, 200))
+    : null;
+using var webp    = await imageService.ChangeFormat(resized ?? image, ImageFormat.Webp);
 return webp.GetBytes()!;
 ```
 

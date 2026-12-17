@@ -9,8 +9,8 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
 ## Unreleased
 
-- `Regira.Office`, `Regira.Office.PDF.Gotenberg`, `Regira.Office.PDF.PdfPig` 6.7.1 — the Gotenberg card's "Every using" points to the namespaces' *HTML → PDF* group and the PdfPig card's to *Merge / split / read an existing PDF*, which name `PageSize`, `PageOrientation` and `IMemoryFile`; the *PDF* table says `HtmlInput`'s `Format`, `Orientation` and `Margins` are `Regira.Office.Models` types.
-- `Regira.Media` 6.7.1 — the thumbnail examples read `GetDimensions` first, so a photo smaller than the thumbnail is not enlarged.
+- `Regira.Office`, `Regira.Office.PDF.Gotenberg`, `Regira.Office.PDF.PdfPig` 6.7.1 — the Gotenberg card's "Every using" points to the namespaces' *HTML → PDF* group and the PdfPig card's to *Merge / split / read an existing PDF*, which name `PageSize`, `PageOrientation` and `IMemoryFile`; the *PDF* table says `HtmlInput`'s `Format`, `Orientation` and `Margins` are `Regira.Office.Models` types; a new task group *PDF pages → images / images → PDF* names the types for that job.
+- `Regira.Media` 6.7.1 — the thumbnail examples and the guide's *Quick Example* read `GetDimensions` first, so a photo smaller than the wanted size is not enlarged.
 - `Regira.Entities` 6.7.1 — the room-lock pattern marks `BookingVersion` `[ServerOwned]`, so a room edit keeps it.
 - `Regira.Entities` 6.7.1 — the mediator type list says write commands take no search object, sort or includes types.
 - `Regira.Entities` 6.7.1 — the multi-tenancy blueprint says the tenant primer does not check the foreign keys a write sets (check them in a validator) and runs after validators, so a validator that reads `TenantId` on create needs a prepper.

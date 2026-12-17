@@ -160,6 +160,21 @@ Regira.IO.Abstractions           → IMemoryFile
 Regira.Office.PDF.PdfPig         → PdfService           (registration only)
 ```
 
+### PDF pages → images / images → PDF
+
+```
+Regira.Office.PDF.Abstractions   → IPdfImageService, IPdfToImageService, IImagesToPdfService
+Regira.Office.PDF.Models         → PdfToImagesOptions, ImagesInput
+Regira.Office.Models             → PageSize, PageOrientation, Margins  (ImagesInput's Format, Orientation, Margins)
+Regira.Media.Drawing.Dimensions  → ImageSize            (PdfToImagesOptions.Size; assembly Regira.Media)
+Regira.Media.Drawing.Enums       → ImageFormat          (PdfToImagesOptions.Format; assembly Regira.Media)
+Regira.Media.Drawing.Models.Abstractions → IImageFile   (what ToImages returns)
+Regira.IO.Abstractions           → IMemoryFile          (the PDF in and out)
+Regira.Media.Drawing.Services.Abstractions → IImageService  (PdfService's constructor needs one)
+Regira.Office.PDF.PdfPig         → PdfService           (registration only; also Regira.Office.PDF.DocNET → PdfManager (deprecated),
+                                                         and Regira.Office.PDF.Spire → PdfManager for ToImages only)
+```
+
 ### Generate a Word document from a template
 
 ```
