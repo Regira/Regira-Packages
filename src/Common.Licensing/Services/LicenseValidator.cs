@@ -138,18 +138,22 @@ public static class LicenseValidator
     /// release built on <paramref name="releaseDate"/>, as major version <paramref name="majorVersion"/>. A key with an
     /// expiry date covers every release built on or before that date, so the result never changes while an
     /// application runs; <paramref name="now"/> only marks a key as <see cref="LicenseState.ExpiringSoon"/>.
-    /// A key without an expiry date (a lifetime key) covers its own major version. No grace period applies, and the
-    /// states this method returns are <see cref="LicenseState.Missing"/>, <see cref="LicenseState.Invalid"/>,
-    /// <see cref="LicenseState.NotAccepted"/>, <see cref="LicenseState.Expired"/> (the release was built after the
-    /// expiry date), <see cref="LicenseState.VersionMismatch"/> (a lifetime key for another major),
+    /// A key without an expiry date (a lifetime key) covers its own major version. A trial key
+    /// (<see cref="LicenseDefaults.IsTrialTier"/>) grants no license and covers no release. No grace period applies,
+    /// and the states this method returns are <see cref="LicenseState.Missing"/>, <see cref="LicenseState.Invalid"/>,
+    /// <see cref="LicenseState.NotAccepted"/> (a key for another product, or a trial key),
+    /// <see cref="LicenseState.Expired"/> (the release was built after the expiry date),
+    /// <see cref="LicenseState.VersionMismatch"/> (a lifetime key for another major),
     /// <see cref="LicenseState.ExpiringSoon"/> and <see cref="LicenseState.Valid"/>.
     /// </summary>
     public static LicenseStatus GetReleaseStatus(string? licenseKey, string productCode, DateOnly? releaseDate, int majorVersion, DateTimeOffset? now = null)
     {
         var at = now ?? DateTimeOffset.UtcNow;
         var (read, license, parseError) = Read(licenseKey, productCode);
-        var state = read ?? (!CoversRelease(license!, releaseDate, majorVersion)
-            ? license!.ExpiresAt is null ? LicenseState.VersionMismatch : LicenseState.Expired
+        var isTrial = read is null && LicenseDefaults.IsTrialTier(license!.Tier);
+        var state = read ?? (isTrial ? LicenseState.NotAccepted
+            : !CoversRelease(license!, releaseDate, majorVersion)
+                ? license!.ExpiresAt is null ? LicenseState.VersionMismatch : LicenseState.Expired
             : IsExpiringSoon(license!, at) ? LicenseState.ExpiringSoon
             : LicenseState.Valid);
         var status = Describe(productCode, state, license, parseError, at);
@@ -161,6 +165,7 @@ public static class LicenseValidator
         var expiry = license.ExpiresAt?.ToString("yyyy-MM-dd");
         status.Message = state switch
         {
+            LicenseState.NotAccepted when isTrial => TrialMessage,
             LicenseState.NotAccepted => NotAcceptedMessage(productCode),
             LicenseState.Expired => $"The license key expired on {expiry}, before this release was built ({releaseDate:yyyy-MM-dd}). It covers releases up to {expiry}; renew at {RenewUrl} to use this one.",
             LicenseState.VersionMismatch => $"The license key is for {DescribeVersion(license)} and does not cover version {majorVersion}.x. Renew at {RenewUrl}",
@@ -178,6 +183,8 @@ public static class LicenseValidator
 
     private static string NotAcceptedMessage(string productCode)
         => $"The license key does not cover '{productCode}'. Verify your license at {RenewUrl}";
+
+    private const string TrialMessage = "The license key is a trial key, which grants no license for production use.";
 
     private static string ExpiresIn(LicenseStatus status, string? expiry)
         => $"The license key expires in {status.DaysUntilExpiry} day{(status.DaysUntilExpiry == 1 ? "" : "s")}, on {expiry}.";

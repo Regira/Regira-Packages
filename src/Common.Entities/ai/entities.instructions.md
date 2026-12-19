@@ -41,7 +41,7 @@ services.UseEntities<AppDbContext>(options =>
 });
 ```
 
-Store keys under `Regira:LicenseKeys` in configuration: user-secrets in development, the environment or a key vault in production. A single key can cover multiple products; add more keys to the array to combine them. A key with an expiry date covers every release built on or before that date, whatever its major version; a key without one (a lifetime key) covers its own major version. When several keys cover `regira.entities`, one that covers the running release wins, then a Commercial key, then a Community key, then the latest expiry. A key that cannot be read is logged as an error and ignored, never thrown. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
+Store keys under `Regira:LicenseKeys` in configuration: user-secrets in development, the environment or a key vault in production. A single key can cover multiple products; add more keys to the array to combine them. A key with an expiry date covers every release built on or before that date, whatever its major version; a key without one (a lifetime key) covers its own major version. When several keys cover `regira.entities`, one that covers the running release wins, then a Commercial key, then a Community key, then the latest expiry. A key that cannot be read is logged as an error and ignored, never thrown. A trial key grants no license and covers no release: Production warns as it does without a key. Obtain a key at [https://regira.com/licensing](https://regira.com/licensing).
 
 ```json
 { "Regira": { "LicenseKeys": [ "<your-license-key>" ] } }
@@ -2294,6 +2294,7 @@ Generated endpoints ship **anonymous** — no controller base carries `[Authoriz
 | Reactor never runs | Interceptor not wired (no `UseDefaults()`, no `DbContextWiring.Reactors`); or the save ran inside a transaction that was never committed through EF | Wire it (startup validation warns); commit through the `IDbContextTransaction` — §Step 9 → Reactors |
 | `EntityControllerBase<>` constructor errors / DI fails to resolve controller | Explicit constructor injecting `IEntityService<>` declared inside the controller class | Drop the `IEntityService<>` parameter — `EntityControllerBase<>` resolves its service internally via the framework; a constructor is needed only for what your own actions use |
 | `EntityWrappingServiceBase` — infinite loop | Inner service is the wrapper itself | Ensure `UseEntityService<T>()` registers the wrapper; `AddTransient` registers the interface |
+| Production logs *The license key is a trial key, which grants no license for production use* | The only key for `regira.entities` is a trial key | Register a Community or a Commercial key (§License requirement). Nothing is limited meanwhile, and development and tests need no key |
 | Production logs *Regira.Entities runs in Production without a license key* | No key covering `regira.entities` loaded: `Regira:LicenseKeys` missing, misspelled or a single string instead of an array | Register the key (§License requirement); an unreadable key shows as an error under `Regira.Licensing`. Nothing is limited meanwhile |
 
 ### Troubleshooting — packages and provider versions

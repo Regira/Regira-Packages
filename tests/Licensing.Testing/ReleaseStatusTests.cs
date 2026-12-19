@@ -8,7 +8,7 @@ namespace Licensing.Testing;
 /// <summary>
 /// <see cref="LicenseValidator.GetReleaseStatus"/> decides what an in-process product makes of a key: a key with an
 /// expiry date covers every release built on or before that date, whatever its major; a lifetime key covers its own
-/// major. The wall clock never decides coverage. Every row is pinned here on signed keys.
+/// major; a trial key covers none. The wall clock never decides coverage. Every row is pinned here on signed keys.
 /// </summary>
 [TestFixture]
 public class ReleaseStatusTests
@@ -146,6 +146,33 @@ public class ReleaseStatusTests
         Assert.That(status.State, Is.EqualTo(LicenseState.Valid));
         Assert.That(status.Tier, Is.EqualTo("community"));
         Assert.That(status.Message, Is.EqualTo("The license key is valid and never expires."));
+    }
+
+    [Test]
+    public void Trial_Key_Grants_No_License_Whatever_Its_Expiry()
+    {
+        foreach (var trial in new[] { Dated(Now.AddDays(30)), Dated(Now.AddYears(1)), Lifetime("6") })
+        {
+            trial.Tier = "Trial";
+            var status = Status(Key(trial));
+            Assert.Multiple(() =>
+            {
+                Assert.That(status.State, Is.EqualTo(LicenseState.NotAccepted));
+                Assert.That(status.Accepted, Is.False);
+                Assert.That(status.Tier, Is.EqualTo("Trial"));
+                Assert.That(status.Message, Is.EqualTo("The license key is a trial key, which grants no license for production use."));
+            });
+        }
+    }
+
+    [Test]
+    public void Trial_Key_For_Another_Product_Reads_As_A_Foreign_Key()
+    {
+        var trial = Dated(Now.AddDays(30));
+        trial.Tier = "trial";
+        var status = Status(Key(trial, products: ["regira.services"]));
+        Assert.That(status.State, Is.EqualTo(LicenseState.NotAccepted));
+        Assert.That(status.Message, Does.Contain("does not cover 'regira.entities'"));
     }
 
     // --- Keys the website issues, as releases with the previous validator read them ---

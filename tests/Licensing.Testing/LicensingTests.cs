@@ -338,6 +338,20 @@ public class LicensingTests
         Assert.That(license.IsPaid, Is.True);
     }
 
+    [Test]
+    public void IsTrialTier_NamesTheTrialTierOnly()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(LicenseDefaults.IsTrialTier("trial"), Is.True);
+            Assert.That(LicenseDefaults.IsTrialTier("Trial"), Is.True);
+            Assert.That(LicenseDefaults.IsTrialTier("paid"), Is.False);
+            Assert.That(LicenseDefaults.IsTrialTier("community"), Is.False);
+            Assert.That(LicenseDefaults.IsTrialTier("free"), Is.False);
+            Assert.That(LicenseDefaults.IsTrialTier(null), Is.False);
+        });
+    }
+
     // --- LicenseParser.RawKey ---
 
     [Test]
