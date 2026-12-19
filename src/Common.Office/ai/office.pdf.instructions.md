@@ -96,9 +96,12 @@ dotnet add package Regira.Office.PDF.PockyBum522
   draw a coloured band with a border, inline SVG or an `<img>`.
 - Playwright and Puppeteer run no script and the browser connects nowhere by default: only `data:` URLs load, so
   give the HTML inline styles and `data:` images; a render over 30 seconds, the browser's start included, throws
-  `TimeoutException`; a page that navigates itself to an address not allowed throws `InvalidOperationException`.
+  `TimeoutException`. A refused address is never contacted or rendered: a page whose navigation there is seen before
+  the print ends throws `InvalidOperationException`; if the print ends first, the PDF holds the page's own content.
+  An `AllowRequest` that throws refuses.
   `PlaywrightPdfConfig` / `PuppeteerPdfConfig` (`EnableJavaScript`, `AllowRequest`, `Timeout`) open it up for HTML
-  the application trusts; allow by scheme and host, never every URL. Every connection the browser makes goes
+  the application trusts; allow by scheme and host, never every URL (Chromium's own background requests
+  are asked about too, so a rule as wide as a domain lets them out). Every connection the browser makes goes
   through a proxy on 127.0.0.1 that asks `AllowRequest`: `http:` by full URL, each redirect hop again; `https:` and
   `wss:` by host and port, asked as `https://host:port/`. An allowed name is trusted with what it resolves to (no
   address is refused after the lookup: allow only names the application controls), and Playwright fetches an

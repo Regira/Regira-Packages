@@ -130,17 +130,17 @@ internal sealed class ChromiumNetworkGate : IAsyncDisposable
                 if (rest.Length > first)
                 {
                     // a second request already sent on this connection is never forwarded
-                    await Task.WhenAny(Task.Delay(Timeout.Infinite, _stop.Token), Respond(upstream, client));
+                    await FirstOf(Task.Delay(Timeout.Infinite, _stop.Token), Respond(upstream, client));
                     return;
                 }
-                await Task.WhenAny(ForwardBody(client, upstream, bodyLength - first), Respond(upstream, client));
+                await FirstOf(ForwardBody(client, upstream, bodyLength - first), Respond(upstream, client));
                 return;
             }
             if (rest.Length > 0)
             {
                 await upstream.SendAsync(rest, SocketFlags.None, _stop.Token);
             }
-            await Task.WhenAny(Pipe(client, upstream), Pipe(upstream, client));
+            await FirstOf(Pipe(client, upstream), Pipe(upstream, client));
         }
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException or ObjectDisposedException or UriFormatException)
         {
@@ -151,6 +151,14 @@ internal sealed class ChromiumNetworkGate : IAsyncDisposable
             Close(upstream);
             Close(client);
         }
+    }
+
+    // the first of two to end; the other fails later, once its socket is closed, and that failure is observed here
+    private static async Task FirstOf(Task first, Task second)
+    {
+        await Task.WhenAny(first, second);
+        _ = first.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+        _ = second.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
     }
 
     private bool Allows(Uri uri)

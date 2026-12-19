@@ -85,6 +85,7 @@ public sealed class ConnectionRecorder : IDisposable
             var (status, type, body, extra) = path switch
             {
                 "/redirect" => ("302 Found", "text/plain", Array.Empty<byte>(), $"Location: {BaseUrl}/secret.png\r\n"),
+                "/redirect-page" => ("302 Found", "text/plain", Array.Empty<byte>(), $"Location: {BaseUrl}/final\r\n"),
                 _ when path.EndsWith(".png") => ("200 OK", "image/png", Pixel, ""),
                 _ when path.EndsWith(".css") => ("200 OK", "text/css", "body::after{content:'CSS-LOADED'}"u8.ToArray(), ""),
                 _ => ("200 OK", "text/html", "<p>REMOTE-LOADED</p>"u8.ToArray(), "")

@@ -245,12 +245,14 @@ advance. Each conversion starts a browser of its own, which takes one to three s
   `HtmlInput` setting turns them on. Draw a coloured band with a border, inline SVG or an `<img>`.
 - **What the page may run and load.** By default no script runs and the browser connects nowhere: images,
   stylesheets, fonts, frames, objects, prefetch, preconnect and preload hints are refused, and only `data:` URLs
-  load, so give the page inline styles and images as `data:` URIs. A page that navigates itself away, by a
-  `<meta http-equiv="refresh">` or a script, to an address that is not allowed throws `InvalidOperationException`
-  rather than print a blank page. A render that takes longer than 30 seconds, the browser's start included, throws
+  load, so give the page inline styles and images as `data:` URIs. A refused address is never contacted and never
+  rendered: when the page navigates itself, by a `<meta http-equiv="refresh">` or a script, and that is seen
+  before the print ends, the render throws `InvalidOperationException`; when the print ends first, the PDF holds the
+  page's own content. A render that takes longer than 30 seconds, the browser's start included, throws
   `TimeoutException` and its browser is closed. `PlaywrightPdfConfig` and `PuppeteerPdfConfig` open this up, for HTML
   the application trusts: `EnableJavaScript` runs the page's scripts, `AllowRequest` decides what the browser may
-  reach, and `Timeout` sets the limit.
+  reach (one that throws refuses; `data:`, `about:` and `blob:` URLs are never fetched and never asked about), and
+  `Timeout` sets the limit.
 
   Every connection the browser makes, for the page, a frame, a window the page opens, a hint, a WebSocket or its own
   background traffic, goes through a proxy on 127.0.0.1 that lives for the render and asks `AllowRequest`: a plain
@@ -261,7 +263,9 @@ advance. Each conversion starts a browser of its own, which takes one to three s
   to the same rule, and WebRTC sends no UDP. The browser resolves no host name itself: the proxy resolves an allowed
   one (Playwright, for a page request it fetches), so allowing a name trusts what it resolves to, internal addresses
   and cloud metadata (`169.254.169.254`) included: no address is refused after the lookup, so allow only names the
-  application controls. Allow by scheme and host, never every URL, for HTML built from user input. A `file:` URL is not read
+  application controls. Allow by scheme and host, never every URL, for HTML built from user input: Chromium's own
+  background requests, its update and time checks among them, are asked about like any other, so a rule as wide as a
+  whole domain lets them out. A `file:` URL is not read
   either way: Chromium refuses it to a page set as content.
 
   Playwright starts Chromium without its sandbox, as Playwright does by default; `PlaywrightPdfConfig.ChromiumSandbox`

@@ -30,7 +30,12 @@ public class PlaywrightPdfConfig
     /// outside the proxy, its redirects followed one at a time and each hop asked again, and handed to the page. The
     /// browser resolves no host name itself; the proxy (or, for a page request, Playwright) resolves an allowed one and connects to that address, so allowing a name trusts what it resolves to: allow only names the
     /// application controls. Not set (default), every connection is refused and only <c>data:</c> URLs load. Allow by
-    /// scheme and host, such as <c>uri =&gt; uri.Scheme == "https" &amp;&amp; uri.Host == "cdn.example.com"</c>.
+    /// scheme and host, such as <c>uri =&gt; uri.Scheme == "https" &amp;&amp; uri.Host == "cdn.example.com"</c>. One that
+    /// throws refuses, as <c>false</c> does. <c>data:</c>, <c>about:</c> and <c>blob:</c> URLs hold content the page has
+    /// itself: they are never fetched and never asked about. A refused address is never contacted and never rendered:
+    /// when the page navigates itself, by a meta refresh or a script, and that is seen before the print ends, the
+    /// render throws <see cref="InvalidOperationException"/>; when the print ends first, the PDF holds the page's own
+    /// content.
     /// </summary>
     public Func<Uri, bool>? AllowRequest { get; set; }
 
@@ -38,8 +43,9 @@ public class PlaywrightPdfConfig
     /// The longest a render may take, the browser's start included; past it the render throws
     /// <see cref="TimeoutException"/> and the browser is closed. 30 seconds by default. The one-time download or
     /// installation of the browser, on the first render of a process, is not counted, nor is closing the browser once
-    /// the render has its outcome: that is awaited for up to this long again, and a browser that takes longer closes on
-    /// its own.
+    /// the render has its outcome: that is awaited for up to this long again, or until the caller's cancellation token
+    /// is cancelled. Either way the outcome already reached is returned or thrown, and a browser still closing is left to
+    /// finish.
     /// </summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
 

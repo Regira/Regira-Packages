@@ -55,14 +55,15 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
         try
         {
             var pdf = await outcome.Task.WaitAsync(_config.Timeout, cancellationToken);
-            await Closed(running);
+            await Closed(running, cancellationToken);
             return pdf;
         }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException && !outcome.Task.IsCompleted)
         {
-            // closes the browser, which ends the render still running
+            // closes the browser, which ends the render still running; what the render still reports is not waited for
             await stop.CancelAsync();
             _ = running.ContinueWith(t => t.Exception, TaskScheduler.Default);
+            _ = outcome.Task.ContinueWith(t => t.Exception, TaskScheduler.Default);
             if (ex is TimeoutException)
             {
                 throw new TimeoutException($"The PDF was not rendered within {_config.Timeout}.", ex);
@@ -71,19 +72,20 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
         }
         catch
         {
-            await Closed(running);
+            await Closed(running, cancellationToken);
             throw;
         }
     }
 
-    // waits for the browser to close, as long again as a render may take; one that takes longer closes on its own
-    private async Task Closed(Task running)
+    // waits for the browser to close, as long again as a render may take, or until the caller cancels: either way the
+    // outcome already reached stands, and a browser still closing finishes on its own
+    private async Task Closed(Task running, CancellationToken cancellationToken)
     {
         try
         {
-            await running.WaitAsync(_config.Timeout);
+            await running.WaitAsync(_config.Timeout, cancellationToken);
         }
-        catch (TimeoutException)
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
         {
             _ = running.ContinueWith(t => t.Exception, TaskScheduler.Default);
         }
@@ -161,9 +163,9 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
                     }
                 }
             }
-            catch (PuppeteerException)
+            catch (Exception)
             {
-                // the page or the browser closed meanwhile
+                // the page or the browser closed meanwhile: this handler runs on its own, and must never throw
             }
         };
         // the page asking to navigate itself, reported before any request: Chromium may start that navigation before
@@ -171,12 +173,19 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
         // never, while the step under way waits as well, so the request alone could leave the render to the timeout
         page.Client.MessageReceived += (_, e) =>
         {
-            if (e.MessageID == "Page.frameRequestedNavigation"
-                && e.MessageData.TryGetProperty("frameId", out var frameId) && frameId.GetString() == page.MainFrame.Id
-                && e.MessageData.TryGetProperty("url", out var url) && url.GetString() is { } address
-                && !IsAllowed(address))
+            try
             {
-                refused.TrySetResult(address);
+                if (e.MessageID == "Page.frameRequestedNavigation"
+                    && e.MessageData.TryGetProperty("frameId", out var frameId) && frameId.GetString() == page.MainFrame.Id
+                    && e.MessageData.TryGetProperty("url", out var url) && url.GetString() is { } address
+                    && !IsAllowed(address))
+                {
+                    refused.TrySetResult(address);
+                }
+            }
+            catch (Exception)
+            {
+                // runs inside PuppeteerSharp's message dispatch, which must never see a throw from here
             }
         };
 
@@ -219,7 +228,20 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
     private static async Task<Stream> Print(IPage page, HtmlInput template)
     {
         await page.SetContentAsync(template.HtmlContent ?? string.Empty);
-        return await page.PdfStreamAsync(Options(ChromiumPdfLayout.From(template)));
+        var options = Options(ChromiumPdfLayout.From(template));
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await page.PdfStreamAsync(options);
+            }
+            catch (PuppeteerException ex) when (attempt < 3 && (ex is EvaluationFailedException || ex.Message.Contains("Printing failed")))
+            {
+                // the page navigated itself, to an address that is allowed, while it was printed: the page it went to is
+                // printed once loaded (a refused one ends the render through `refused`, whatever happens here)
+                await page.WaitForFunctionAsync("() => document.readyState === 'complete'", new WaitForFunctionOptions { PollingInterval = 100 });
+            }
+        }
     }
 
     private static InvalidOperationException RefusedNavigation(string url) =>
@@ -248,10 +270,19 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
         {
             return false;
         }
-        if (uri.Scheme is "data" or "about")
+        // content the page holds itself, never fetched: a blob: URL is made by the page's own script from what it has
+        if (uri.Scheme is "data" or "about" or "blob")
         {
             return true;
         }
-        return _config.AllowRequest?.Invoke(uri) == true;
+        try
+        {
+            return _config.AllowRequest?.Invoke(uri) == true;
+        }
+        catch (Exception)
+        {
+            // a predicate that fails refuses, as the network gate does
+            return false;
+        }
     }
 }

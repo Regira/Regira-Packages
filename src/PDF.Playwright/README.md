@@ -13,8 +13,10 @@ Chromium is installed on first use, so the first conversion needs network access
 ## What a page may run and load
 
 By default no script runs and the browser connects nowhere: only `data:` URLs load, so give the HTML inline styles and
-`data:` images. A render that takes longer than 30 seconds, the browser's start included (its closing afterwards is not), throws `TimeoutException`;
-a page that navigates itself to an address that is not allowed throws `InvalidOperationException`. For HTML the
+`data:` images. A render that takes longer than 30 seconds, the browser's start included (its closing afterwards is not), throws `TimeoutException`.
+A refused address is never contacted and never rendered: when the page navigates itself and that is seen before
+the print ends, the render throws `InvalidOperationException`; when the print ends first, the PDF holds the page's own
+content. An `AllowRequest` that throws refuses, as `false` does. For HTML the
 application trusts, `PlaywrightPdfConfig` opens this up: `EnableJavaScript`, `AllowRequest` and `Timeout`. Every connection the
 browser makes, prefetches, WebSockets and windows the page opens included, goes through a proxy on 127.0.0.1 that asks
 `AllowRequest`: an `http:` request by its full URL, each redirect hop again; an `https:` or `wss:` connection by its
