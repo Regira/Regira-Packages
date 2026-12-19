@@ -54,8 +54,12 @@ await svc.Delete(payment!);                // cancels the payment
 // Handle webhook: paymentId is the form field "id" Mollie posts; WebHook reads the payment back from Mollie
 await svc.WebHook(paymentId, async p =>
 {
-    if (p?.Status == PaymentStatus.Paid)
-        await orderService.MarkPaid(p.Metadata!["orderId"]!.ToString()!);
+    // anyone can post an id here: trust only what Mollie answers for it, and only for the order that payment belongs to
+    if (p?.Status != PaymentStatus.Paid) return;
+    var order = await orderService.FindByPaymentId(p.Id!);           // the id Save set, stored with the order
+    if (order == null || order.IsPaid) return;                       // unknown, or a repeated call: nothing to do
+    if (p.Amount != order.Total || p.Currency != order.Currency) return; // not the amount asked for: leave it for review
+    await orderService.MarkPaid(order.Number);                      // MarkPaid sets IsPaid only if still unpaid
 });
 ```
 
@@ -83,7 +87,7 @@ Every instance sends through a connection pool the package shares, so it can be 
 | `PaylinkStatusApi` | `string` | Payment status endpoint, with a `{paymentId}` placeholder |
 | `WebhookKey` | `string?` | Not read by `PaymentService`: there is no POM webhook handling, so poll `Details(id)` |
 
-There is no `Add…` extension, configuration section or default endpoint: take the three endpoints from POM and bind a section yourself.
+There is no `Add…` extension, configuration section or default endpoint: take the three endpoints from POM and bind a section yourself. The three endpoints are https URLs: the sign-in carries the password and every call the token, so an `http` one throws `InvalidOperationException` before anything is sent (plain `http` to `localhost`, `127.0.0.1` or `[::1]` is allowed, for a stand-in).
 
 ### PaymentService
 

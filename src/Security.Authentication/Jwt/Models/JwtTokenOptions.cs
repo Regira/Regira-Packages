@@ -31,7 +31,8 @@ public class JwtTokenOptions
     public ICollection<string>? Audiences { get; set; }
 
     /// <summary>
-    /// Token lifespan in seconds (default 2 hours)
+    /// Token lifespan in seconds (default 2 hours): the session length a sign-in gives. Registration refuses 0 or below;
+    /// the scheme refuses a token without an expiry (<c>exp</c>) and one past it.
     /// </summary>
     public int LifeSpan { get; set; } = 60 * 60 * 2;
     public bool IncludeIssuedDate { get; set; } = true;

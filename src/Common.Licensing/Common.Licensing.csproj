@@ -11,12 +11,18 @@
     <AssemblyName>Regira.Licensing</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.0</Version>
+    <Version>6.7.1</Version>
     <Description>RSA-signed offline license key validation and status reporting for Regira packages.</Description>
     <PackageTags>regira;licensing;validation</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common\Common.csproj" />
+  </ItemGroup>
+  <!-- The tests swap the public key (LicenseParser.TestPublicKey). A package the release tooling packs carries a
+       RegiraReleaseDate (Directory.Build.targets) and opens its internals to no other assembly. -->
+  <ItemGroup Condition="'$(RegiraReleaseDate)' == ''">
+    <InternalsVisibleTo Include="Licensing.Testing" />
+    <InternalsVisibleTo Include="Entities.DependencyInjection.Testing" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(DotNetPackagesVersion)" />

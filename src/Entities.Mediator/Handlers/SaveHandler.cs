@@ -18,6 +18,6 @@ public class SaveHandler<TEntity, TKey, TDto, TInputDto>(IServiceProvider servic
         {
             Services.ThrowIfInvalidInput<TEntity>(input);
         }
-        return await Services.Save<TEntity, TKey, TDto, TInputDto>(request.Input, request.Id, token);
+        return await Services.Save<TEntity, TKey, TDto, TInputDto>(request.Input, request.Id, token, request.CreateOnly);
     }
 }

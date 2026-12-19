@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Regira.Entities.QueryBuilders.Abstractions;
+using Regira.Entities.Keywords;
 using Regira.Entities.Keywords.Abstractions;
 using Testing.Library.Contoso;
 
@@ -18,14 +19,14 @@ public class PersonQueryFilter(IQKeywordHelper queryHelper) : IFilteredQueryBuil
         {
             var name = queryHelper.ParseKeyword(so.LastName);
             query = name.HasWildcard
-                ? query.Where(x => EF.Functions.Like(x.LastName!, name.Q!))
+                ? query.Where(x => EF.Functions.Like(x.LastName!, name.Q!, QKeyword.LikeEscape))
                 : query.Where(x => x.LastName == name.Keyword);
         }
         if (!string.IsNullOrWhiteSpace(so.GivenName))
         {
             var name = queryHelper.ParseKeyword(so.GivenName);
             query = name.HasWildcard
-                ? query.Where(x => EF.Functions.Like(x.GivenName!, name.Q!))
+                ? query.Where(x => EF.Functions.Like(x.GivenName!, name.Q!, QKeyword.LikeEscape))
                 : query.Where(x => x.GivenName == name.Keyword);
         }
 
@@ -33,7 +34,7 @@ public class PersonQueryFilter(IQKeywordHelper queryHelper) : IFilteredQueryBuil
         {
             var phone = queryHelper.ParseKeyword(so.Phone);
             query = phone.HasWildcard
-                ? query.Where(x => EF.Functions.Like(x.Phone!, phone.Q!))
+                ? query.Where(x => EF.Functions.Like(x.Phone!, phone.Q!, QKeyword.LikeEscape))
                 : query.Where(x => x.Phone == phone.Keyword);
         }
 

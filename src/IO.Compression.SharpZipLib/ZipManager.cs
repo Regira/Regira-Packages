@@ -1,6 +1,7 @@
 ﻿using ICSharpCode.SharpZipLib.Core;
 using ICSharpCode.SharpZipLib.Zip;
 using Regira.IO.Abstractions;
+using Regira.IO.Compression;
 using Regira.IO.Extensions;
 using Regira.IO.Models;
 
@@ -9,11 +10,45 @@ namespace Regira.IO.Compression.SharpZipLib;
 public class ZipManager
 {
     /// <summary>
-    /// The most bytes <see cref="Unzip"/> extracts from one archive, all entries together. An archive that unpacks to
-    /// more throws <see cref="InvalidDataException"/>, counted while reading, so an entry's declared size cannot hide
-    /// it. Left <c>null</c>, there is no limit: set one for an archive from an untrusted source, such as an upload.
+    /// What <see cref="Unzip"/> may unpack from one archive: entries, bytes per entry and in all, and the compression
+    /// ratio, per entry and for the archive as a whole (<see cref="ArchiveLimits"/>, <see cref="ArchiveLimits.InMemory"/>
+    /// unless set). An archive past one throws <see cref="InvalidDataException"/> naming it, counted while reading, so an
+    /// entry's declared size cannot hide it. <see cref="Unzip"/> reads these limits and never changes them.
     /// </summary>
-    public long? MaxUnzippedSize { get; init; }
+    public ArchiveLimits Limits { get; init; } = ArchiveLimits.InMemory;
+
+    private bool _maxUnzippedSizeSet;
+    private readonly long? _maxUnzippedSize;
+
+    /// <summary>
+    /// The most bytes <see cref="Unzip"/> extracts from one archive, all entries together: unless set,
+    /// <see cref="ArchiveLimits.MaxTotalLength"/> of <see cref="Limits"/> (512 MiB by default). Set, it takes the place of
+    /// that limit for this manager, whatever the order of the initializer, and leaves <see cref="Limits"/> as it is.
+    /// <c>null</c> lifts this one limit, for an archive you trust; the others stay.
+    /// </summary>
+    public long? MaxUnzippedSize
+    {
+        get => _maxUnzippedSizeSet ? _maxUnzippedSize : Limits.MaxTotalLength;
+        init
+        {
+            if (value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "An archive limit must be positive.");
+            }
+            _maxUnzippedSize = value;
+            _maxUnzippedSizeSet = true;
+        }
+    }
+
+    // the limits of one Unzip: a copy, so MaxUnzippedSize never writes into an instance the host may share
+    private ArchiveLimits UnzipLimits()
+        => new()
+        {
+            MaxEntryCount = Limits.MaxEntryCount,
+            MaxEntryLength = Limits.MaxEntryLength,
+            MaxCompressionRatio = Limits.MaxCompressionRatio,
+            MaxTotalLength = _maxUnzippedSizeSet ? _maxUnzippedSize ?? long.MaxValue : Limits.MaxTotalLength
+        };
 
     /// <summary>
     /// Writes the files to a new ZIP archive, each under its <see cref="INamedFile.FileName"/> with <c>/</c> as the
@@ -60,7 +95,7 @@ public class ZipManager
     /// Entries are named with <c>/</c> as the separator.
     /// </summary>
     /// <exception cref="UnauthorizedAccessException">An entry's name climbs out of the archive (a <c>..</c> segment) or is rooted</exception>
-    /// <exception cref="InvalidDataException">The archive unpacks to more than <see cref="MaxUnzippedSize"/></exception>
+    /// <exception cref="InvalidDataException">The archive passes one of the <see cref="Limits"/></exception>
     public async Task<BinaryFileCollection> Unzip(Stream zipStream, string? password = null)
     {
         // ZipFile reads the central directory at the end of the archive, so it needs a seekable stream;
@@ -74,13 +109,18 @@ public class ZipManager
         }
 
         var files = new List<BinaryFileItem>();
-        long unzipped = 0;
+        // the archive is read from the start of the stream, whatever its position, and so is held to its whole length
+        var budget = new ArchiveReadBudget(UnzipLimits(), source.Length);
+        // entries that share their bytes, and too many entries, are refused before ZipFile parses the central directory
+        budget.CheckZipLayout(source);
         using (var zipFile = new ZipFile(source, leaveOpen: source == zipStream))
         {
             zipFile.Password = string.IsNullOrEmpty(password) ? null : password;
+            budget.CheckEntryCount((int)Math.Min(zipFile.Count, int.MaxValue));
 
             foreach (ZipEntry entry in zipFile)
             {
+                budget.CountEntry();
                 if (!entry.IsFile)
                 {
                     continue;
@@ -88,20 +128,10 @@ public class ZipManager
                 // checked before anything of the entry is read
                 var name = GetContainedName(entry.Name);
 
-                // copied to the end: a single Read may return fewer bytes than the entry holds
-                await using var entryStream = zipFile.GetInputStream(entry);
+                // copied to the end, counted as it inflates: a single Read may return fewer bytes than the entry holds
+                await using var entryStream = budget.Wrap(zipFile.GetInputStream(entry), entry.CompressedSize);
                 using var buffer = new MemoryStream();
-                var chunk = new byte[81920];
-                int read;
-                while ((read = await entryStream.ReadAsync(chunk)) > 0)
-                {
-                    unzipped += read;
-                    if (unzipped > MaxUnzippedSize)
-                    {
-                        throw new InvalidDataException($"The archive unpacks to more than {MaxUnzippedSize} bytes.");
-                    }
-                    buffer.Write(chunk, 0, read);
-                }
+                await entryStream.CopyToAsync(buffer);
                 var bytes = buffer.ToArray();
                 files.Add(new BinaryFileItem
                 {

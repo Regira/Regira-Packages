@@ -67,10 +67,19 @@ public class RazorEngineCoreTemplateTests
     }
 
     [Test]
-    public async Task Model_Values_Are_Written_Unencoded_By_Default()
+    public async Task Model_Values_Are_Encoded_By_Default()
     {
         var model = new Order { Title = "Order <b>#1</b>" };
         var parsedHtml = await _parser.Parse("<p>@Model.Title</p>", model);
+
+        Assert.That(parsedHtml, Is.EqualTo("<p>Order &lt;b&gt;#1&lt;/b&gt;</p>"));
+    }
+
+    [Test]
+    public async Task Without_HtmlEncode_Model_Values_Are_Written_As_They_Are()
+    {
+        var model = new Order { Title = "Order <b>#1</b>" };
+        var parsedHtml = await new RazorTemplateParser(new() { HtmlEncode = false }).Parse("<p>@Model.Title</p>", model);
 
         Assert.That(parsedHtml, Is.EqualTo("<p>Order <b>#1</b></p>"));
     }

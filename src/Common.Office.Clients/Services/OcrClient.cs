@@ -12,7 +12,7 @@ public class OcrClient(HttpClient client) : OfficeClientBase(client), IOcrServic
 
     public async Task<OcrResult> Read(IMemoryFile imgFile, string? lang = null, CancellationToken cancellationToken = default)
     {
-        var url = lang != null ? $"{Path}?lang={lang}" : Path;
+        var url = lang != null ? $"{Path}?lang={Uri.EscapeDataString(lang)}" : Path;
         using var content = new MultipartFormDataContent();
         content.Add(new ByteArrayContent(imgFile.GetBytes() ?? throw new ArgumentException("Image has no content.", nameof(imgFile))), "imgFile", "image.jpg");
         var result = await PostMultipartAsync<OcrResult>(url, content, cancellationToken);

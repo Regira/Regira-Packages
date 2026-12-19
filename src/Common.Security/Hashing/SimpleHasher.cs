@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Security.Cryptography;
+using System.Text;
 using Regira.Security.Abstractions;
 using Regira.Security.Core;
 using Regira.Security.Utilities;
@@ -31,6 +32,9 @@ public class SimpleHasher(CryptoOptions? options = null) : IHasher
     public bool Verify(string? plainValue, string hashedValue)
     {
         plainValue ??= string.Empty;
-        return Hash(plainValue).Equals(hashedValue);
+        // in constant time, so the time taken does not tell how much of a guessed hash matches
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.ASCII.GetBytes(Hash(plainValue)),
+            Encoding.ASCII.GetBytes(hashedValue ?? string.Empty));
     }
 }

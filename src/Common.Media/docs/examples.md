@@ -9,8 +9,11 @@ Resize an uploaded image to a bounded thumbnail and convert to WebP.
 public async Task<byte[]> CreateThumbnail(byte[] input, int maxSize = 200)
 {
     using var image   = (await imageService.Parse(input))!;
-    using var resized = await imageService.Resize(image, new ImageSize(maxSize, maxSize));
-    using var webp    = await imageService.ChangeFormat(resized, ImageFormat.Webp);
+    var size          = await imageService.GetDimensions(image);
+    using var resized = size.Width > maxSize || size.Height > maxSize   // Resize also enlarges
+        ? await imageService.Resize(image, new ImageSize(maxSize, maxSize))
+        : null;
+    using var webp    = await imageService.ChangeFormat(resized ?? image, ImageFormat.Webp);
     return webp.GetBytes()!;
 }
 ```

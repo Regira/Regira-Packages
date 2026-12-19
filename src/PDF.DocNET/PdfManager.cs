@@ -1,6 +1,7 @@
 ﻿using Docnet.Core;
 using Docnet.Core.Editors;
 using Docnet.Core.Models;
+using Docnet.Core.Readers;
 using Regira.IO.Abstractions;
 using Regira.IO.Extensions;
 using Regira.Media.Drawing.Dimensions;
@@ -11,16 +12,24 @@ using Regira.Office.PDF.Abstractions;
 using Regira.Office.PDF.Defaults;
 using Regira.Office.PDF.Internal;
 using Regira.Office.PDF.Models;
+using Regira.Office.PDF.Utilities;
 using ImageFormat = Regira.Media.Drawing.Enums.ImageFormat;
 
 namespace Regira.Office.PDF.DocNET;
 
+/// <remarks>
+/// Every call into Docnet.Core, and so into PDFium, holds <see cref="PdfiumLock.Sync"/>: PDFium is not thread-safe, and
+/// <c>Regira.Office.PDF.PdfPig</c> loads the same copy of it.
+/// </remarks>
 public class PdfManager(IImageService imageService) : IPdfService
 {
     public Task<int> GetPageCount(IMemoryFile pdf, CancellationToken cancellationToken = default)
     {
-        using var docReader = DocLib.Instance.GetDocReader(pdf.GetBytes(), new PageDimensions());
-        return Task.FromResult(docReader.GetPageCount());
+        lock (PdfiumLock.Sync)
+        {
+            using var docReader = DocLib.Instance.GetDocReader(pdf.GetBytes(), new PageDimensions());
+            return Task.FromResult(docReader.GetPageCount());
+        }
     }
 
 
@@ -30,7 +39,11 @@ public class PdfManager(IImageService imageService) : IPdfService
         var result = new List<IMemoryFile>();
         foreach (var (start, end) in pageRanges)
         {
-            var splitBytes = DocLib.Instance.Split(pdf.GetBytes(), start - 1, end - 1);
+            byte[] splitBytes;
+            lock (PdfiumLock.Sync)
+            {
+                splitBytes = DocLib.Instance.Split(pdf.GetBytes(), start - 1, end - 1);
+            }
             var file = splitBytes.ToMemoryFile(ContentTypes.PDF);
             result.Add(file);
         }
@@ -49,11 +62,19 @@ public class PdfManager(IImageService imageService) : IPdfService
                 .Take(maxBatchSize)
                 .Select(File.ReadAllBytes)
                 .ToArray();
-            var merged = DocLib.Instance.Merge(pdfBatch);
+            byte[] merged;
+            lock (PdfiumLock.Sync)
+            {
+                merged = DocLib.Instance.Merge(pdfBatch);
+            }
             partlyMergedPdfs.Add(merged);
         }
 
-        var mergedBytes = DocLib.Instance.Merge(partlyMergedPdfs.ToArray());
+        byte[] mergedBytes;
+        lock (PdfiumLock.Sync)
+        {
+            mergedBytes = DocLib.Instance.Merge(partlyMergedPdfs.ToArray());
+        }
         return mergedBytes.ToMemoryFile(ContentTypes.PDF);
     }
     public Task<IMemoryFile?> Merge(IEnumerable<IMemoryFile> items, CancellationToken cancellationToken = default)
@@ -62,7 +83,15 @@ public class PdfManager(IImageService imageService) : IPdfService
         foreach (var pdf in items)
         {
             var bytes = pdf.GetBytes();
-            resultBytes = resultBytes == null ? bytes : DocLib.Instance.Merge(resultBytes, bytes);
+            if (resultBytes == null)
+            {
+                resultBytes = bytes;
+                continue;
+            }
+            lock (PdfiumLock.Sync)
+            {
+                resultBytes = DocLib.Instance.Merge(resultBytes, bytes);
+            }
         }
 
         var ms = resultBytes != null
@@ -103,7 +132,10 @@ public class PdfManager(IImageService imageService) : IPdfService
 
         // one pass over the document, where splitting per run and merging the pieces parses it once per run
         var pageRange = string.Join(",", ranges.Select(r => r.Start == r.End ? $"{r.Start}" : $"{r.Start}-{r.End}"));
-        return DocLib.Instance.Split(pdf.GetBytes(), pageRange).ToMemoryFile(ContentTypes.PDF);
+        lock (PdfiumLock.Sync)
+        {
+            return DocLib.Instance.Split(pdf.GetBytes(), pageRange).ToMemoryFile(ContentTypes.PDF);
+        }
     }
 
 
@@ -116,18 +148,21 @@ public class PdfManager(IImageService imageService) : IPdfService
     public Task<IList<string>> GetTextPerPage(IMemoryFile pdf, CancellationToken cancellationToken = default)
     {
         var pageDim = new PageDimensions();
-        using var docReader = DocLib.Instance.GetDocReader(pdf.GetBytes(), pageDim);
-
-        var pageCount = docReader.GetPageCount();
-        var pageTexts = new List<string>(pageCount);
-        for (var pageIndex = 0; pageIndex < pageCount; pageIndex++)
+        lock (PdfiumLock.Sync)
         {
-            using var pageReader = docReader.GetPageReader(pageIndex);
-            var pageText = pageReader.GetText();
-            pageTexts.Add(pageText);
-        }
+            using var docReader = DocLib.Instance.GetDocReader(pdf.GetBytes(), pageDim);
 
-        return Task.FromResult<IList<string>>(pageTexts);
+            var pageCount = docReader.GetPageCount();
+            var pageTexts = new List<string>(pageCount);
+            for (var pageIndex = 0; pageIndex < pageCount; pageIndex++)
+            {
+                using var pageReader = docReader.GetPageReader(pageIndex);
+                var pageText = pageReader.GetText();
+                pageTexts.Add(pageText);
+            }
+
+            return Task.FromResult<IList<string>>(pageTexts);
+        }
     }
     public async Task<IMemoryFile?> RemoveEmptyPages(IMemoryFile pdf, CancellationToken cancellationToken = default)
     {
@@ -175,7 +210,11 @@ public class PdfManager(IImageService imageService) : IPdfService
             });
         }
 
-        var pdfBytes = DocLib.Instance.JpegToPdf(jpegImages.ToArray());
+        byte[] pdfBytes;
+        lock (PdfiumLock.Sync)
+        {
+            pdfBytes = DocLib.Instance.JpegToPdf(jpegImages.ToArray());
+        }
         return pdfBytes.ToMemoryFile(ContentTypes.PDF);
     }
     public async Task<IList<IImageFile>> ToImages(IMemoryFile pdf, PdfToImagesOptions? options = null, CancellationToken cancellationToken = default)
@@ -183,22 +222,44 @@ public class PdfManager(IImageService imageService) : IPdfService
         // Docnet fits a page's shorter side to the first dimension and its longer side to the second, and refuses a
         // first that is larger, so the size fits either way round
         var size = options?.Size ?? PdfDefaults.ImageSize;
+        // every page renders within this box: held to ImageLimits.MaxPixels before a page is rendered
+        Regira.Media.Drawing.Utilities.ImageLimits.EnsureWithinLimit(size, nameof(options));
         var pageDimensions = new PageDimensions(Math.Min(size.Width, size.Height), Math.Max(size.Width, size.Height));
 
-        using var docReader = DocLib.Instance.GetDocReader(pdf.GetBytes(), pageDimensions);
-        var pageCount = docReader.GetPageCount();
-        var images = new List<IImageFile>(pageCount);
-        for (var pageIndex = 0; pageIndex < pageCount; pageIndex++)
+        // the lock is held per page, never across an await: the document stays open between pages
+        IDocReader docReader;
+        int pageCount;
+        lock (PdfiumLock.Sync)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using var pr = docReader.GetPageReader(pageIndex);
-            var imgBytes = pr.GetImage();
-
-            var width = pr.GetPageWidth();
-            var height = pr.GetPageHeight();
-
-            images.Add((await imageService.Parse(imgBytes, new ImageSize(width, height), options?.Format, cancellationToken))!);
+            docReader = DocLib.Instance.GetDocReader(pdf.GetBytes(), pageDimensions);
+            pageCount = docReader.GetPageCount();
         }
-        return images;
+        try
+        {
+            var images = new List<IImageFile>(pageCount);
+            for (var pageIndex = 0; pageIndex < pageCount; pageIndex++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                byte[] imgBytes;
+                int width, height;
+                lock (PdfiumLock.Sync)
+                {
+                    using var pr = docReader.GetPageReader(pageIndex);
+                    imgBytes = pr.GetImage();
+                    width = pr.GetPageWidth();
+                    height = pr.GetPageHeight();
+                }
+
+                images.Add((await imageService.Parse(imgBytes, new ImageSize(width, height), options?.Format, cancellationToken))!);
+            }
+            return images;
+        }
+        finally
+        {
+            lock (PdfiumLock.Sync)
+            {
+                docReader.Dispose();
+            }
+        }
     }
 }

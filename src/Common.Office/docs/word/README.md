@@ -372,7 +372,7 @@ rows go; a table left without rows goes:
 
 ### Word.Spire (recommended)
 
-`WordService` implements `IWordService` — the full capability set. Supports HTML parameters (`html_*` prefix in `GlobalParameters` injects raw HTML). Converts to PDF, HTML, RTF, ODT and EPUB, and renders pages as images with `ToImages`. Handles nested document insertion via `DocumentParameters`.
+`WordService` implements `IWordService` — the full capability set. Supports HTML parameters (`html_*` prefix in `GlobalParameters` injects raw HTML), whose web URLs it requests, redirects included, with no setting to stop it: remove the URLs of HTML built from user input. Converts to PDF, HTML, RTF, ODT and EPUB, and renders pages as images with `ToImages`. Handles nested document insertion via `DocumentParameters`.
 
 > **Limits:** the FreeSpire.Doc free edition supports documents up to 500 paragraphs or 25 tables, and writes at most three pages of PDF. A document past either cap throws `SpireDocFreeException` when it is read or written — a template whose [loop](#loop-blocks) writes a table per row fails from its 26th row. Converting a longer document to PDF gives its first three pages followed by a notice page — *"Spire Doc. Free version converting word documents to PDF files, you can only get the first 3 page of PDF file."* — and raises no error. `ToImages` and the other formats (HTML, RTF, ODT, EPUB) carry every page. For longer PDFs, run Word.Spire on the [commercial Spire.Doc](#commercial-spiredoc), use Word.Syncfusion or Word.Aspose (licensed), or Word.Gotenberg (no vendor licence).
 
@@ -400,7 +400,7 @@ Spire.Doc.License.LicenseProvider.SetLicenseKey(licenseKey);
 
 ### Word.Syncfusion
 
-`WordService` implements `IWordService` — the full capability set, on Syncfusion DocIO. No document size cap, and the same template features as Word.Spire (`html_*` parameters, collection tables by Alt-Text Title, nested documents, headers and footers).
+`WordService` implements `IWordService` — the full capability set, on Syncfusion DocIO. No document size cap, and the same template features as Word.Spire (`html_*` parameters, whose HTML requests no web URL but reads a local file an `<img>` names, collection tables by Alt-Text Title, nested documents, headers and footers).
 
 The licence key goes to the constructor, which hands it to DocIO before the first document. In a container, register the configuration and the service under the interfaces the application injects:
 
@@ -427,7 +427,7 @@ The key also resolves from the `SYNCFUSION_LICENSE_KEY` environment variable, an
 
 ### Word.Aspose
 
-`WordService` implements `IWordService` — the full capability set, on Aspose.Words, with the same template features as Word.Spire (`html_*` parameters, collection tables by Alt-Text Title, nested documents, headers and footers). It is the one backend that both loads ODT templates and writes EPUB, and `Convert` writes every document format. Page settings honour every `PageSize`, A0 to A10.
+`WordService` implements `IWordService` — the full capability set, on Aspose.Words, with the same template features as Word.Spire (`html_*` parameters, collection tables by Alt-Text Title, nested documents, headers and footers). The HTML of an `html_*` parameter, and a template or input in any format (HTML, MHTML, RTF, DOC, DOCX, ODT), loads only `data:` URLs unless `AsposeWordConfig.AllowHtmlResource` allows a URL, by scheme and host, through loading, inserting, saving and converting; Aspose.Words follows a redirect from an allowed address without asking again. A picture linked to a refused source is removed, or keeps only its stored copy, and an `INCLUDEPICTURE`, `IMPORT`, `INCLUDETEXT`, `INCLUDE` or `LINK` field to one is replaced by its last result; an OLE object linked to one is removed, and an attached template at one is detached. It is the one backend that both loads ODT templates and writes EPUB, and `Convert` writes every document format. Page settings honour every `PageSize`, A0 to A10.
 
 The licence goes to the constructor, which applies it before the first document. In a container, register the configuration and the service under the interfaces the application injects:
 

@@ -414,8 +414,16 @@ public class EntraIdOptionsTests
             o.Secret = new string('k', 64);
         })).Message.ShouldContain("Both are set");
 
-        Should.NotThrow(() => ApplyBearer(o => o.Authority = "https://issuer.example"));
-        Should.NotThrow(() => ApplyBearer(o => o.Secret = new string('k', 64)));
+        Should.NotThrow(() => ApplyBearer(o =>
+        {
+            o.Authority = "https://issuer.example";
+            o.Audience = "api";
+        }));
+        Should.NotThrow(() => ApplyBearer(o =>
+        {
+            o.Secret = new string('k', 64);
+            o.Audience = "api";
+        }));
     }
 
     private static BearerValidationOptions Expand(Action<EntraIdOptions> configure)

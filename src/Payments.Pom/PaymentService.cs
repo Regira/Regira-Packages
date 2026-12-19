@@ -85,6 +85,9 @@ public class PaymentService(PomSettings settings, ISerializer serializer) : IPay
     }
     private async Task<HttpResponseMessage> SendOnce(HttpMethod method, string url, PomPayment? body)
     {
+        // the token rides on every request, the password on the sign-in
+        EnsureSecure(url, nameof(PomSettings.CreatePaylinkApi) + " or " + nameof(PomSettings.PaylinkStatusApi));
+        EnsureSecure(settings.AuthApi, nameof(PomSettings.AuthApi));
         var httpClient = new HttpClient(Handler, disposeHandler: false);
         if (string.IsNullOrWhiteSpace(_authToken))
         {
@@ -133,8 +136,24 @@ public class PaymentService(PomSettings settings, ISerializer serializer) : IPay
             StatusCode = (int)ex.StatusCode!
         };
     }
+    /// <summary>
+    /// Refuses a URL that would send a credential in the clear: anything but https, except http to this machine
+    /// (<c>localhost</c>, <c>127.0.0.1</c>, <c>[::1]</c>).
+    /// </summary>
+    private static void EnsureSecure(string? url, string setting)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            throw new InvalidOperationException($"{nameof(PomSettings)}.{setting} is not an absolute URL.");
+        }
+        if (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
+        {
+            throw new InvalidOperationException($"{nameof(PomSettings)}.{setting} must be an https URL: it carries the POM credentials (plain http is allowed to this machine only).");
+        }
+    }
     protected async Task Authenticate(HttpClient client)
     {
+        EnsureSecure(settings.AuthApi, nameof(PomSettings.AuthApi));
         var serializedSettings = serializer.Serialize(settings);
         var response = await client.PostAsync(settings.AuthApi, new StringContent(serializedSettings));
         var content = await response.Content.ReadAsStringAsync();

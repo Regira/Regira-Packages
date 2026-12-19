@@ -37,7 +37,7 @@ public class ImageService : IImageService
             return Task.FromResult<IImageFile?>(null);
         }
 
-        using var bitmap = SKBitmap.Decode(stream);
+        using var bitmap = SkiaUtility.Decode(stream);
         if (bitmap == null)
         {
             return Task.FromResult<IImageFile?>(null);
@@ -60,8 +60,7 @@ public class ImageService : IImageService
             return Task.FromResult<IImageFile?>(null);
         }
 
-        using var ms = new MemoryStream(bytes);
-        using var bitmap = SKBitmap.Decode(ms);
+        using var bitmap = SkiaUtility.Decode(bytes);
         if (bitmap == null)
         {
             return Task.FromResult<IImageFile?>(null);
@@ -78,12 +77,16 @@ public class ImageService : IImageService
     public Task<IImageFile?> Parse(byte[] rawBytes, ImageSize size, ImageFormat? format = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // the same contract as every backend: exactly width × height × 4 bytes, rows without padding
+        RawPixelUtility.EnsureLength(rawBytes, size);
 
         format ??= ImageFormat.Jpeg;
 
+        using var data = SKData.CreateCopy(rawBytes);
         using var skImg = SKImage.FromPixels(
             new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Premul),
-            SKData.CreateCopy(rawBytes)
+            data,
+            size.Width * RawPixelUtility.BytesPerPixel
         );
 
         using var skBitmap = SKBitmap.FromImage(skImg);

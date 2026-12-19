@@ -130,13 +130,16 @@ Path        →  /var/app/storage/invoices/2024/inv-001.pdf
 The local, SFTP, blob and GitHub backends resolve every identifier against the root and throw
 `UnauthorizedAccessException` when it escapes it (through `../`, say). The blob and GitHub backends check the address
 as a URL reads it, `%2e` as a dot, and as a server that decodes `%2f` into a `/` would; they and the SFTP backend also
-refuse a null character, where a server may end the path. Zip extraction to a folder (the
+refuse a null character, where a server may end the path. The GitHub backend refuses an identifier holding a `?` the
+same way, whatever `Contained` says, unless `AllowRefInIdentifier` lets a read name its ref. Zip extraction to a folder (the
 `targetDirectory` overloads of `ZipUtility.Unzip`) checks every entry the same way, while
-`ZipUtility.Unzip(IBinaryFile)` returns each entry name as stored, `../x` included — check one before using it as a
-path. Folder names compare as the file system does: regardless of case on Windows and macOS, exactly elsewhere. The
+`ZipUtility.Unzip(IBinaryFile)` returns each entry name as stored, `../x` included — pass one through
+`SafeFileNames.ToRelativePath` (`Regira.IO.Utilities`) before using it as a path; `SafeFileNames.ToFileName` keeps only
+a name's last segment. `Zip`, `AddFile(s)`, `ZipBuilder` and `ZipFileService.Save`/`Move` refuse an entry name with a `..` segment, a drive letter or a control character, and every member names an entry the same way (`./a.txt` is `a.txt`). Of two entries spelled differently that normalise to one name (`a/b.txt`, `a//b.txt`), a lookup takes the exact spelling first, a write replaces both, and `Unzip` returns both under the same identifier (into a folder, the later one wins). Folder names compare as the file system does: regardless of case on Windows and macOS, exactly elsewhere. The
 check is on by default (`Contained = true` on `FileSystemOptions`, `SftpConfig`, `AzureOptions` and `GitHubOptions`);
-turn it off only for trusted input. An empty `RootFolder` turns it off too: the file-system identifiers are then
-paths, relative to the working directory or absolute, so set one whenever an identifier comes from a user.
+turn it off only for trusted input. A file-system service with `Contained = true` and an empty `RootFolder` (a
+missing configuration key) throws `InvalidOperationException` on its first use; with `Contained = false` an empty
+root makes every identifier a path, relative to the working directory or absolute.
 
 ### Converting between identifier and absolute URI
 
@@ -270,7 +273,7 @@ var communicator = new SftpCommunicator(new SftpConfig
     UserName           = "deploy",
     Password           = configuration["Sftp:Password"],
     ContainerName      = "/home/deploy/files",
-    HostKeyFingerprint = "SHA256:ohD8VZEXGWo6Ez8GSEJQ9WpafgLFsOfLOtGGQCQo6Og"   // the key type the server negotiates: ssh-keyscan sftp.example.com | ssh-keygen -lf - lists one per type
+    HostKeyFingerprint = "SHA256:ohD8VZEXGWo6Ez8GSEJQ9WpafgLFsOfLOtGGQCQo6Og"   // required: from the server, ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 });
 
 var service = new SftpService(communicator);
@@ -282,11 +285,14 @@ var service = new SftpService(communicator);
 | `Port` | `int` | `22` | SSH port |
 | `UserName` | `string` | *(required)* | Login username |
 | `Password` | `string?` | `null` | Login password |
-| `HostKeyFingerprint` | `string?` | `null` | The server's SHA-256 host key fingerprint, as `ssh-keygen -lf` prints it. A server presenting another key is refused. Left empty, **any host key is accepted**, so an impersonating server goes unnoticed |
+| `HostKeyFingerprint` | `string?` | `null` | The server's SHA-256 host key fingerprint, as `ssh-keygen -lf` prints it (`SHA256:` and 43 characters), or several separated by commas: one per key type, or the old and the new key while it is replaced. Checked on every key exchange before the password is sent: a server presenting another key is refused with an `SshConnectionException` naming the key it presented. **Left empty or blank, the communicator does not connect** (`InvalidOperationException`) unless `AllowAnyHostKey` is set; a value that is not a SHA-256 fingerprint throws `ArgumentException` when the communicator is created. Read when the communicator is created |
+| `AllowAnyHostKey` | `bool` | `false` | Connect without checking the host key when no fingerprint is set: any server answering at the address receives the password. Logs a warning once per communicator created with an `ILogger<SftpCommunicator>`, and says nothing without one. A configured fingerprint is checked whatever this is. Read when the communicator is created |
 | `ContainerName` | `string?` | `"/"` | Remote base directory |
 | `Contained` | `bool` | `true` | Reject identifiers that escape `ContainerName` |
 
 > `SftpCommunicator` holds a single persistent connection. Dispose it on application shutdown.
+
+> **The host key fingerprint.** Get it from the server itself, or from its administrator over a channel you already trust: `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server prints it. The server has one key file per key type and SSH.NET picks the type: the Ed25519 key if the server has one, else ECDSA, else RSA, so configure that key's fingerprint, or the fingerprints of all of them separated by commas. `ssh-keyscan sftp.example.com | ssh-keygen -lf -` reads it over the network, which only helps when that network can be trusted. When a connection is refused for another key, confirm the new fingerprint the same way rather than copying it from the error: a replaced key and an impersonating server look the same from the client.
 
 ---
 
@@ -306,26 +312,31 @@ var service = new GitHubService(
     }),
     jsonSerializer
 );
+
+// another branch, tag or commit is named in code, never in an identifier: reads go to it and writes commit to it
+GitHubService archive = service.WithRef("archive");
 ```
 
 Every communicator sends through a connection pool the package shares, and every request carries its own headers, the token included.
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `Uri` | `string` | GitHub API repository endpoint (`https://api.github.com/repos/{owner}/{repo}`), owner and repo cased as GitHub spells them: another casing turns the identifiers `List` returns into full URLs that `Contained` refuses |
+| `Uri` | `string` | GitHub API repository endpoint (`https://api.github.com/repos/{owner}/{repo}`) |
 | `Key` | `string?` | Personal Access Token (required for writes and private repos) |
 | `UserAgent` | `string?` | `User-Agent` header — GitHub requires a non-empty value |
-| `Branch` | `string` | Branch used for writes (default `"main"`) |
+| `Branch` | `string` | Branch `Save`/`Move`/`Delete` commit to (default `"main"`); reads take the repository's default branch |
 | `CommitMessage` | `string?` | Commit message for `Save`/`Delete` (default: auto-generated) |
 | `ContentPath` | `string?` | Sub-path within the repository used as `Root` |
 | `Contained` | `bool` | Reject identifiers that escape `Root` (default `true`) |
+| `AllowRefInIdentifier` | `bool` | Let a read name its branch, tag or commit as `?ref={ref}` at the end of the identifier (default `false`); writes never take one |
 
 Fully implements `IFileService` — `Save`/`Move`/`Delete` create commits on `Branch`, so it's not suited for high-frequency writes.
 A file over 1 MB, whose content the contents API leaves out, is read from its git blob in a second request (GitHub stores
 files up to 100 MB). Such a read is held in memory whole, more than once over while it reads, and
 throws `TaskCanceledException` when it takes longer than `HttpClient`'s 100-second timeout, as every request does: a
-100 MB file needs about 8 Mbit/s. An identifier ending in `?ref={branch}` reads and writes that branch instead, so a file name cannot hold a `?`; a `#` is
-part of the name.
+100 MB file needs about 8 Mbit/s.
+
+An identifier is a path below `Root` and nothing else: one holding a `?` is refused with `UnauthorizedAccessException` before any request, as one leaving `Root` is, and `List` hands out paths. Reads take the repository's default branch, and a write reads the sha it replaces from `Branch`, the branch it commits to. `WithRef(gitRef)` returns a service on the same repository that reads the given branch, tag or commit and commits to it (GitHub accepts a write to a branch only); a second communicator with another `Branch` does the same for writes. `AllowRefInIdentifier = true` lets a read name its ref as `?ref={ref}` at the end of the identifier, once and with a valid ref name, any other query refused; every ref the token can read, history included, is then open to whoever chooses the identifier, so leave it off where an identifier comes from a request. A write naming a ref is refused either way; `WithRef` and `AllowRefInIdentifier` take a ref of letters, digits, `.`, `_`, `-` and `/`, and identifiers `List` hands out under such a ref carry it escaped (`sub/b.txt?ref=feature%2Fx`), folders included. An entry is addressed by the name the repository stores, as one path segment: `List` writes a `?`, `#`, `%` or `\` in a name as `%3F`, `%23`, `%25` or `%5C`, and an identifier written by hand does the same (a `#` written as it is is part of the name too), so every identifier `List` hands out reads, lists and deletes that entry and no other. Whitespace at the end of an identifier is not part of it: `"a.txt "` addresses `a.txt`, on every call.
 
 ## ZIP / Compression
 
@@ -385,8 +396,35 @@ An entry is named after the file's `Identifier` (its `FileName` when there is no
 as the ZIP format requires, so an archive made on Windows unzips into the same folders on Linux and macOS.
 `Unzip` reads a `\` in an entry name as a separator too.
 
-Neither `ZipUtility.Unzip` nor `ZipFileService` caps what an archive unpacks to. For one from an untrusted source, such
-as an upload, use `ZipManager` with `MaxUnzippedSize` ([Compression](https://regira.github.io/Regira-Packages/src/Common.IO.Storage/docs/compression.html)).
+Every archive the library reads is held to `ArchiveLimits` (`Regira.IO.Compression`): at most 10,000 entries,
+1 GiB an entry, in all 512 MiB read into memory (`ArchiveLimits.InMemory`) or 2 GiB extracted to a folder
+(`ArchiveLimits.Default`), and at most 100 times the compressed size, for an entry past 1 MiB and for the archive as
+a whole past 1 MiB. The bytes are counted as they are inflated (an archive open for update is also held to an
+entry's declared size before the entry is opened), and a read past a limit throws `InvalidDataException` naming the
+limit (`ArchiveLimits.MaxTotalLength`, say): answer it with a 400, as for a file that is not a zip. Entries that share
+their compressed bytes, which no ZIP writer produces, are refused whatever the limits. `ZipUtility.Unzip`,
+`ZipFileService` and `ZipManager` check all of this; `ExtractFiles`, given a `ZipArchive` or its entries, does not
+know the archive's length, so it holds the entries against their declared compressed sizes and cannot see shared
+bytes: prefer `Unzip` for an upload. Each takes an `ArchiveLimits` for a source that needs more
+(`ZipFileServiceFactory.Create`, or `ZipFileCommunicator.Limits`); `ZipManager` takes one as `Limits`. Writing over an
+existing entry replaces it without reading it, keeping its Unix mode and comment; its time becomes now and it moves to the end of the archive. A refused extraction to a folder removes the file it was writing; the
+files extracted before it stay. A nested archive comes back as an entry like any other, unopened.
+
+The ratio refuses some legitimate archives: an uncompressed scan (a 300 dpi A4 page as BMP or TIFF packs about 870
+times) and a sparse database or disk file (100 times and more); text, logs, CSV and Office XML stay under 30 times.
+Raise the limit for a source that holds them:
+
+```csharp
+using Regira.IO.Compression;   // ArchiveLimits, in Regira.Common
+
+var upload = new BinaryFileItem { Bytes = [] };
+// an archive of uncompressed scans: a higher ratio, and more in memory; every other limit keeps its default
+var limits = ArchiveLimits.InMemory;
+limits.MaxCompressionRatio = 1_000;
+limits.MaxTotalLength = 2L << 30;
+using var items = ZipUtility.Unzip(upload, limits);
+using var browsed = new ZipFileServiceFactory().Create(upload, null, limits);
+```
 
 On .NET 11, reading an entry to its end checks the entry against the CRC-32 its archive records. This applies to
 `ZipUtility.Unzip`, `ExtractFiles` and `ZipFileService.GetBytes`, which throw `InvalidDataException` for a damaged

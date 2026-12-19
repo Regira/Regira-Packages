@@ -48,11 +48,13 @@ Regira Entities reads the key once, when the application starts, and logs what i
 | No key | Warning: the Community and Commercial terms in one line | Information | Degraded |
 | The key expired before this release was built | Warning: renew to use this release | Information | Degraded |
 | A lifetime key for another major version | Warning: the key covers its own major | Information | Degraded |
+| A trial key | Warning: a trial key grants no license | Information | Degraded |
 | A key that cannot be read (format or signature) | Error when the host starts, then as *No key* | The same | Degraded |
 
 - A Production warning is logged when the host starts and again every 24 hours while it runs.
 - Outside Production the health check is Healthy whatever the key state; its data still carries the state.
 - A key that does not cover `regira.entities`, such as a Services-only key, counts as *No key* here.
+- A trial key grants no license for Regira Entities, whatever its expiry date: evaluation needs no key.
 - When several keys are registered, Regira Entities uses one that covers this release, preferring a Commercial key, then
   a Community key, then the latest expiry date.
 - The startup also logs the registrations under the category `Regira.Entities`, as information:
@@ -99,9 +101,9 @@ services.UseRegira(licenseKey);      // pass keys explicitly
 ```
 
 `Version` is the major version in the key, which binds only a lifetime key: `any` for a key without a version, `unreadable` for a version that
-cannot be read. From two weeks before a key's expiry date, `UseRegira` adds a reminder on the console. A key it cannot
-read is left out, as if it were not registered: `UseRegira` writes why on the console's error stream and logs it as an
-error when the host starts. The key itself is never written.
+cannot be read. From two weeks before a key's expiry date, `UseRegira` adds a reminder on the console, except for a
+trial key that names only Regira Entities. A key it cannot read is left out, as if it were not registered: `UseRegira`
+writes why on the console's error stream and logs it as an error when the host starts. The key itself is never written.
 
 ## The health check
 
@@ -118,10 +120,10 @@ In Production it reports **Healthy** when a registered key covers the running re
 other environment reports **Healthy**, as only Production warns (a host without an `IHostEnvironment` counts as
 Production). It is never Unhealthy, so an orchestrator or a load balancer never restarts or removes an instance over its
 license. The check is named `regira-license`. Its description is the license line from the log, and its data carries
-`state` (`Missing`, `Expired`, `Valid`, …), plus `tier` and `expiresAt` when the key has them. ASP.NET Core's default
-writer prints only the overall status: give `MapHealthChecks` a `ResponseWriter` to show them, on an endpoint kept off
-public access (`.RequireAuthorization()`, or a second endpoint beside an anonymous one that shows the status alone). A
-name and tags are optional: `AddRegiraLicense("license", tags: ["ready"])`.
+`state` (`Missing`, `Expired`, `NotAccepted` for a trial key, `Valid`, …), plus `tier` and `expiresAt` when the key has
+them. ASP.NET Core's default writer prints only the overall status: give `MapHealthChecks` a `ResponseWriter` to show
+them, on an endpoint kept off public access (`.RequireAuthorization()`, or a second endpoint beside an anonymous one
+that shows the status alone). A name and tags are optional: `AddRegiraLicense("license", tags: ["ready"])`.
 
 ## Hosted services and the MCP server
 
@@ -142,6 +144,10 @@ change. `Regira.Office.Clients`, the client for the hosted Office API, is Apache
   packages. A missing or lapsed key in Production is a log warning and a Degraded health check.
 - **Do I need a key for development, tests or CI?** No, nor a license: evaluation, development and tests are free for
   everyone. Outside Production a missing key is an information line.
+- **I have a trial key.** It grants no license for Regira Entities and nothing needs it: evaluation, development and
+  tests are free without a key. In Production it logs the warning and the health check is Degraded, as without a key;
+  register a Community or a Commercial key there. On 6.6.3 and earlier a trial key lifts the registration limit until
+  it expires, and 6.7.0 reads a trial key that was still running when it was built as a key that covers it.
 - **What happens when a key expires?** The releases built before the expiry date stay covered. Renew at
   [regira.com/licensing](https://regira.com/licensing) to use the releases built after it.
 - **I run 6.6.3 or earlier.** Those releases enforce the terms they shipped with: up to 5 simple and 2 complex entity

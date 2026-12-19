@@ -15,7 +15,9 @@ public interface IStorageFile : INamedFile
     string? Identifier { get; set; }
 
     /// <summary>
-    /// The full path/Uri for this file
+    /// The full path/Uri for this file. Left out of System.Text.Json both ways, as on <c>BinaryFileItem</c>, so a value
+    /// typed as this interface (or <c>IBinaryFile</c>, <c>ITextFile</c>) does not show where a file is kept either.
     /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     string? Path { get; set; }
 }

@@ -1,4 +1,5 @@
 ﻿using Regira.IO.Abstractions;
+using Regira.IO.Compression;
 using Regira.IO.Extensions;
 using Regira.IO.Models;
 using Regira.IO.Storage.Abstractions;
@@ -15,16 +16,65 @@ public class ZipFileService(ZipFileCommunicator communicator) : IFileService, ID
     protected IMemoryFile SourceFile
         => _sourceFile ??= new MemoryStream();
     private ZipArchive? _zipArchive;
+    // the archive's reads, held to the communicator's limits: an entry is inflated into memory as it is first opened
+    private ArchiveReadBudget _budget = new(communicator.Limits ?? ArchiveLimits.InMemory);
+    private readonly HashSet<ZipArchiveEntry> _opened = [];
     protected ZipArchive ZipArchive
-        => _zipArchive ??= (communicator.SourceFile ?? SourceFile)
-                .ToBinaryFile($"{Guid.NewGuid()}.zip")
-                .ToZipArchive();
+        => _zipArchive ??= OpenArchive();
+
+    private ZipArchive OpenArchive()
+    {
+        var stream = (communicator.SourceFile ?? SourceFile)
+            .ToBinaryFile($"{Guid.NewGuid()}.zip")
+            .GetStream() ?? throw new Exception("Could not retrieve stream");
+        // held as a whole to the ratio against the archive's own length; entries that share their bytes, and too many
+        // entries, are refused before the central directory is parsed
+        _budget = new ArchiveReadBudget(communicator.Limits ?? ArchiveLimits.InMemory, stream.CanSeek ? stream.Length : 0);
+        if (stream.CanSeek && stream.Length > 0)
+        {
+            _budget.CheckZipLayout(stream);
+        }
+        var archive = new ZipArchive(stream, ZipArchiveMode.Update, true);
+        try
+        {
+            _budget.CheckEntryCount(archive.Entries.Count);
+        }
+        catch
+        {
+            archive.Dispose();
+            throw;
+        }
+        return archive;
+    }
+
+    // the archive is open for update, so an entry is inflated whole as it opens, at its declared size and never past it:
+    // that size is held to the limits before the first open
+    private Stream Open(ZipArchiveEntry entry)
+    {
+        if (_opened.Add(entry))
+        {
+            var (length, compressedLength) = ZipUtility.DeclaredLengths(entry);
+            try
+            {
+                _budget.ReserveDeclared(length, compressedLength);
+            }
+            catch
+            {
+                _opened.Remove(entry);
+                throw;
+            }
+        }
+        return entry.Open();
+    }
 
     public Task<bool> Exists(string identifier) => Task.FromResult(ZipArchive.Find(identifier) != null);
+    /// <inheritdoc/>
+    /// <exception cref="InvalidDataException">The entry, or the entries read so far, pass one of the
+    /// <see cref="ZipFileCommunicator.Limits"/></exception>
     public Task<Stream?> GetStream(string identifier)
     {
         var entry = ZipArchive.Find(identifier);
-        return Task.FromResult(entry?.Open());
+        return Task.FromResult(entry == null ? null : Open(entry));
     }
     public async Task<byte[]?> GetBytes(string identifier)
     {
@@ -53,7 +103,7 @@ public class ZipFileService(ZipFileCommunicator communicator) : IFileService, ID
         }
         catch (InvalidOperationException)
         {
-            using var stream = entry.Open();
+            using var stream = Open(entry);
             length = stream.Length;
         }
         return Task.FromResult<StoredFileInfo?>(new StoredFileInfo(length, entry.LastWriteTime.UtcDateTime));
@@ -149,7 +199,13 @@ public class ZipFileService(ZipFileCommunicator communicator) : IFileService, ID
             return Task.CompletedTask;
         }
 
-        var file = entry.ToBinaryFile();
+        var copy = new MemoryStream();
+        using (var stream = Open(entry))
+        {
+            stream.CopyTo(copy);
+        }
+        copy.Position = 0;
+        var file = copy.ToBinaryFile();
         file.Identifier = targetIdentifier;
         ZipArchive.AddFile(file);
 

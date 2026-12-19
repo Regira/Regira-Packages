@@ -54,8 +54,8 @@ internal class EntityLicenseValidator
     /// <summary>
     /// What the best registered key for <c>regira.entities</c> makes of this release, read once: the keys do not
     /// change once the container is built. A key that covers the release wins over one that does not, then a
-    /// Commercial key over a Community key over a free one, then the key that expires last. Without a signed key the
-    /// state is <see cref="LicenseState.Missing"/>.
+    /// Commercial key over a Community key over a free or trial one, then the key that expires last. A trial key
+    /// covers no release. Without a signed key the state is <see cref="LicenseState.Missing"/>.
     /// </summary>
     internal LicenseStatus GetStatus(IEnumerable<License> licenses, DateTimeOffset? now = null)
         => _status ??= Resolve(licenses, now ?? DateTimeOffset.UtcNow);
@@ -76,9 +76,10 @@ internal class EntityLicenseValidator
     }
 
     // Community is a paid tier to IsPaid (it is named and not "free"), and it never expires, so without its own rank
-    // it would outrank a Commercial key on expiry alone.
+    // it would outrank a Commercial key on expiry alone. A trial is paid to IsPaid too and grants no license, so
+    // among keys that do not cover the release, a lapsed Commercial key is the one reported.
     private static int Rank(License license)
-        => !license.IsPaid ? 0
+        => !license.IsPaid || LicenseDefaults.IsTrialTier(license.Tier) ? 0
             : string.Equals(license.Tier, "community", StringComparison.OrdinalIgnoreCase) ? 1
             : 2;
 

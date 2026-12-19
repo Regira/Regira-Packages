@@ -4,6 +4,7 @@ using Regira.IO.Abstractions;
 using Regira.IO.Extensions;
 using Regira.IO.Models;
 using Regira.IO.Storage.Compression;
+using Regira.IO.Utilities;
 using System.Net.Http.Json;
 using System.Xml.Linq;
 using Regira.Invoicing.Peppol;
@@ -26,7 +27,7 @@ public class FileManager(IHttpClientFactory clientFactory) : IFileManager
 
     public async Task<FileDto?> GetFileAsync(string identifier)
     {
-        var url = $"{Path}/{identifier}";
+        var url = $"{Path}/{BillitUrl.Segment(identifier)}";
         var item = await _client.GetFromJsonAsync<FileDto>(url);
         if (item != null)
         {
@@ -59,7 +60,8 @@ public class FileManager(IHttpClientFactory clientFactory) : IFileManager
                     return null;
                 }
 
-                var fileName = (string?)embedded.Attribute("filename") ?? "unknown";
+                // a name the document's sender chose: a file name only, never a path
+                var fileName = SafeFileNames.ToFileName((string?)embedded.Attribute("filename"), "document");
                 var contentType = (string?)embedded.Attribute("mimeCode") ?? "application/octet-stream";
                 var base64 = (string?)embedded ?? string.Empty;
 

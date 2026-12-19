@@ -22,8 +22,11 @@ public abstract class MongoDbRepositoryBase<TEntity>(
     protected internal IMongoCollection<BsonDocument> Collection => _collection ??= Database.GetCollection<BsonDocument>(_collectionName);
 
 
+    /// <summary>The row with id <paramref name="o"/>, or <c>null</c>.</summary>
+    /// <exception cref="ArgumentException"><paramref name="o"/> is <c>null</c> or empty: there is no row to name.</exception>
     public async Task<TEntity?> Details(object o)
     {
+        ThrowIfNoId(o, nameof(o));
         return (await List(new { id = o })).SingleOrDefault();
     }
     public async Task<IEnumerable<TEntity>> List(object? o = null)
@@ -48,12 +51,18 @@ public abstract class MongoDbRepositoryBase<TEntity>(
         return Collection.CountDocumentsAsync(filter);
     }
 
+    /// <summary>Inserts <paramref name="item"/> when it has no id, or no row has its id; replaces that row otherwise.</summary>
+    /// <exception cref="ArgumentException">The id is empty.</exception>
     public virtual async Task<long> Save(TEntity item)
     {
         var content = Serializer.Serialize(item);
         var bson = BsonDocument.Parse(content);
 
         var itemId = getIdFunc(item);
+        if (itemId != null)
+        {
+            ThrowIfNoId(itemId, nameof(item));
+        }
         if (itemId == null)
         {
             await Collection.InsertOneAsync(bson, new InsertOneOptions());
@@ -78,13 +87,26 @@ public abstract class MongoDbRepositoryBase<TEntity>(
 
         return result.ModifiedCount;
     }
+    /// <summary>Deletes the row with the id of <paramref name="item"/>.</summary>
+    /// <exception cref="ArgumentException">The item has no id, or an empty one: without one the filter would be empty,
+    /// which matches the first row of the collection.</exception>
     public virtual async Task<long> Delete(TEntity item)
     {
         var itemId = getIdFunc(item);
+        ThrowIfNoId(itemId, nameof(item));
         var filter = GetFilter(DictionaryUtility.ToDictionary(new { id = itemId }));
         var result = await Collection.DeleteOneAsync(filter, new DeleteOptions());
 
         return result.DeletedCount;
+    }
+
+    // a call that names one row by its id: without one, the filter would match the first row of the collection, or all
+    private static void ThrowIfNoId(object? id, string paramName)
+    {
+        if (id == null || string.IsNullOrEmpty(id.ToString()))
+        {
+            throw new ArgumentException("An id is required: without one the call would apply to the first row of the collection.", paramName);
+        }
     }
 
     protected internal virtual TEntity Convert(BsonDocument bson)

@@ -30,7 +30,8 @@ public static class ServiceCollectionExtensions
     /// Parses and registers each Regira license key as a singleton, writing its settings to the console and, once the
     /// host starts, to the <c>Regira.Licensing</c> logger, so a file sink holds the line too.
     /// A key that expires within <see cref="LicenseValidator.RenewalReminderPeriod"/> additionally writes a renewal
-    /// reminder to the console. A key that cannot be read (a malformed key or one whose signature does not verify)
+    /// reminder to the console, unless it is a trial key for Regira Entities alone, which grants no license to renew.
+    /// A key that cannot be read (a malformed key or one whose signature does not verify)
     /// never throws: it writes an error to the console's error stream and the logger, and counts as no key.
     /// A null or empty key registers a free-tier <see cref="License"/> with the default limits from
     /// <see cref="LicenseDefaults"/>; calling with no keys registers nothing.
@@ -66,7 +67,7 @@ public static class ServiceCollectionExtensions
             Console.WriteLine($"[Regira] License — Customer: {customerId} | Products: {products} | Version: {version} | Issued: {issuedAt} | Expires: {expiresAt} | Limits: {limits}");
 
             var now = DateTimeOffset.UtcNow;
-            if (LicenseValidator.IsExpiringSoon(license, now))
+            if (LicenseValidator.IsExpiringSoon(license, now) && !IsEntitiesTrial(license))
             {
                 // Standard output on purpose: collectors file stderr as error level, and a healthy application
                 // with days left on its key should not start with an error line.
@@ -83,6 +84,14 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// A trial key that names no product but Regira Entities. It grants no license there, so nothing about it is
+    /// renewed; a trial key that also names a hosted product keeps its reminder.
+    /// </summary>
+    private static bool IsEntitiesTrial(License license)
+        => LicenseDefaults.IsTrialTier(license.Tier)
+            && license.Products.All(p => string.Equals(p, LicenseDefaults.Products.Entities, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The error line for a key that could not be read. Never quotes the key itself.</summary>
     private static string DescribeUnreadableKey(LicenseException ex)

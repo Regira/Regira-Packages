@@ -44,14 +44,19 @@ public async Task<string> StartCheckout(Order order)
 
 <!-- no-compile -->
 ```csharp
-// Mollie posts the payment id as the form field "id"; WebHook reads the payment back from Mollie
+// Mollie posts the payment id as the form field "id"; WebHook reads the payment back from Mollie.
+// Mollie may call more than once for one payment: the handler is safe to repeat.
 [HttpPost("checkout/webhook")]
 public async Task<IActionResult> Webhook([FromForm] string id)
 {
     await _paymentService.WebHook(id, async p =>
     {
-        if (p?.Status == PaymentStatus.Paid)
-            await _orderService.MarkPaid(p.Metadata!["orderId"]!.ToString()!);
+        // anyone can post an id here: trust only what Mollie answers for it, and only for the order that payment belongs to
+        if (p?.Status != PaymentStatus.Paid) return;
+        var order = await _orderService.FindByPaymentId(p.Id!);           // the id Save set, stored with the order
+        if (order == null || order.IsPaid) return;                       // unknown, or a repeated call: nothing to do
+        if (p.Amount != order.Total || p.Currency != order.Currency) return; // not the amount asked for: leave it for review
+        await _orderService.MarkPaid(order.Number);                      // MarkPaid sets IsPaid only if still unpaid
     });
     return Ok();
 }

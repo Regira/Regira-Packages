@@ -16,6 +16,8 @@ public class QRCodeService : IQRCodeService
 {
     public Task<IImageFile> Create(QRCodeInput input, CancellationToken cancellationToken = default)
     {
+        // the library sizes its bitmap from the input: held to ImageLimits.MaxPixels before it allocates
+        Regira.Media.Drawing.Utilities.ImageLimits.EnsureWithinLimit(input.Size, nameof(input));
         var moduleSize = 4;
 
         var encoder = new QRCodeEncoder

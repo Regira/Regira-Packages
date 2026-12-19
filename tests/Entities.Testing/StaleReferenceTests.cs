@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Regira.Entities.Attributes;
 using Regira.Entities.DependencyInjection.Extensions;
 using Regira.Entities.Models.Abstractions;
 using Regira.Entities.Services.Abstractions;
@@ -57,8 +58,19 @@ public class StaleReferenceTests
         public string? Text { get; set; }
     }
 
+    /// <summary>A ticket whose status is declared as written with it.</summary>
+    public class WrittenTicket : IEntity<int>
+    {
+        public int Id { get; set; }
+        public string? Subject { get; set; }
+        public int StatusId { get; set; }
+        [WriteNested]
+        public Status? Status { get; set; }
+    }
+
     public class DeskContext(DbContextOptions<DeskContext> options) : DbContext(options)
     {
+        public DbSet<WrittenTicket> WrittenTickets => Set<WrittenTicket>();
         public DbSet<Status> Statuses => Set<Status>();
         public DbSet<Person> People => Set<Person>();
         public DbSet<Ticket> Tickets => Set<Ticket>();
@@ -97,6 +109,7 @@ public class StaleReferenceTests
         services.UseEntities<DeskContext>(o => o.UseDefaults())
             .For<Status>()
             .For<Person>()
+            .For<WrittenTicket>(e => e.Includes((query, _) => query.Include(x => x.Status)))
             .For<Ticket>(e => e
                 .Related(x => x.Notes)
                 .Includes((query, _) => query
@@ -266,7 +279,7 @@ public class StaleReferenceTests
     }
 
     [Test]
-    public async Task Rows_Of_Separate_Reads_Sharing_A_Principal_Cannot_Be_Modified_In_One_Save()
+    public async Task Rows_Of_Separate_Reads_Sharing_A_Principal_Are_Modified_In_One_Save()
     {
         // each Details call allocates its own instance of the shared Open status
         using var scope = _sp.CreateScope();
@@ -279,11 +292,41 @@ public class StaleReferenceTests
         second.Subject = "Scanner, floor 2";
         await service.Modify(first);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        // the write reduces the undeclared Status reference to its key, so the second instance is never tracked
+        await service.Modify(second);
+        await service.SaveChanges();
+
+        using var readScope = _sp.CreateScope();
+        var reader = readScope.ServiceProvider.GetRequiredService<IEntityService<Ticket, int>>();
+        var firstStored = (await reader.Details(_ticketId))!;
+        var secondStored = (await reader.Details(_otherTicketId))!;
+        Assert.Multiple(() =>
         {
-            await service.Modify(second);
-            await service.SaveChanges();
+            Assert.That(firstStored.Subject, Is.EqualTo("Printer, floor 2"));
+            Assert.That(secondStored.Subject, Is.EqualTo("Scanner, floor 2"));
         });
+    }
+
+    // Through a navigation declared as written with the entity, each read's copy of the shared row is attached.
+    [Test]
+    public async Task Rows_Of_Separate_Reads_Sharing_A_Principal_Through_WriteNested_Throw_On_The_Second()
+    {
+        using (var seed = _sp.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<DeskContext>();
+            db.WrittenTickets.AddRange(new WrittenTicket { Id = 1, Subject = "Printer", StatusId = _open }, new WrittenTicket { Id = 2, Subject = "Scanner", StatusId = _open });
+            await db.SaveChangesAsync();
+        }
+
+        using var scope = _sp.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<IEntityService<WrittenTicket, int>>();
+        var first = (await service.Details(1))!;
+        var second = (await service.Details(2))!;
+        Assert.That(first.Status, Is.Not.SameAs(second.Status));
+        await service.Modify(first);
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => service.Modify(second));
+        Assert.That(refused!.Message, Does.Contain("already being tracked"));
     }
 
     [Test]

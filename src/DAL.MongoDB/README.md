@@ -92,12 +92,14 @@ CRUD methods:
 
 <!-- no-compile -->
 ```csharp
-Task<TEntity?>             Details(object id)
+Task<TEntity?>             Details(object id)     // ArgumentException for a null or empty id
 Task<IEnumerable<TEntity>> List(object? searchObject = null)
 Task<long>                 Count(object? searchObject = null)   // the documents GetFilter matches, without paging
-Task<long>                 Save(TEntity item)     // inserted (1) or modified count
-Task<long>                 Delete(TEntity item)   // deleted count
+Task<long>                 Save(TEntity item)     // inserted (1) or modified count; no id inserts, an empty id throws ArgumentException
+Task<long>                 Delete(TEntity item)   // deleted count; ArgumentException for a null or empty id
 ```
+
+`Details`, `Delete` and a `Save` that names an id need a real one: a null or empty id would leave the filter empty, which matches the first document of the collection, so they throw `ArgumentException` before reaching the server.
 
 ## MongoBackupService / MongoRestoreService
 
@@ -121,7 +123,7 @@ await new MongoRestoreService(options, processHelper).Restore(backup);
 
 ### Authentication
 
-The connection reaches the tool in a temporary YAML file it reads through `--config`, deleted again once the tool has run: the URI — username, `authSource` for `AuthenticationDatabase`, `tls=true` for `UseSecure`, and every `UriOptions` entry — and the password beside it. The tools take both on the command line as well, but a command line is readable by every other process on the machine for as long as the dump runs, and a URI can carry secrets of its own (`tlsCertificateKeyFilePassword`, an `AWS_SESSION_TOKEN` in `authMechanismProperties`). They accept the password nowhere else, reading no environment variable and answering their interactive prompt from the console rather than from stdin. The debug log names the host and the database, and nothing else of the URI.
+The connection reaches the tool in a temporary YAML file it reads through `--config`, deleted again once the tool has run: the URI — username, `authSource` for `AuthenticationDatabase`, `tls=true` for `UseSecure`, and every `UriOptions` entry — and the password beside it. The tools take both on the command line as well, but a command line is readable by every other process on the machine for as long as the dump runs, and a URI can carry secrets of its own (`tlsCertificateKeyFilePassword`, an `AWS_SESSION_TOKEN` in `authMechanismProperties`). They accept the password nowhere else, reading no environment variable and answering their interactive prompt from the console rather than from stdin. The debug log names the host and the database, and nothing else of the URI. The file has a random name in the temporary folder, is created new (a file or link already at that path fails the backup), and is readable by this account only from the moment it exists: mode 0600 on Linux and macOS, an access list naming this account alone, with nothing inherited from the folder, on Windows. An administrator or root can still read it while the tool runs.
 
 A `Password` without a `Username` is refused with an `ArgumentException`: there is nothing to authenticate as. So is a `Username` without a `Password`, which would leave the tool waiting at its prompt — unless `UriOptions` names an `authMechanism` that needs no password (`MONGODB-X509`, `MONGODB-AWS`, `GSSAPI`, `MONGODB-OIDC`).
 

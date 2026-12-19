@@ -57,6 +57,16 @@ Task<ISendInvoiceResult>   Send(params string[] ids);    // send by IDs
 Task<ISendInvoiceResult>   Send(IInvoice input);          // creates the invoice, then sends it
 ```
 
+### Peppol inbox
+
+`IPeppolManager.List(company)` lists the inbox; `EnrichList(items)` adds each item's sender and file. An item whose
+file cannot be read (a malformed document, or an answer `404`, `410` or `422` for that file) comes back with `File`
+null and the reason in `FileError`, and the listing goes on with the next item. A failure of every document (no
+connection, `401`, `403`, `429`, a `5xx`) or a cancellation throws and ends the listing. `IFileManager.GetDocuments(file)` returns the documents a
+Peppol file embeds; each one's `FileName` is a file name only (its last segment, without characters a file name cannot
+hold), whatever the sender wrote. Identifiers and search terms passed to the managers are sent as one escaped URL
+segment or query value.
+
 ---
 
 ## UblSharp — UBL Conversion

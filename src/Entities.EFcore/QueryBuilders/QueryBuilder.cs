@@ -67,6 +67,14 @@ public class QueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes>(
     where TIncludes : struct, Enum
 {
     readonly ILogger? _logger = loggerFactory?.CreateLogger<QueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes>>();
+    private static readonly EntityQueryOptions DefaultQueryOptions = new();
+
+    /// <summary>
+    /// The query options <c>UseEntities()</c> configured, of which <see cref="SortByList"/> reads
+    /// <see cref="EntityQueryOptions.MaxSortValues"/>. The registrations of <c>AddDefaultQueryBuilder</c> and
+    /// <c>UseQueryBuilder&lt;T&gt;()</c> set it, for a derived builder too; a builder constructed without it uses the defaults.
+    /// </summary>
+    public EntityQueryOptions? QueryOptions { get; set; }
 
     // Which global filters apply to TEntity, deduplicated to one variant per family (preferring the one
     // whose key matches TSearchObject). Stable for this closed generic type, so resolved once.
@@ -126,8 +134,17 @@ public class QueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes>(
 
     public virtual IQueryable<TEntity> SortBy(IQueryable<TEntity> query, IList<TSearchObject?>? so, TSortBy? sortBy, TIncludes? includes)
         => sortedQueryBuilder?.SortBy(query, sortBy) ?? query;
+    /// <summary>
+    /// Applies <see cref="SortBy"/> once per value, left to right; no value applies it once with <c>null</c>.
+    /// </summary>
+    /// <exception cref="EntityInputException">
+    /// <paramref name="sortByList"/> holds more than <see cref="EntityQueryOptions.MaxSortValues"/> values: each adds an
+    /// ordering call to the query, and a long list overflows the stack that translates it. The error is keyed
+    /// <c>sortBy</c> and its args carry <c>max</c>.
+    /// </exception>
     public virtual IQueryable<TEntity> SortByList(IQueryable<TEntity> query, IList<TSearchObject?>? so, IList<TSortBy>? sortByList, TIncludes? includes)
     {
+        (QueryOptions ?? DefaultQueryOptions).ThrowIfTooManySortValues<TEntity>(sortByList?.Count);
         if (sortByList?.Any() != true)
         {
             return SortBy(query, so, null, includes);

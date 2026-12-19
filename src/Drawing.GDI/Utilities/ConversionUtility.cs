@@ -71,11 +71,11 @@ public static class ConversionUtility
 
         if (file.HasStream())
         {
-            return Image.FromStream(file.Stream!);
+            return GdiUtility.Load(file.Stream!);
         }
 
         using var stream = new MemoryStream(file.GetBytes()!);
-        return Image.FromStream(stream);
+        return GdiUtility.Load(stream);
     }
 
     public static RegiraImageFormat ToImageFormat(this GdiImageFormat format)

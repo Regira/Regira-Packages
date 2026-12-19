@@ -41,7 +41,8 @@ IConfiguration configuration = new ConfigurationManager();
 services.AddApiKeyAuthentication()
         .AddInMemoryApiKeyAuthentication(new[]
         {
-            new ApiKeyOwner { OwnerId = "client-a", Key = "key-abc", Roles = ["read"] }
+            // a long random key per client, from a secret store; never a literal in the source
+            new ApiKeyOwner { OwnerId = "client-a", Key = Environment.GetEnvironmentVariable("CLIENT_A_API_KEY")!, Roles = ["read"] }
         });
 
 // From appsettings.json
@@ -54,7 +55,7 @@ services.AddApiKeyAuthentication()
 fields, so an object keyed by owner name throws `InvalidOperationException` at startup:
 ```json
 "ApiKeys": [
-  { "OwnerId": "client-a", "Key": "key-abc", "Roles": ["read", "write"] }
+  { "OwnerId": "client-a", "Roles": ["read", "write"] }
 ]
 ```
 

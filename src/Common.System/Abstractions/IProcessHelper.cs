@@ -7,7 +7,8 @@ public interface IProcessHelper
     /// Runs a command with extra environment variables set on the process.
     /// </summary>
     /// <param name="command">Command to run</param>
-    /// <param name="environment">Variables to add to the process environment</param>
+    /// <param name="environment">Variables to add to the process environment; a variable whose value is <c>null</c>
+    /// is removed from what the process inherits</param>
     /// <param name="waitForOutput">Capture stdout/stderr</param>
     /// <remarks>
     /// Use this for values that must not appear in the command itself — a password, say, which
@@ -25,7 +26,8 @@ public interface IProcessHelper
     /// Runs an executable with extra environment variables set on the process.
     /// </summary>
     /// <param name="filename">Executable to start</param>
-    /// <param name="environment">Variables to add to the process environment</param>
+    /// <param name="environment">Variables to add to the process environment; a variable whose value is <c>null</c>
+    /// is removed from what the process inherits</param>
     /// <param name="waitForOutput">Capture stdout/stderr</param>
     /// <param name="arguments">Arguments to pass to the executable</param>
     /// <remarks>

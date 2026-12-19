@@ -8,7 +8,7 @@ SFTP backend for [Regira IO.Storage](https://regira.github.io/Regira-Packages/sr
 <PackageReference Include="Regira.IO.Storage.SSH" Version="6.*" />
 ```
 
-Requires an SSH server with SFTP access; `SftpConfig` signs in with a username and password. Set its `HostKeyFingerprint` to the server's SHA-256 host key fingerprint (`ssh-keyscan <host> | ssh-keygen -lf -` lists one per key type: take the `SHA256:…` of the type the server negotiates) so a server presenting another key is refused: left empty, any host key is accepted.
+Requires an SSH server with SFTP access; `SftpConfig` signs in with a username and password. Set its `HostKeyFingerprint` to the server's SHA-256 host key fingerprint, read on the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) or obtained from its administrator. SSH.NET picks the key type, the Ed25519 key if the server has one, else ECDSA, else RSA, so give that key's fingerprint, or several separated by commas. It is checked before the password is sent, and a server presenting another key is refused. Without a fingerprint the communicator does not connect, unless `AllowAnyHostKey = true` opts out of the check knowingly. Both are read when the communicator is created.
 
 ## Documentation
 

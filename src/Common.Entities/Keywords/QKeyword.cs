@@ -7,9 +7,19 @@
 /// <see cref="StartsWith"/>, <see cref="EndsWith"/>, <see cref="Q"/>, <see cref="QW"/>).
 /// Match a raw column against the raw family and a normalized column against the normalized one —
 /// pairing them the other way compiles and silently matches nothing.
+/// <para>
+/// The LIKE patterns (the <c>StartsWith</c>, <c>EndsWith</c>, <c>Q</c> and <c>QW</c> members of both families) hold the
+/// keyword's own <c>%</c>, <c>_</c>, <c>[</c> and <c>\</c> escaped with <see cref="LikeEscape"/>, so a keyword matches
+/// those characters as text: pass <see cref="LikeEscape"/> as the escape character,
+/// <c>EF.Functions.Like(x.Title, kw.Q, QKeyword.LikeEscape)</c>. <see cref="Keyword"/>, <see cref="Trimmed"/> and
+/// <see cref="Normalized"/> are never escaped, for equality and <c>Contains</c>.
+/// </para>
 /// </remarks>
 public class QKeyword
 {
+    /// <summary>The escape character of the LIKE patterns: <c>\</c>.</summary>
+    public const string LikeEscape = "\\";
+
     /// <summary>
     /// Unmodified input
     /// </summary>

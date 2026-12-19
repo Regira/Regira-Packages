@@ -59,6 +59,7 @@ public static class ControllerExtensions
         where TIncludes : struct, Enum
     {
         SearchObjectListLimit.ThrowIfTooLong<TEntity, TSo>(so);
+        ctrl.QueryOptions().ThrowIfTooManySortValues<TEntity>(sortBy?.Length);
         return Ok(await ctrl.Sender().Send(new ListQuery<TEntity, TKey, TSo, TSortBy, TIncludes, TDto>(so, pagingInfo, includes, sortBy), ctrl.HttpContext.RequestAborted))!;
     }
 
@@ -83,6 +84,7 @@ public static class ControllerExtensions
         where TIncludes : struct, Enum
     {
         SearchObjectListLimit.ThrowIfTooLong<TEntity, TSo>(so);
+        ctrl.QueryOptions().ThrowIfTooManySortValues<TEntity>(sortBy?.Length);
         return Ok(await ctrl.Sender().Send(new SearchQuery<TEntity, TKey, TSo, TSortBy, TIncludes, TDto>(so, pagingInfo, includes, sortBy), ctrl.HttpContext.RequestAborted))!;
     }
 
@@ -95,7 +97,14 @@ public static class ControllerExtensions
     /// </summary>
     public static Task<ActionResult<SaveResult<TDto>>?> Save<TEntity, TKey, TDto, TInputDto>(this ControllerBase ctrl, TInputDto model, TKey? id = default)
         where TEntity : class, IEntity<TKey>
-        => ctrl.Write<TEntity, SaveResult<TDto>>(new SaveCommand<TEntity, TKey, TDto, TInputDto>(model, id, ValidateInput: false));
+        => ctrl.Save<TEntity, TKey, TDto, TInputDto>(model, id, false);
+    /// <summary>
+    /// Creates or updates from <paramref name="model"/>; with <paramref name="createOnly"/>, an input that carries an
+    /// id (a non-default key) is refused with a 400 on <c>Id</c> (see <c>SaveCommand.CreateOnly</c>).
+    /// </summary>
+    public static Task<ActionResult<SaveResult<TDto>>?> Save<TEntity, TKey, TDto, TInputDto>(this ControllerBase ctrl, TInputDto model, TKey? id, bool createOnly)
+        where TEntity : class, IEntity<TKey>
+        => ctrl.Write<TEntity, SaveResult<TDto>>(new SaveCommand<TEntity, TKey, TDto, TInputDto>(model, id, ValidateInput: false) { CreateOnly = createOnly });
     /// <summary>
     /// Applies a JSON Merge Patch (RFC 7386) from the request body to an existing entity.<br />
     /// Reads the body directly (independent of the configured MVC input formatter); a body that is not JSON throws the
@@ -171,6 +180,8 @@ public static class ControllerExtensions
         => ctrl.HttpContext.RequestServices.GetRequiredEntityService<TService>();
 
     private static IEntitySender Sender(this ControllerBase ctrl) => ctrl.HttpContext.RequestServices.GetEntitySender();
+    private static EntityQueryOptions QueryOptions(this ControllerBase ctrl)
+        => ctrl.HttpContext.RequestServices.GetService<EntityQueryOptions>() ?? new EntityQueryOptions();
 
     private static ActionResult<TResult>? Ok<TResult>(TResult? result)
         where TResult : class

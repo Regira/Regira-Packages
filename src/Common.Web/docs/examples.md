@@ -46,7 +46,7 @@ For templates without Razor syntax — use `HtmlTemplateParser` and `{token}` pl
 
 <!-- no-compile -->
 ```csharp
-var parser   = new HtmlTemplateParser(jsonSerializer) { HtmlEncode = true };
+var parser   = new HtmlTemplateParser(jsonSerializer);
 var template = await File.ReadAllTextAsync("Templates/Welcome.html");
 
 string html = await parser.Parse(template, new
@@ -65,7 +65,7 @@ string html = await parser.Parse(template, new
 <a href="{loginUrl}">Log in now</a>
 ```
 
-The keys are the JSON serializer's camel-cased property names. `HtmlEncode` encodes each value, so a name holding `<` stays text.
+The keys are the JSON serializer's camel-cased property names. Each value is HTML-encoded, so a name holding `<` stays text. A value is never read for tokens: a name holding `{loginUrl}` is written as those characters. `MaxFormatPrecision` (default 50), `MaxOutputLength` (default 10,000,000 characters) and `MaxRenderedItems` (default 10,000,000 tokens, blocks and block rows) bound what a template written by an end user can make one render write and do; over any of them, `Parse` throws a `FormatException`. Cap the length of a template an end user saves as well.
 
 ---
 

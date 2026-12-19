@@ -1,4 +1,5 @@
 ﻿using MsgReader.Outlook;
+using Regira.IO.Utilities;
 using Regira.IO.Models;
 using Regira.Office.Mail.Models;
 
@@ -30,7 +31,8 @@ public static class MsgExtensions
     public static BinaryFileItem ToFile(this Storage.Attachment item)
         => new BinaryFileItem
         {
-            FileName = item.FileName,
+            // a name the sender chose: a file name only, never a path
+            FileName = SafeFileNames.ToFileName(item.FileName, "attachment"),
             Length = item.Data?.Length ?? 0,
             ContentType = item.MimeType,
             Bytes = item.Data

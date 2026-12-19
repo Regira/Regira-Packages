@@ -161,7 +161,8 @@ public class StartupValidationTests
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddProvider(capture));
         services.AddDbContext<ProductContext>(db => db.UseSqlite(_connection));
-        services.UseEntities<ProductContext>(o => o.ConfigureValidation(v => v.Enabled = true))
+        // the default global filters, for the id filter a lookup by id rests on; none of them reads ?q=
+        services.UseEntities<ProductContext>(o => o.AddDefaultGlobalQueryFilters().ConfigureValidation(v => v.Enabled = true))
             .For<Product>(e => e.Filter(filter));
 
         await using var sp = services.BuildServiceProvider();

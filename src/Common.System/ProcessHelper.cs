@@ -1,4 +1,7 @@
 ﻿using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using Regira.System.Abstractions;
 
@@ -9,8 +12,9 @@ public class ProcessHelper : IProcessHelper
     public class Options
     {
         /// <summary>
-        /// Folder for the temporary .bat file <see cref="ExecuteCommand(string, bool)"/> writes and removes again.
-        /// Created when missing, and left in place. Defaults to the system's temp folder.
+        /// Folder in which <see cref="ExecuteCommand(string, bool)"/> creates, for each call, a folder of its own that
+        /// only this account can open, holding the temporary .bat file; both are removed again. Created when missing,
+        /// and left in place. Defaults to the system's temp folder.
         /// </summary>
         public string? TempFolder { get; set; }
         public Action<object, DataReceivedEventArgs>? OnOutputDataReceived { get; set; }
@@ -29,9 +33,11 @@ public class ProcessHelper : IProcessHelper
     }
 
     /// <summary>
-    /// Runs <paramref name="command"/> as a Windows batch file, written to <see cref="Options.TempFolder"/> and removed
-    /// again. Every call has a file of its own and removes only that file, so concurrent calls on one instance never
-    /// touch each other's script.
+    /// Runs <paramref name="command"/> as a Windows batch file and removes it again. Every call writes its script into a
+    /// folder of its own, created new inside <see cref="Options.TempFolder"/> under a random name, whose access list
+    /// names this account alone and inherits nothing (mode 0700 elsewhere), and holds the script open for reading until
+    /// the process ends: another account that can write to the temp folder, or rename a folder above it, cannot change
+    /// or replace the script while it runs. Concurrent calls on one instance never touch each other's script.
     /// </summary>
     public IProcessOutput ExecuteCommand(string command, bool waitForOutput = false)
         => ExecuteCommand(command, new Dictionary<string, string>(), waitForOutput);
@@ -39,20 +45,31 @@ public class ProcessHelper : IProcessHelper
     public IProcessOutput ExecuteCommand(string command, IDictionary<string, string> environment, bool waitForOutput = false)
     {
         Directory.CreateDirectory(_tempFolder);
-        var batFilePath = Path.Combine(_tempFolder, $"regira-{Guid.NewGuid():N}.bat");
+        var scriptFolder = Path.Combine(_tempFolder, $"regira-{RandomNumberGenerator.GetHexString(32, lowercase: true)}");
+        CreateOwnerOnlyFolder(scriptFolder);
+        var batFilePath = Path.Combine(scriptFolder, "command.bat");
         // @echo off, or cmd repeats every line of the script back on stdout before the command's own output —
         // noise when the output is captured, and a disclosure when a line carries a secret (`set PGPASSWORD=...`)
         try
         {
-            File.WriteAllText(batFilePath, $"@echo off{Environment.NewLine}{command}");
-            return ExecuteFile(batFilePath, environment, waitForOutput);
+            using (var script = new FileStream(batFilePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(script))
+            {
+                writer.Write($"@echo off{Environment.NewLine}{command}");
+            }
+            // held open, for reading only, until the process ends: nobody can change, replace or delete the script, or
+            // rename a folder above it to swap in another, while cmd reopens it before each line
+            using (new FileStream(batFilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                return ExecuteFile(batFilePath, environment, waitForOutput);
+            }
         }
         finally
         {
-            // the script goes whether or not the process ran
+            // the script and its folder go whether or not the process ran
             try
             {
-                File.Delete(batFilePath);
+                Directory.Delete(scriptFolder, true);
             }
             catch (Exception)
             {
@@ -60,6 +77,31 @@ public class ProcessHelper : IProcessHelper
             }
         }
     }
+    /// <summary>
+    /// Creates <paramref name="path"/> new (an existing folder or file there fails the call), open to this account only
+    /// from the moment it exists.
+    /// </summary>
+    private static void CreateOwnerOnlyFolder(string path)
+    {
+        if (Directory.Exists(path) || File.Exists(path))
+        {
+            throw new IOException($"The script folder {path} exists already.");
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            var security = new DirectorySecurity();
+            // protected: nothing is inherited from the temp folder
+            security.SetAccessRuleProtection(true, false);
+            security.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            new DirectoryInfo(path).Create(security);
+        }
+        else
+        {
+            Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     public IProcessOutput ExecuteFile(string filename, bool waitForOutput = false, string? arguments = null)
         => ExecuteFile(filename, new Dictionary<string, string>(), waitForOutput, arguments);
     public IProcessOutput ExecuteFile(string filename, IDictionary<string, string> environment, bool waitForOutput = false, string? arguments = null)
@@ -75,10 +117,18 @@ public class ProcessHelper : IProcessHelper
             RedirectStandardError = redirect,
             Arguments = arguments ?? string.Empty
         };
-        // set on the process itself, so a secret never reaches the generated script
+        // set on the process itself, so a secret never reaches the generated script; a null value removes a variable
+        // the process would otherwise inherit (set to null, it would reach the process as an empty value)
         foreach (var variable in environment)
         {
-            startInfo.Environment[variable.Key] = variable.Value;
+            if (variable.Value is null)
+            {
+                startInfo.Environment.Remove(variable.Key);
+            }
+            else
+            {
+                startInfo.Environment[variable.Key] = variable.Value;
+            }
         }
 
         var process = new Process { StartInfo = startInfo };

@@ -315,7 +315,7 @@ internal sealed class EntityEndpointMapper
         if (options.Maps(EntityEndpoint.Create))
         {
             group.MapPost("", async (TInputDto input, HttpContext http)
-                    => Ok(await Sender(http).Send(new SaveCommand<TEntity, TKey, TDto, TInputDto>(input))))
+                    => Ok(await Sender(http).Send(new SaveCommand<TEntity, TKey, TDto, TInputDto>(input) { CreateOnly = options.CreateOnly })))
                 .Describe<TEntity>(EntityEndpoint.Create, options)
                 .ProducesWrite<SaveResult<TDto>>();
         }
@@ -418,25 +418,32 @@ internal sealed class EntityEndpointMapper
                 byName.WithName(EntityEndpointNames.GetFileByName(typeof(TLink)));
             }
         }
-        // a client posting a form without an antiforgery token is the expected caller of an API
         if (options.Maps(EntityEndpoint.Upload))
         {
             // a form with no model fields binds no model here, where MVC binds an empty one
             group.MapPost("{objectId}/files", async (int objectId, IFormFile file, [FromForm] TInputDto? model, HttpContext http)
-                    => Ok(await Sender(http).Send(new UploadAttachmentCommand<TLink, TDto, TInputDto>(objectId, model ?? Activator.CreateInstance<TInputDto>(), file.ToNamedFile()))))
-                .DisableAntiforgery()
+                    => RefusedFile(options, file)
+                       ?? Ok(await Sender(http).Send(new UploadAttachmentCommand<TLink, TDto, TInputDto>(objectId, model ?? Activator.CreateInstance<TInputDto>(), file.ToNamedFile()))))
+                .Upload(options)
                 .Describe<TOwner>(EntityEndpoint.Upload, options)
                 .ProducesWrite<SaveResult<TDto>>();
         }
         if (options.Maps(EntityEndpoint.ReplaceFile))
         {
             group.MapPut("{objectId}/files/{id}", async (int objectId, int id, IFormFile file, HttpContext http)
-                    => Ok(await Sender(http).Send(new ReplaceAttachmentFileCommand<TLink, TDto>(objectId, id, file.ToNamedFile()))))
-                .DisableAntiforgery()
+                    => RefusedFile(options, file)
+                       ?? Ok(await Sender(http).Send(new ReplaceAttachmentFileCommand<TLink, TDto>(objectId, id, file.ToNamedFile()))))
+                .Upload(options)
                 .Describe<TOwner>(EntityEndpoint.ReplaceFile, options)
                 .ProducesWrite<SaveResult<TDto>>();
         }
     }
+
+    // the 400 of a file AcceptFile refuses, before anything is stored
+    private static IResult? RefusedFile(EntityEndpointOptions options, IFormFile file)
+        => options.AcceptFile == null || options.AcceptFile(file.FileName, file.ContentType)
+            ? null
+            : Results.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["This file is not accepted."] });
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -467,8 +474,9 @@ internal sealed class EntityEndpointMapper
         var so = bindSearchObject ? EntityQueryBinder.Bind<TSearchObject>(query, errors) : new TSearchObject();
         var paging = EntityQueryBinder.Bind<PagingInfo>(query, errors);
         var includes = EntityQueryBinder.BindList<TIncludes>(query, "includes", errors);
-        var sortBy = EntityQueryBinder.BindList<TSortBy>(query, "sortBy", errors);
+        var sortBy = EntityQueryBinder.BindList<TSortBy>(query, EntityQueryOptions.SortByKey, errors);
         ThrowIfInvalid<TEntity>(errors);
+        (http.RequestServices.GetService<EntityQueryOptions>() ?? new EntityQueryOptions()).ThrowIfTooManySortValues<TEntity>(sortBy.Length);
         return (so, paging, includes, sortBy);
     }
 
@@ -490,6 +498,34 @@ internal static class EntityEndpointConventionExtensions
         if (options.Anonymous.Contains(endpoint))
         {
             builder.AllowAnonymous();
+        }
+        if (options.Policies.TryGetValue(endpoint, out var policies))
+        {
+            // no name: the default policy, an authenticated caller unless the host changes it
+            if (policies.Length > 0)
+            {
+                builder.RequireAuthorization(policies);
+            }
+            else
+            {
+                builder.RequireAuthorization();
+            }
+        }
+        return builder;
+    }
+
+    // the antiforgery and size settings of a file upload
+    public static RouteHandlerBuilder Upload(this RouteHandlerBuilder builder, EntityEndpointOptions options)
+    {
+        // an API client posts its form without an antiforgery token: validated only when the host asks for it
+        if (!options.UploadAntiforgery)
+        {
+            builder.DisableAntiforgery();
+        }
+        if (options.MaxUploadSize is { } max)
+        {
+            builder.WithMetadata(new RequestSizeLimitAttribute(max));
+            builder.WithFormOptions(multipartBodyLengthLimit: max);
         }
         return builder;
     }

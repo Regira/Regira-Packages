@@ -9,13 +9,18 @@ namespace Regira.Entities.EFcore.Preppers;
 public class RelatedCollectionPrepper<TContext, TEntity, TRelated, TEntityKey, TRelatedKey>(
     TContext dbContext,
     Expression<Func<TEntity, ICollection<TRelated>?>> navigationExpression,
-    IEnumerable<IEntityPrepper<TRelated>>? nestedPreppers = null) : EntityPrepperBase<TEntity>
+    IEnumerable<IEntityPrepper<TRelated>>? nestedPreppers = null) : EntityPrepperBase<TEntity>, INestedWriteDeclaration
     where TContext : DbContext
     where TEntity : class, IEntity<TEntityKey>
     where TRelated : class, IEntity<TRelatedKey>
 {
     private readonly Func<TEntity, ICollection<TRelated>?> _selectorFunc = navigationExpression.Compile();
     private readonly IReadOnlyList<IEntityPrepper<TRelated>> _nestedPreppers = nestedPreppers?.ToList() ?? [];
+
+    /// <inheritdoc />
+    public string NavigationName { get; } = NestedWriteDeclarations.NameOf(navigationExpression);
+    /// <summary>Each item is checked as an entity of its own, with the nested <c>Related()</c> collections it declares.</summary>
+    public IEnumerable<INestedWriteDeclaration> ItemDeclarations => _nestedPreppers.OfType<INestedWriteDeclaration>();
 
     public override async Task Prepare(TEntity modified, TEntity? original, CancellationToken token = default)
     {

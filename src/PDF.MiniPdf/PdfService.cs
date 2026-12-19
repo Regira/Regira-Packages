@@ -2,6 +2,7 @@ using System.IO.Compression;
 using MiniSoftware;
 using Regira.Dimensions;
 using Regira.IO.Abstractions;
+using Regira.IO.Compression;
 using Regira.IO.Extensions;
 using Regira.Office.MimeTypes;
 using Regira.Office.Models;
@@ -37,10 +38,21 @@ namespace Regira.Office.PDF.MiniPdf;
 /// Text renders in the host's system fonts. On a host with few (a container), register TrueType fonts once at
 /// startup with <c>MiniSoftware.MiniPdf.RegisterFont</c> — a registration for the whole process.
 /// </para>
+/// <para>
+/// A document is an Office package, a ZIP archive: before it is converted it is held to <see cref="ArchiveLimits"/>
+/// (<see cref="ArchiveLimits.InMemory"/>, or the limits given), and a package past one, or whose entries share their
+/// bytes, throws <see cref="InvalidDataException"/>.
+/// </para>
 /// </summary>
-public class PdfService : IDocumentToPdfService
+public class PdfService(ArchiveLimits? limits) : IDocumentToPdfService
 {
     private const int PointsPerInch = 72;
+    private readonly ArchiveLimits _limits = limits ?? ArchiveLimits.InMemory;
+
+    /// <summary>A service that holds every document to <see cref="ArchiveLimits.InMemory"/>.</summary>
+    public PdfService() : this(null)
+    {
+    }
 
     private enum SourceFormat
     {
@@ -55,6 +67,7 @@ public class PdfService : IDocumentToPdfService
 
         var bytes = input.Document?.GetBytes()
             ?? throw new ArgumentException("Document has no content.", nameof(input));
+        PackageLimits.Ensure(bytes, _limits);
         var format = GetSourceFormat(bytes);
         var options = GetConversionOptions(input, format);
         if (format == SourceFormat.Xlsx)

@@ -8,6 +8,9 @@ namespace Drawing.Testing.GDI;
 
 public class GdiImageTests() : ImageTestsBase(new ImageService())
 {
+    // straight alpha, kept in the PNG (one level lower through GDI+'s premultiplied round trip)
+    protected override byte[][] SemiTransparentReadBack => [[39, 79, 119, 128], [199, 99, 49, 128], [255, 255, 255, 1]];
+
     /// <summary>An indexed image — a GIF, an 8-bit BMP — rotates onto a canvas GDI+ can draw on.</summary>
     [Test]
     public async Task Rotate_An_Indexed_Image()

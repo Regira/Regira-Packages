@@ -416,7 +416,13 @@ Registers a set of commonly used features for typical applications, including:
 - `AddDefaultPreppers()`
   - `AutoServerOwnedPrepper`
 - `AddDefaultGlobalQueryFilters()`
-  - `FilterIdsQueryBuilder`
+  - `FilterIdsQueryBuilder`: a lookup by id rests on it. Without it, a route by id fails with an
+    `InvalidOperationException` naming the missing registration whenever more than the requested row is in scope,
+    rather than act on another row; one exception: a `string` key matches ignoring case and trailing spaces, so when
+    the only row in scope differs from the requested key in no more than that, it is taken for the requested row. With
+    the filter, that match is the one a case-insensitive collation that ignores trailing spaces makes: a route by `ABC`
+    answers the stored row `abc` under its stored `Id`. A match an accent-insensitive collation makes (`cafe` for a
+    stored `café`) is not taken: the lookup fails
   - `FilterArchivablesQueryBuilder`
   - `FilterHasCreatedQueryBuilder`
   - `FilterHasLastModifiedQueryBuilder`
@@ -459,7 +465,9 @@ attachments owner's collection is not mapped to the link's `ObjectId`, when an e
 registered entity or an entity's write path cannot run the validators in its scope, and when `UseRepository()` has no
 repository type for a `For<>()` shape, and fails on a `[ServerOwned]` declaration nothing can enforce. With
 [mapped endpoints](web-endpoints.md#mapped-endpoints) it also warns about mapped attachment downloads without
-`UseAttachmentUris()`, whose DTOs would carry a null `Uri`. It checks what fails silently; a failure that is loud at
+`UseAttachmentUris()`, whose DTOs would carry a null `Uri`, about entities no id filter applies to, whose routes by id
+fail, and about an `AttachmentControllerBase` subclass that
+does not override `CanAccess`, whose routes refuse every request ([Attachments → The shared attachment routes](attachments.md#the-shared-attachment-routes-attachmentcontrollerbase)). It checks what fails silently; a failure that is loud at
 the first request is left to it. A check that cannot complete is skipped with a warning naming it, and a context the
 checks cannot resolve is reported once. A run that completes every check and finds nothing logs one Information line, *"Entity registration
 validation found no issues"*, so a clean start reads apart from validation that is off.
@@ -658,6 +666,23 @@ Reads opt back in through `ISearchObject.Archived` (`ArchivedFilter?`, bound fro
 | `Only`     | archived only |
 | `null`     | falls back to `DefaultArchivedFilter` on `UseEntities()` (default `Excluded`) |
 
+Any caller who may list an entity may ask for `Included` or `Only` unless the application registers an
+`IArchivedReadPolicy`. It is asked whenever a list, search (count included) or details request names one of them, and
+a refusal throws `EntityForbiddenException`, answered with 403, before anything is read. A request that names no filter
+gets `DefaultArchivedFilter` without asking, and the application's own service calls are never asked.
+
+```csharp
+using Microsoft.AspNetCore.Http;               // IHttpContextAccessor
+using Regira.Entities.Services.Abstractions;   // IArchivedReadPolicy, ArchivedReadPolicy
+
+services.AddHttpContextAccessor();
+services.AddSingleton<IArchivedReadPolicy>(sp =>
+{
+    var http = sp.GetRequiredService<IHttpContextAccessor>();
+    return new ArchivedReadPolicy((entityType, archived) => http.HttpContext?.User.IsInRole("Admin") == true);
+});
+```
+
 The archived filter is a named query filter (`"Regira:Archived"`), and EF Core 10 rejects a model that mixes
 anonymous and named filters — so an anonymous filter the application configured on the same `IArchivable`
 entity is re-registered under `"Regira:Model"`. It keeps applying unchanged. The wired convention runs at
@@ -729,7 +754,7 @@ services.UseEntities<AppDbContext>(options =>
     options.UseDefaults();
     // make sure to put this after UseDefaults()
     options.DefaultPageSize = 50;   // applied when the request omits pageSize (null = off)
-    options.MaxPageSize = 200;      // clamp larger requested pageSize values (null = no limit)
+    options.MaxPageSize = 200;      // clamp larger requested pageSize values (null = 1,000)
     // or
     options.SetPageSize(pageSize: 50, maxPageSize: 200);
 })

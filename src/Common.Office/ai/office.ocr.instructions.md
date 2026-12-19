@@ -120,6 +120,15 @@ OcrResult nl = await ocr.Read(imageFile, lang: "nl");
 ## Notes
 
 - Input is any `IMemoryFile`: `bytes.ToMemoryFile("image/png")` or `ToBinaryFile()`.
+- The size an image's headers declare is held to `ImageLimits.MaxPixels` (`Regira.Media.Drawing.Utilities`, 256
+  megapixels by default) before Tesseract or PaddleOCR decodes it: the largest frame or page anywhere in the file, and
+  a GIF's frames together. Past it, `ArgumentException`. PNG, JPEG, GIF, BMP, WebP, TIFF, BigTIFF, PNM and JPEG 2000 are
+  read; an image whose size cannot be read (an EMF, a HEIC) is refused with `ArgumentException` too, unless
+  `ImageLimits.AllowUnsizedImages = true` passes it to the decoder unchecked.
+- A read takes several times the bitmap's 4 bytes a pixel. Measured on one 16-megapixel image (Windows x64), the
+  peak memory of a read was about 10 bytes a pixel with Tesseract and 12 with PaddleOCR, so an image at the default
+  limit costs 2.5 to 3 GiB. For a host that reads uploads, lower the limit to what a page scan needs (an A4 page at
+  300 dpi is 8.7 megapixels), once at startup: `ImageLimits.MaxPixels = 40_000_000;`.
 - Tesseract also runs on Linux and macOS once the Tesseract 5 and Leptonica natives are installed; PaddleOCR is
   Windows-only but bundles models automatically.
 

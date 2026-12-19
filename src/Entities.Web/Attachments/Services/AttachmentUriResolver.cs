@@ -27,6 +27,17 @@ public class AttachmentUriResolver<TEntityAttachment, TEntityAttachmentKey, TObj
 
     private static int _unresolvedLogged;
 
+    /// <summary>
+    /// The scheme, host and base path every link starts with, e.g. <c>https://files.example.com/api</c>. <c>null</c>:
+    /// the current request's, whose host comes from its <c>Host</c> header unless the host limits it with
+    /// <c>AllowedHosts</c> or takes it from a proxy it trusts with the forwarded-headers middleware.
+    /// </summary>
+    public Uri? PublicBaseUrl
+    {
+        get;
+        init => field = value == null ? null : AttachmentUriBase.Check(value);
+    }
+
     public virtual string? Resolve(TEntityAttachment source)
     {
         var httpContext = httpContextAccessor.HttpContext;
@@ -35,9 +46,9 @@ public class AttachmentUriResolver<TEntityAttachment, TEntityAttachmentKey, TObj
             return null;// outside an active request (seeding, background work) — expected, not a misconfiguration
         }
 
-        var scheme = httpContext.Request.Scheme;
-        var host = httpContext.Request.Host;
-        var path = httpContext.Request.PathBase;
+        var scheme = PublicBaseUrl?.Scheme ?? httpContext.Request.Scheme;
+        var host = PublicBaseUrl != null ? new HostString(PublicBaseUrl.Authority) : httpContext.Request.Host;
+        var path = PublicBaseUrl != null ? new PathString(PublicBaseUrl.AbsolutePath.TrimEnd('/')) : httpContext.Request.PathBase;
 
         var byName = !string.IsNullOrWhiteSpace(source.Attachment?.FileName);
         object values = byName
@@ -86,4 +97,14 @@ public class AttachmentUriResolver<TEntityAttachment, TEntityAttachmentKey, TObj
             "Attachment Uri stays null for {AttachmentType}: neither MapEntityEndpoints() mapped its downloads nor does a mapped controller named \"{Controller}Controller\" or \"{ControllerPlural}Controller\" expose a \"GetFile\" action. Map its owner's endpoints, or name the attachment controller after the entity type and map it, or omit UseAttachmentUris() and compose download links from the attachment route.",
             typeof(TEntityAttachment).Name, ControllerNames[0], ControllerNames[1]);
     }
+}
+
+
+internal static class AttachmentUriBase
+{
+    // an absolute http(s) URL with no query, fragment or user info: what a link can start with
+    public static Uri Check(Uri value)
+        => value is { IsAbsoluteUri: true, Scheme: "http" or "https", Query: "", Fragment: "", UserInfo: "" }
+            ? value
+            : throw new ArgumentException("The public base URL is an absolute http or https URL without a query, fragment or user info.", nameof(value));
 }

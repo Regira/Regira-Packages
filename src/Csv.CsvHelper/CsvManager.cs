@@ -6,6 +6,7 @@ using Regira.Office.Csv.Abstractions;
 using Regira.Office.Csv.Models;
 using Regira.Office.MimeTypes;
 using Regira.Utilities;
+using System.Globalization;
 
 namespace Regira.Office.Csv.CsvHelper;
 
@@ -63,6 +64,40 @@ public class CsvManager(CsvHelperOptions? options = null) : CsvManager<IDictiona
         }
     }
 }
+/// <summary>Leaves a cell that reads as a number (<c>-5</c>) as it is when formulas are escaped.</summary>
+internal sealed class FormulaSafeWriter(TextWriter writer, CsvConfiguration configuration) : CsvWriter(writer, configuration, true)
+{
+    private readonly CultureInfo _culture = configuration.CultureInfo;
+    // set while a converted field of a type whose text cannot carry the caller's is written: a number, a bool, a date or
+    // time, a Guid or an enum carries no formula, and an escape would keep the manager from reading its own export back;
+    // every other type, a struct holding text (a strongly-typed id) among them, is escaped like text
+    private bool _notText;
+    private static readonly HashSet<Type> NotText =
+    [
+        typeof(byte), typeof(sbyte), typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong),
+        typeof(Int128), typeof(UInt128), typeof(nint), typeof(nuint), typeof(float), typeof(double), typeof(Half), typeof(decimal),
+        typeof(bool), typeof(DateTime), typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly), typeof(TimeSpan), typeof(Guid),
+    ];
+
+    public override void WriteConvertedField(string? field, Type fieldType)
+    {
+        var type = Nullable.GetUnderlyingType(fieldType) ?? fieldType;
+        _notText = type.IsEnum || NotText.Contains(type);
+        try
+        {
+            base.WriteConvertedField(field, fieldType);
+        }
+        finally
+        {
+            _notText = false;
+        }
+    }
+
+    protected override string SanitizeForInjection(string field)
+        => _notText || double.TryParse(field, NumberStyles.Float | NumberStyles.AllowThousands, _culture, out _)
+            ? field
+            : base.SanitizeForInjection(field);
+}
 public class CsvManager<T>(CsvHelperOptions? defaultOptions = null) : ICsvService<T>
 {
     private CsvHelperOptions? _defaultOptions = defaultOptions;
@@ -111,7 +146,7 @@ public class CsvManager<T>(CsvHelperOptions? defaultOptions = null) : ICsvServic
     }
 
     protected CsvReader GetReader(TextReader tr, CsvOptions? options) => new(tr, GetConfiguration(options), true);
-    protected CsvWriter GetWriter(TextWriter tw, CsvOptions? options) => new(tw, GetConfiguration(options), true);
+    protected CsvWriter GetWriter(TextWriter tw, CsvOptions? options) => new FormulaSafeWriter(tw, GetConfiguration(options));
     protected CsvConfiguration GetConfiguration(CsvOptions? options)
     {
         _defaultOptions ??= new CsvHelperOptions();
@@ -124,6 +159,11 @@ public class CsvManager<T>(CsvHelperOptions? defaultOptions = null) : ICsvServic
         if (_defaultOptions.IgnoreBadData)
         {
             config.BadDataFound = null;
+        }
+        if (_defaultOptions.EscapeFormulas)
+        {
+            // '=', '+', '-', '@', tab and CR, as CsvHelper lists them
+            config.InjectionOptions = InjectionOptions.Escape;
         }
 
         return config;

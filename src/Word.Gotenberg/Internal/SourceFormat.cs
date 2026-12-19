@@ -85,13 +85,27 @@ internal static class SourceFormat
     {
         try
         {
-            using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+            // the parts read here are held to the default ArchiveLimits, the archive's length included; entries that
+            // share their bytes, and too many entries, are refused before the central directory is parsed. The two parts
+            // that name the type are a few bytes in any real package: [Content_Types].xml is read up to 1 MiB, mimetype
+            // up to 256 characters. A package past them reads as no known package
+            var budget = new Regira.IO.Compression.ArchiveReadBudget(new Regira.IO.Compression.ArchiveLimits { MaxEntryLength = 1 << 20 }, bytes.Length);
+            var source = new MemoryStream(bytes, false);
+            budget.CheckZipLayout(source);
+            using var zip = new ZipArchive(source, ZipArchiveMode.Read);
+            budget.CheckEntryCount(zip.Entries.Count);
 
             var mimetype = zip.GetEntry("mimetype");
             if (mimetype != null)
             {
-                using var reader = new StreamReader(mimetype.Open());
-                return reader.ReadToEnd().Trim() switch
+                using var reader = new StreamReader(budget.Wrap(mimetype.Open(), mimetype.CompressedLength));
+                var chars = new char[257];
+                var read = reader.ReadBlock(chars);
+                if (read > 256)
+                {
+                    return null;
+                }
+                return new string(chars, 0, read).Trim() switch
                 {
                     "application/vnd.oasis.opendocument.text" => "odt",
                     "application/vnd.oasis.opendocument.text-template" => "ott",
@@ -106,7 +120,7 @@ internal static class SourceFormat
                 return null;
             }
 
-            using var stream = contentTypes.Open();
+            using var stream = budget.Wrap(contentTypes.Open(), contentTypes.CompressedLength);
             var types = XDocument.Load(stream)
                 .Descendants()
                 .Select(element => (string?)element.Attribute("ContentType"))

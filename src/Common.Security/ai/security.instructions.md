@@ -44,9 +44,11 @@ string Decrypt(string encryptedText, string? key = null);
 
 ### `SymmetricEncrypter` — obsolete, decrypting only
 
-AES-256 with a key and vector derived from the secret alone, so a value always encrypts to the same ciphertext. Keep it
-only to decrypt what it encrypted; encrypt new values with `AesEncrypter`. Without a secret it uses the built-in key,
-which is published with the source.
+AES-256 with a key and vector derived from the secret alone, so a value always encrypts to the same ciphertext, and
+nothing authenticates it. Keep it only to decrypt what it encrypted, and re-encrypt those values with `AesEncrypter`: it
+is removed in v7. Without a secret it uses the built-in key, which is published with the source: `Decrypt` still reads
+what that key encrypted, and `Encrypt` with it (no secret, or the published one) throws `InvalidOperationException`. A
+`secret` passed to one call is that call's; the instance keeps its own key.
 
 ### `AesEncrypter` — AES with random salt
 
@@ -55,21 +57,43 @@ iterations over the secret (`CryptoUtility.DefaultIterations`, about 0.2 s), run
 cached for the process; each value then gets a key of its own from its random salt in microseconds. Each process picks
 one key salt per secret for what it encrypts, so a process pays the step once for its own values and once for each
 earlier process lifetime or other instance whose values it reads: 50 rows one process wrote decrypt in milliseconds,
-rows written across 50 restarts cost about 10 s on the first read after the next one. The text is `aes1:` and the Base64 of 32 bytes of salt, the cipher (the
+rows written across 50 restarts cost about 10 s on the first read after the next one; a key salt is cached once a value
+with it decrypts, never for a text that failed. Three caches, each bounded and evicting its oldest entry, keep the key
+each secret encrypts with (10,000 secrets, a secret in use keeping its place), `aes1:` master keys (10,000) and earlier-format keys by exact stored text
+(10,000), about 10 MiB at most; reading earlier values never pushes out the key `Encrypt` uses. The text is `aes1:` and the Base64 of 32 bytes of salt, the cipher (the
 value's bytes padded to the next 16) and a 32-byte HMAC-SHA256 tag: size a column for it, a 34-character IBAN taking 157
-characters. A value that was changed, or encrypted with another secret, throws `CryptographicException`. A value written
-without the `aes1:` prefix, by `Regira.Security` before 6.6.0, still decrypts; it pays the derivation the first time a
-process reads it, then comes from the cache. Decrypt and encrypt it again to move it to the `aes1:` format, which a
-version before 6.6.0 cannot read: mind a rollback, or a second application reading the same data. Encrypting needs a
-secret — `CryptoOptions.Secret`, read from configuration, or a key passed to `Encrypt` — and throws
-`InvalidOperationException` without one. `Decrypt` without one uses the built-in key, so what an earlier version
-encrypted with it stays readable; to move such values to a secret, decrypt them without it and encrypt them with it.
+characters. The tag is checked in constant time before anything is decrypted. Encrypting and decrypting need a secret —
+`CryptoOptions.Secret`, read from configuration, or a key passed to the call — and throw `InvalidOperationException`
+without one; the built-in key is never used.
+
+What `Decrypt` guarantees for a text a client sends:
+
+- **One exception for every failure:** changed, cut short, another secret, not Base64, too short, or the earlier format
+  while it is refused — one `CryptographicException`, one message, no inner exception, in both formats. Not one
+  timing: a malformed text is refused at once, an unseen key salt first costs a PBKDF2 derivation.
+- **`AcceptLegacyFormat = false`:** only an `aes1:` text whose tag holds decrypts. A key salt the process has not seen
+  costs one PBKDF2 derivation (about 0.2 s of CPU) before the text is refused, and is not cached: rate-limit an endpoint
+  that decrypts client text, or keep client text away from `Decrypt` (send an id, look up the stored value).
+- **`AcceptLegacyFormat = true` (default):** a text without the `aes1:` prefix is the format `Regira.Security` wrote
+  before 6.6.0, which has no tag. While the earlier format is accepted, a client that can send texts to `Decrypt` and see whether they decrypt learns something about earlier-format values with every attempt, and with enough attempts may read them or make new ones that decrypt. A changed text costs a PBKDF2 derivation and must decrypt to
+  valid text, which slows that down but authenticates nothing. The valid-text check uses the configured `CryptoOptions.Encoding` and runs only for UTF-8 (the default) and ASCII, where a changed text rarely passes it; with any other encoding (UTF-16, Latin1, a code page) an earlier-format value decodes replacing what it cannot read, and nothing but the padding and the derivation's cost stands in the way. An earlier-format value whose bytes are not valid UTF-8 or ASCII, such as one written under another encoding, throws when read in that encoding. Set `false` on every path that decrypts text a client
+  sends. An empty or blank text reads as `""` with `true` and throws with `false`.
+
+`AesEncrypter.IsCurrentFormat(text)` tells the formats apart; `Encrypt(Decrypt(value))` moves an earlier value to
+`aes1:`, which a version before 6.6.0 cannot read: mind a rollback, or a second application reading the same data. A
+value an app without a secret wrote before 6.6.0, with the built-in key, decrypts only with that key passed:
+`enc.Encrypt(enc.Decrypt(value, DefaultSecuritySettings.SaltKey))` moves it to the app's secret. A value 6.5.0 wrote
+with an empty or blank `Secret` decrypts with that blank key passed to the call (`enc.Decrypt(value, "")`), which reads
+the earlier format only. Keep the old values until the moved ones are checked (a new column, or a backup): an
+earlier-format value decrypted with the wrong key can, about once in a million, give other text instead of an error.
+Try the app's secret first, then the built-in key, and review the rows only the built-in key decrypted
+(`docs/cryptography.md` has the loop).
 
 ```csharp
 using Regira.Security.Encryption; // AesEncrypter
 using Regira.Security.Core;       // CryptoOptions
 
-var enc = new AesEncrypter(new CryptoOptions { Secret = "my-app-key" });
+var enc = new AesEncrypter(new CryptoOptions { Secret = Environment.GetEnvironmentVariable("APP_CRYPTO_SECRET")! }); // a random secret of 32+ characters, kept out of the source
 string cipher = enc.Encrypt("sensitive value");
 string plain  = enc.Decrypt(cipher);
 ```
@@ -81,12 +105,15 @@ number), keep the ciphertext in a plain `string` property instead: a prepper enc
 (`NewBankAccount`) and can store a masked copy beside it for the lists (`BE71 •••• 6769`); the read DTOs leave the
 ciphertext out; and an endpoint of its own returns the one decrypted value, behind an authorization of its own
 (`GET parties/{id}/bank-account`). A value converter stays the shortcut for a column every read needs in plain text.
+A column that holds `""` for "no value" (an EF migration's `defaultValue: ""`) reads as `""` while
+`AcceptLegacyFormat` is `true`; with `false`, check for it before decrypting.
 
 ### `CryptoOptions`
 
 | Property | Type | Default | Description |
 |---|---|---|---|
-| `Secret` | `string?` | `null` | The key `AesEncrypter` derives from; it refuses to encrypt without one. Without it, decrypting and the obsolete `SymmetricEncrypter` and `SimpleHasher` use a built-in key, published with the source |
+| `Secret` | `string?` | `null` | The key `AesEncrypter` derives from; it refuses to encrypt or decrypt without one. Without it, the obsolete `SymmetricEncrypter` and `SimpleHasher` use a built-in key, published with the source |
+| `AcceptLegacyFormat` | `bool` | `true` | `AesEncrypter` only: decrypt a text without the `aes1:` prefix, the earlier untagged format, and read an empty text as `""`. Set `false` on every path where `Decrypt` reads client text: while it is `true`, a client that sees which texts decrypt can learn about earlier-format values |
 | `AlgorithmType` | `string?` | `"SHA512"` | Hash algorithm — read only by `SymmetricEncrypter`, `SimpleHasher`, and the BCrypt hasher; `AesEncrypter` and the PBKDF2 `Hasher` hard-wire SHA-512 |
 | `Iterations` | `int?` | `500000` | PBKDF2 iteration count used by the `Hasher` |
 | `Encoding` | `Encoding?` | UTF-8 | Text encoding |
@@ -128,7 +155,7 @@ bool ok       = hasher.Verify("myPassword123", stored);
 
 ### `SimpleHasher` — obsolete
 
-A double SHA with a fixed salt, compared in variable time. Use `Hasher` (PBKDF2), or BCrypt for passwords.
+A double SHA with a fixed salt, compared in constant time; removed in v7. Use `Hasher` (PBKDF2), or BCrypt for passwords.
 
 ---
 
@@ -172,9 +199,9 @@ registered scheme authenticates a given request. Claims differ per scheme — re
 | `Algorithm` | `string?` | `null` | Signing algorithm as a JWA id; `HS512` when unset |
 | `ValidateSecretLength` | `bool` | `true` | Whether registration rejects a `Secret` too short for `Algorithm` |
 | `Authority` | `string?` | `null` | Token issuer: written into each token and checked on the way in. Optional — unset, no issuer is written or checked, and the secret alone tells this application's tokens from another's (below) |
-| `Audience` | `string?` | `null` | Single audience |
-| `Audiences` | `ICollection<string>?` | `null` | Multiple audiences |
-| `LifeSpan` | `int` | `7200` | Token lifetime in seconds |
+| `Audience` | `string?` | `null` | Single audience. Unset, no audience is checked; a blank value (an empty configuration entry) throws at registration unless `Audiences` names one |
+| `Audiences` | `ICollection<string>?` | `null` | Multiple audiences; replaces `Audience` when it names at least one, so an empty list leaves `Audience` in force. A list holding only blank entries without `Audience` throws at registration |
+| `LifeSpan` | `int` | `7200` | Token lifetime in seconds: the session length a sign-in gives. Registration refuses 0 or below; the scheme refuses a token without an `exp` and one past it |
 | `NameClaimType` | `string` | `"name"` | Claim used as user name |
 | `RoleClaimType` | `string` | `"role"` | Claim used as role |
 | `AuthenticationScheme` | `string` | `"Bearer"` | Scheme name (`JwtBearerDefaults.AuthenticationScheme`) |
@@ -211,7 +238,7 @@ issuer, so its users sign in again.
 using Regira.Security.Authentication.Jwt.Abstraction; // ITokenHelper
 using Regira.Security.Authentication.Jwt.Models;      // JwtTokenOptions
 
-string      Create(IEnumerable<Claim> claims, string? audience = null, int? lifeSpan = null);
+string      Create(IEnumerable<Claim> claims, string? audience = null, int? lifeSpan = null); // seconds; null: LifeSpan; 0 or below throws
 Task<bool>  Validate(string token);
 ```
 
@@ -304,7 +331,8 @@ Task<bool>         Validate(string id, string apiKey);
 services.AddApiKeyAuthentication()
         .AddInMemoryApiKeyAuthentication(new[]
         {
-            new ApiKeyOwner { OwnerId = "client-a", Key = "key-abc", Roles = ["read"] }
+            // a long random key per client, from a secret store; never a literal in the source
+            new ApiKeyOwner { OwnerId = "client-a", Key = Environment.GetEnvironmentVariable("CLIENT_A_API_KEY")!, Roles = ["read"] }
         });
 
 // From appsettings.json
@@ -319,7 +347,7 @@ throws `InvalidOperationException: OwnerId is missing` at startup:
 
 ```json
 "ApiKeys": [
-  { "OwnerId": "client-a", "Key": "key-abc", "Roles": ["read", "write"] }
+  { "OwnerId": "client-a", "Roles": ["read", "write"] }
 ]
 ```
 
@@ -422,7 +450,10 @@ services.AddJwtAuthentication(o => configuration.GetSection(AuthenticationSectio
 
 `Regira.Security.Authentication.Jwt.*`. Opt-in, chained off `AddJwtAuthentication`. Closes the gap an SPA on the JWT
 scheme hits: a 2-hour access token with no way to renew it. `@regira/modules` keeps one token and does not call
-`auth/refresh-token`; an SPA on it renews through `auth/refresh` while the token is valid.
+`auth/refresh-token`; an SPA on it renews through `auth/refresh` while the token is valid. With refresh tokens
+registered, that renewal lasts while the sign-in's refresh token is active: it ends `LifeSpan` (14 days by default)
+after sign-in for an SPA that never rotates its refresh token, at `AbsoluteLifeSpan` at the latest, and at a replayed
+refresh token, a sign-out that revokes it, and a password change or reset.
 
 ```csharp
 services.AddJwtAuthentication(o => configuration.GetSection(AuthenticationSections.Jwt).Bind(o))
@@ -437,13 +468,33 @@ returns the same body it always did (the `refreshToken` and `expiresAt` fields a
 
 | Endpoint | Anon | Needs | Use |
 |---|:---:|---|---|
-| `POST auth/refresh` | | a **still-valid** bearer token | Pick up role changes mid-session |
+| `POST auth/refresh` | | a **still-valid** bearer token | Pick up role changes mid-session, while the sign-in's refresh token is active |
 | `POST auth/refresh-token` | ✅ | the refresh token | Renew **after** the access token expired |
 
 `auth/refresh` cannot help at the one moment renewal matters: once the access token has expired it answers `401`. A
 SPA could only use it by polling ahead of expiry, and a tab left closed past the lifespan loses the session.
 `auth/refresh-token` is anonymous by necessity — the refresh token *is* the credential — so **rate-limit it**
 (*Pre-built Auth Controllers* → *Rate-limiting the anonymous actions*).
+
+With refresh tokens registered, `auth/refresh` renews within the sign-in's refresh-token family. Every access token
+issued with a refresh token carries its family in the `sid` claim, which replaces a `sid` claim of the application's
+own. The renewal answers a new access token and its `expiresAt`, without a refresh token, while the family's newest
+refresh token is active, and it extends nothing: the access token expires no later than that refresh token, so
+`expiresAt` can come sooner than `JwtTokenOptions.LifeSpan`, and a client reads it rather than assuming a fixed lifetime.
+`auth/refresh` answers `401`:
+
+- once the family is revoked: a replayed refresh token, `Revoke` at sign-out, a password change or reset, or a user who
+  is gone, blocked or refused by the sign-in options (which ends the family on either route);
+- once the family's newest refresh token has expired: `RefreshTokenOptions.LifeSpan` (14 days by default) after the
+  last rotation, or, with `Rotate = false`, when the one refresh token ends; and at `AbsoluteLifeSpan` at the latest;
+- for an access token that carries no family, whatever minted it.
+
+So a client that renews only through `auth/refresh` and never rotates its refresh token is signed out when that refresh
+token's `LifeSpan` ends, 14 days after sign-in by default. For longer sessions, raise `LifeSpan` or have the client
+rotate at `auth/refresh-token`. A family begins only at a sign-in that checked the user's credential, and rotation keeps
+it and its absolute expiry. An access token lives for `JwtTokenOptions.LifeSpan`, or until its family's
+expiry when that comes first. Without refresh tokens, `auth/refresh` renews a still-valid token for as long as its holder keeps calling
+it.
 
 ### `RefreshTokenOptions`
 
@@ -467,8 +518,10 @@ SPA could only use it by polling ahead of expiry, and a tab left closed past the
   required parameter precisely so it cannot be skipped: replaying the claims captured at sign-in keeps a role removed
   an hour ago in force, and a disabled account working, until the refresh token happens to expire. Return null from
   the resolver to refuse — which also revokes the chain.
-- **`AbsoluteLifeSpan` caps the chain.** Without it a token rotated often enough never expires and a session lives
-  forever.
+- **A family begins only at a sign-in, and `AbsoluteLifeSpan` caps the chain.** Rotation and `auth/refresh` keep the
+  family and extend nothing. Without the cap a token rotated often enough never expires and a session lives forever.
+  `auth/refresh` renews only while the family's newest refresh token is active, so revoking the family, or leaving its
+  refresh token unused past `LifeSpan`, ends it for the family's access tokens too.
 - **Stored hashed** (unsalted SHA-256), so a leaked store yields nothing usable. Unsalted is deliberate: the store is
   looked up *by* the hash, which a per-token salt would make impossible, and a 256-bit random token has no guessable
   input for a slow KDF to protect. **That reasoning does not transfer to passwords** — use `IHasher` there.
@@ -480,7 +533,7 @@ unusable in production, and neither shows up on one developer machine: it **lose
 is **per-process** — so behind a load balancer a refresh lands on an instance that has never heard of the token and
 users are signed out at random.
 
-Implement `IRefreshTokenStore` over your own `DbContext` — five methods, of which `TryRevoke` and `Store` need care —
+Implement `IRefreshTokenStore` over your own `DbContext` — six methods, of which `TryRevoke` and `Store` need care —
 and register it first:
 
 <!-- no-compile -->
@@ -499,6 +552,32 @@ reaches it; a successor still pending in a `DbContext` escapes that revocation a
 is still live at that moment, so `Store` only inserts: no rule of one live token per family (a unique index on
 `FamilyId` throws at every refresh), and no revoking of the family's other tokens (the refresh then reads as a replay).
 
+`FindNewestUnrevokedInFamily` returns the family's newest token that is not revoked, or null. Read the family's
+unrevoked rows and take the newest in memory: a family holds one or two of them, and SQLite cannot order by a
+`DateTimeOffset` column, so `OrderByDescending(t => t.CreatedAt)` in the query throws there and every `auth/refresh`
+answers `500`. The form below works on every provider:
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+using Regira.Security.Authentication.Jwt.Models;
+using System.Threading;
+
+public static class RefreshTokenQueries
+{
+    // in a store: FindNewestUnrevokedInFamily(familyId, ct) => db.RefreshTokens.NewestUnrevokedInFamily(familyId, ct)
+    public static async Task<RefreshTokenRecord?> NewestUnrevokedInFamily(this IQueryable<RefreshTokenRecord> tokens,
+        string familyId, CancellationToken cancellationToken = default)
+        => (await tokens.Where(t => t.FamilyId == familyId && t.RevokedAt == null).ToListAsync(cancellationToken))
+            .MaxBy(t => t.CreatedAt);
+}
+```
+
+The newest, because during a rotation the successor is stored before the presented token is revoked, and a successor
+whose rotation failed can stay unrevoked. `auth/refresh` renews only while that token is active. The method has a
+default that answers null, so a store that leaves it out refuses every `auth/refresh` with `401`, and logs a warning
+naming the method once, while `auth/refresh-token` keeps working: deploy the method together with the package upgrade.
+A refused renewal is logged at Debug.
+
 ### Abstractions
 
 <!-- no-compile -->
@@ -506,6 +585,10 @@ is still live at that moment, so `Store` only inserts: no rule of one live token
 // IRefreshTokenService
 Task<TokenPair>  Issue(string userId, IEnumerable<Claim> claims, string? audience = null, CancellationToken ct = default);
 Task<TokenPair?> Refresh(string refreshToken, Func<string, Task<IEnumerable<Claim>?>> claimsResolver, CancellationToken ct = default);
+// auth/refresh: a new access token (no refresh token) while the family's newest refresh token is active, expiring
+// no later than it; null otherwise, and a null from the resolver also revokes the family. Has a default (null).
+// An implementation of your own also puts the family into every access token it mints, as the "sid" claim.
+Task<TokenPair?> Renew(string familyId, string userId, Func<string, Task<IEnumerable<Claim>?>> claimsResolver, CancellationToken ct = default);
 Task             Revoke(string refreshToken, CancellationToken ct = default);
 Task             RevokeAllForUser(string userId, CancellationToken ct = default);
 
@@ -515,6 +598,8 @@ Task Store(RefreshTokenRecord record, CancellationToken ct = default);
 Task<bool> TryRevoke(string tokenKey, string? replacedByTokenKey, DateTimeOffset revokedAt, CancellationToken ct = default);
 Task RevokeFamily(string familyId, DateTimeOffset revokedAt, CancellationToken ct = default);
 Task RevokeAllForUser(string userId, DateTimeOffset revokedAt, CancellationToken ct = default);
+// the family's newest token not revoked, or null; has a default (null), so a store without it refuses auth/refresh (401)
+Task<RefreshTokenRecord?> FindNewestUnrevokedInFamily(string familyId, CancellationToken ct = default);
 ```
 
 ⚠️ **`TryRevoke` must be atomic, and it is a test-and-set for that reason.** It revokes only if the token is not
@@ -575,7 +660,8 @@ services.AddEntraIdBearer(configuration);
 | `Authority` | `string?` | `null` | Issuer base URL; signing keys discovered and refreshed from it |
 | `MetadataAddress` | `string?` | `null` | Overrides the derived metadata URL |
 | `Secret` | `string?` | `null` | Shared symmetric key, for an issuer that signs with HMAC. ASCII characters only, or registration throws |
-| `Audience` / `Audiences` | | `null` | `Audiences` wins when both are set |
+| `Audience` / `Audiences` | | `null` | **Required**, one or the other, unless `AcceptAnyAudience`. `Audiences` wins when it names at least one; an empty list leaves `Audience` in force |
+| `AcceptAnyAudience` | `bool` | `false` | ⚠️ Accepts a token issued for any audience. Refused beside `Audience`/`Audiences` |
 | `ValidIssuers` | `ICollection<string>?` | `null` | Null ⇒ the discovery document's issuer |
 | `RequireHttpsMetadata` | `bool` | `true` | |
 | `SaveToken` | `bool` | `false` | Keep the raw token for calling a downstream API |
@@ -588,6 +674,18 @@ services.AddEntraIdBearer(configuration);
 **Exactly one source of signing keys** — either `Authority`/`MetadataAddress` or `Secret`. Both, or neither,
 throws at registration naming which.
 
+**An audience is required** — `Audience` or `Audiences`, the value this API's tokens carry in their `aud` claim (the
+client id or App ID URI the issuer knows the API by). Without one, registration throws `InvalidOperationException`,
+for an `Authority` and a `Secret` issuer alike: an issuer signs tokens for every application it serves, and the audience
+is what tells this API's tokens apart. `AcceptAnyAudience = true` is the explicit opt-out, for an API meant to accept a
+token issued for any application, or one whose issuer writes no `aud` claim; registration refuses it beside an
+audience. The requirement is checked before `Configure` runs, so an audience set only on `TokenValidationParameters`
+inside `Configure` does not count: put it in `Audience` or `Audiences`. `AcceptAnyAudience` sets `ValidateAudience` to
+`false` before `Configure` runs, so a host that checks the audience itself in `Configure` (an `AudienceValidator`,
+audiences per tenant) sets `TokenValidationParameters.ValidateAudience = true` there again, or its check never runs.
+`Configure` can still change `TokenValidationParameters`. Parameters replaced wholesale keep the framework's default,
+which validates the audience, so they need a `ValidAudience` or `ValidAudiences` of their own, or every token is refused.
+
 ### `EntraIdOptions`
 
 | Property | Type | Default | Description |
@@ -596,7 +694,7 @@ throws at registration naming which.
 | `ClientId` | `string` | *(required)* | This API's application id |
 | `Instance` | `string` | `https://login.microsoftonline.com` | Sovereign clouds differ |
 | `UseV2Endpoint` | `bool` | `true` | |
-| `Audiences` | `ICollection<string>?` | `null` | Defaults to **both** `api://{ClientId}` and `{ClientId}` |
+| `Audiences` | `ICollection<string>?` | `null` | Defaults to **both** `api://{ClientId}` and `{ClientId}`, as does an empty list |
 | `AuthenticationScheme` | `string` | `"Bearer"` | |
 | `SaveToken` | `bool` | `false` | |
 | `Claims` | `ClaimNormalizationOptions` | *(defaults)* | |
@@ -975,7 +1073,8 @@ factory. To carry an Identity role into the token and through every gate:
    array for a multi-role user). It leaves out Identity's security stamp (`AspNet.Identity.SecurityStamp`): a
    JWT is readable by whoever holds it, and the stamp is the secret the email and phone token providers derive
    their one-time codes from. A subclass that mints its own claims goes through `CreateSuccessResponse` or
-   `TokenClaims(claims)`, which drop it too.
+   `TokenClaims(claims)`, which drop it too. With refresh tokens registered, `sid` holds the token's refresh-token
+   family and replaces a `sid` claim of your own.
 3. **Server-side gates.** `[Authorize(Roles = "Administrator")]` and `User.IsInRole(...)` now work on the local JWT
    scheme. A handler that must also admit API-key callers (`ClaimTypes.Role`) or external bearer tokens
    (`roles`) reads roles with `principal.FindRoles()`, which probes all three spellings.
@@ -992,7 +1091,9 @@ factory. To carry an Identity role into the token and through every gate:
 
 The token carries what the claims factory emits, so a claim of your own comes from a factory subclass. With roles on,
 derive from `UserClaimsPrincipalFactory<TUser, IdentityRole>`: the one-argument `UserClaimsPrincipalFactory<TUser>`
-adds no roles, so the token loses them. Without roles, derive from that one-argument base.
+adds no roles, so the token loses them. Without roles, derive from that one-argument base. With refresh tokens
+registered, `sid` is reserved: it holds the token's refresh-token family, and a `sid` claim the factory emits is
+replaced, so give a session id of your own another claim type.
 
 ```csharp
 using System.Security.Claims;
@@ -1061,24 +1162,45 @@ the `auth` route and the response the SPA reads. An action that takes `clientApp
 before it looks the user up and answers `400` when it is `false`, as `POST auth` does: `CreateSuccessResponse` writes
 the audience it is given into the token. Then check `await IsBlocked(user)`, verify the
 credential, and count a failure with `await OnPasswordRejected(user)`, the step the password uses, so a lockout policy
-of the controller's own covers the credential too. Make sure the failure is counted, since an uncounted one lets
-parallel guesses through: the default step, `userManager.AccessFailedAsync(user)`, discards its `IdentityResult`, so
-override `OnPasswordRejected` to check it (throw when it did not succeed), and an override that counts in a store of
-its own checks its write the same way. Once the credential checks,
+of the controller's own covers the credential too. The default step counts every failure, wrong guesses sent at once
+included (`AccountSignInService.AccessFailed`, which retries an update the user store refuses for a concurrent one); an
+override that counts in a store of its own makes sure its write is not lost the same way, since an uncounted failure
+lets parallel guesses through. Once the credential checks,
 `await CanSignIn(user)` applies the `SignIn.RequireConfirmed*` options, as `POST auth` does: refuse with
 `StatusCode(401, CreateFailedResponse(false) with { IsNotAllowed = true })` when it is `false`. On success,
 `return Ok(await CreateSuccessResponse((await claimsFactory.CreateAsync(user)).Claims, clientApp, user.Id));` (the
 three-argument overload, which also issues a refresh token when they are on); on failure,
-`Unauthorized(CreateFailedResponse(isLockedOut))`. Allow it only for the roles that need it, and rate-limit the action.
+`Unauthorized(CreateFailedResponse(false))`, for a blocked account as well, unless the controller's `RevealsLockout` is
+`true` (then `CreateFailedResponse(true, await userManager.GetLockoutEndDateAsync(user))`). Allow it only for the roles
+that need it, and rate-limit the action.
+
+**A renewal of the subclass's own**, an override of `Refresh` included, never calls `CreateSuccessResponse`: that
+begins a new refresh-token family on every call. It calls the protected `CreateRenewalResponse()`, which renews the
+signed-in caller's token within its family and reads the user through `ResolveUserClaims(userId)` (null for a user
+who is gone, blocked or refused by the sign-in options), and answers `Unauthorized(new { isAuthenticated = false })`
+when it returns null.
 
 **A minimal-API host** maps its own sign-in endpoints (there is no endpoint mapper) and reuses what the controller
 decides through `AccountSignInService<TUser>` (`Regira.Security.Authentication.Web.Services`), the class
 `AccountControllerBase` delegates to: `IsAllowedAudience(clientApp)` before the user is looked up (answer `400` when it
 is `false`), `CanSignIn(user)` after the password check, `CreateSuccessResponse(claims,
-clientApp, user.Id)` for the token (with a refresh token when they are on), `TokenClaims(claims)` and the static
-`CreateFailedResponse(isLockedOut, lockedOutEnd)`. Register it with `services.AddScoped<AccountSignInService<AppUser>>()`;
-the lockout checks and `AccessFailedAsync` stay in your endpoint, as in `POST auth`: check the `IdentityResult` it
-returns and refuse the attempt when it did not succeed, since an uncounted failure lets parallel guesses through.
+clientApp, user.Id)` for the token after the credential checks (it begins a refresh-token family when they are on),
+`CreateRenewalResponse(User, claimsResolver)` for a renewal from a still-valid bearer token, never
+`CreateSuccessResponse`, with a resolver that returns the user's token claims or null for a user who is gone or may not
+sign in (null: answer `401`),
+`TokenClaims(claims)` and the static
+`CreateFailedResponse(isLockedOut, lockedOutEnd)`. Register it with `services.AddScoped<AccountSignInService<AppUser>>()`.
+The lockout goes through it as in `POST auth`: for an unknown name, `await VerifyWithoutAccount(password)` and the
+`401` `CreateFailedResponse(false)`; for an account `userManager.IsLockedOutAsync` blocks, `await
+VerifyWithoutAccount(password, user)` and the `401` `CreateBlockedResponse(await userManager.GetLockoutEndDateAsync(user))`,
+which reads as the unknown name's unless the service's `RevealsLockout` is set; for a wrong password, `await
+AccessFailed(user)`, which counts wrong guesses sent at once each, and the `401` `CreateFailedResponse(false)`. So every
+refusal checks one password and reads alike. A hasher that reads the user gets a stand-in with a random name for an
+unknown name; one that throws there is logged once, the check is made with Identity's own `PasswordHasher` and the
+host's `PasswordHasherOptions` instead, and the sign-in is refused. That check costs what Identity's hasher costs at
+those options, which matches the host's hasher only when the two cost about the same. Two more timing gaps remain: an account
+without a password (external sign-in only) answers at once, as Identity checks no hash for it, and an account whose hash
+was written with fewer iterations (Identity before .NET 7) answers faster until its next sign-in rehashes it.
 
 **An endpoint of your own that mails a token link** — a minimal-API host (there is no endpoint mapper: the
 account endpoints are these controllers), a resend-confirmation action, or an override that does not call the base —
@@ -1114,8 +1236,10 @@ app.UseEndpoints(endpoints =>
 `[AllowAnonymous]` endpoints (the only public ones): `POST auth`, `POST auth/refresh-token`,
 `POST auth/password/recover`, `POST auth/password/reset`, `POST users/confirm-email`.
 
-⚠️ **Without the global requirement `POST users` creates an account for any caller**, and so does every action an
-app adds to a subclass without an attribute of its own. The routes that act on the signed-in user (`auth/validate`,
+⚠️ **Without the global requirement every action an app adds to a subclass without an attribute of its own is open
+to any caller.** `POST users` asks `CanCreateUser()` first, which by default refuses a caller without a user (`401`)
+with the scheme's challenge (`401`) unless the action it reached allows anonymous callers (`[AllowAnonymous]` on the
+action, as the self-registration override below is, or on its controller). The routes that act on the signed-in user (`auth/validate`,
 `auth/refresh`, `auth/personal-data`, `POST auth/password`) answer `401` themselves for a request without one. The
 bases stay without `[Authorize]` on purpose: the attribute would take these routes out of an app's fallback policy and
 put them under its default policy, which is the weaker one where the fallback is stricter.
@@ -1124,8 +1248,9 @@ put them under its default policy, which is the weaker one where the fallback is
 one that most needs rate-limiting, since the refresh token it accepts is itself the credential.
 
 ⚠️ **`POST users` (create user) requires a signed-in caller — any signed-in caller.** It carries no role check, so
-in an app with roles every user can create accounts: gate it like any other write (a role filter, or
-`[Authorize(Roles = …)]` on an override). It resolves `IEmailSender` (`Microsoft.AspNetCore.Identity.UI.Services`, in the shared framework)
+in an app with roles every user can create accounts: override the protected `CanCreateUser()`
+(`protected override Task<bool> CanCreateUser() => Task.FromResult(User.IsInRole("Administrator"));`, `403` for a
+signed-in caller it refuses), or put `[Authorize(Roles = …)]` on an override of `Create`. It resolves `IEmailSender` (`Microsoft.AspNetCore.Identity.UI.Services`, in the shared framework)
 per request, to mail the confirmation link — register one, or the call fails at runtime rather than at startup.
 For **self-registration**, override it:
 
@@ -1267,16 +1392,16 @@ from the token: `JsonSerializer.Deserialize<UserTokenModel>(model.Token.Base64De
 
 | Endpoint | Anon | Request | Success | Failure |
 |---|:---:|---|---|---|
-| `POST auth?clientApp=…` | ✅ | `{ username, password }` | `200 { isAuthenticated, token }` — plus `refreshToken`, `expiresAt` when refresh tokens are registered | `400` for a `clientApp` the API does not accept; `401 { isLockedOut, lockedOutEnd }`; `401 { isNotAllowed: true }` for an unconfirmed address or account (below) |
+| `POST auth?clientApp=…` | ✅ | `{ username, password }` | `200 { isAuthenticated, token }` — plus `refreshToken`, `expiresAt` when refresh tokens are registered | `400` for a `clientApp` the API does not accept; `401 { isLockedOut: false }`, a locked-out account included unless the controller reveals lockout (below); `401 { isNotAllowed: true }` for an unconfirmed address or account (below) |
 | `POST auth/validate` |  | *(bearer)* | `204` | `401` / `403` (user gone) |
-| `POST auth/refresh` |  | *(bearer, **still valid**)* | `200 { isAuthenticated, token }` — plus `refreshToken`, `expiresAt` when refresh tokens are registered: a new rotation chain | `401`, also for a locked-out account or one the sign-in options refuse |
-| `POST auth/refresh-token` | ✅ | `{ refreshToken }` | `200 { isAuthenticated, token, refreshToken, expiresAt }` | `401`, also for a locked-out account or one the sign-in options refuse; `404` when refresh tokens are not registered |
+| `POST auth/refresh` |  | *(bearer, **still valid**)* | `200 { isAuthenticated, token }`; with refresh tokens registered, `200 { isAuthenticated, token, expiresAt }` while the family's newest refresh token is active, never a refresh token | `401`, also for a locked-out account or one the sign-in options refuse (which with refresh tokens ends the family), and with refresh tokens for a token whose family is revoked, whose newest refresh token has expired, or that carries no family |
+| `POST auth/refresh-token` | ✅ | `{ refreshToken }` | `200 { isAuthenticated, token, refreshToken, expiresAt }` | `401`, also for a locked-out account or one the sign-in options refuse, which ends the family; `404` when refresh tokens are not registered |
 | `GET auth/personal-data` |  | *(bearer)* | `200 { given_name, family_name }` | `401` |
 
 `clientApp` = token audience, an optional query-string parameter (`POST auth?clientApp=…`), never a JSON body field
 (a body field is ignored: the body's members are `username` and `password` only) — **set the API's `Jwt:Audience` (or `Audiences`) equal to the
 SPA's `clientApp`**. Without it (or with only whitespace) the token carries the configured `Jwt:Audience`, where a token
-for that audience validates. An `Audiences` list replaces `Audience` when a token is validated, so with only a list, or an
+for that audience validates. An `Audiences` list that names an audience replaces `Audience` when a token is validated, so with only a list, or an
 `Audience` the list leaves out, a sign-in without `clientApp` answers `400` "Name one of the API's audiences in
 clientApp.". Sign-in answers `400`, a field error on `clientApp` as the body, for a value that is not one of the configured
 audiences: compared case-sensitively and before the user is looked up, so the answer says nothing about the account,
@@ -1287,14 +1412,17 @@ it: `ITokenHelper.Create(claims, audience)` writes the audience it is given, for
 audience on purpose. Success resets the failed-access count; failure
 increments it (Identity lockout). Both lockout steps are protected virtuals of the controller: `IsBlocked(user)`
 (default `userManager.IsLockedOutAsync`) refuses an account before its password is checked, in `POST auth`,
-`auth/refresh` and `auth/refresh-token`, and `OnPasswordRejected(user)` (default `userManager.AccessFailedAsync`) runs
-on a wrong password. Override both in your subclass for a policy of the app's own, such as slowing sign-ins down
-instead of locking the account; the rest of each action is unchanged. Two parts stay Identity's: a blocked account's
-`401` carries Identity's `lockedOutEnd` (and logs it), empty unless Identity locked the account, and a successful
-sign-in resets Identity's failed count only, so a policy that counts failures in a store of its own lets them expire
-with time. An unknown user name answers as a wrong password does (`isLockedOut: false`); a
-locked-out account (`isLockedOut: true`) and the response time — an unknown name skips the password hash — still tell
-a name exists, so rate-limit `auth` by client.
+`auth/refresh` and `auth/refresh-token`, and `OnPasswordRejected(user)` (default `AccountSignInService.AccessFailed`,
+`userManager.AccessFailedAsync` with retries) runs on a wrong password; wrong passwords sent at once each count, as the default retries an update the user store refuses
+for a concurrent one. Override both in your subclass for a policy of the app's own, such as slowing sign-ins down
+instead of locking the account; the rest of each action is unchanged. A successful sign-in resets Identity's failed
+count only, so a policy that counts failures in a store of its own lets them expire with time. An unknown user name and
+a blocked account answer as a wrong password does (`isLockedOut: false`), and the refusal of a blocked account is logged
+with Identity's lockout end. A client that tells its user when to try again overrides `protected virtual bool
+RevealsLockout` to return `true`: a blocked account then answers `isLockedOut: true` with Identity's `lockedOutEnd`
+(empty unless Identity locked it), which tells any caller that the name has an account. An unknown name and a blocked
+account check the password against a hash no password matches, so every refusal costs one password hash and the
+response time does not tell them apart from a wrong password. Rate-limit `auth` by client all the same.
 
 An account the sign-in options refuse answers `401 { isNotAllowed: true }` once its password checks: an address not
 confirmed under `SignIn.RequireConfirmedEmail`, a phone number under `RequireConfirmedPhoneNumber`, or an account the
@@ -1309,22 +1437,23 @@ set (Identity's default confirmation checks the address). A user you seed, or cr
 |---|:---:|---|---|---|
 | `POST auth/password` |  | `{ currentPassword, newPassword }` | `200`; the user's refresh tokens are revoked | `400` identity errors, or `UserLockedOut` for a locked-out account; `401` without a signed-in user; `404` (user gone) |
 | `POST auth/password/recover` | ✅ | `{ username, siteUrl }` | `200`, whether or not the user exists | `400` `siteUrl` not on an allowed origin |
-| `POST auth/password/reset` | ✅ | `{ token, password }` | `200`; the user's refresh tokens are revoked | `400` malformed token / identity errors |
+| `POST auth/password/reset` | ✅ | `{ token, password }` | `200`; the user's refresh tokens are revoked | `400` malformed token / identity errors; a token for a name without an account answers `InvalidToken`, as a wrong token does |
 
-`POST auth/password` guards the current password as `POST auth` guards a sign-in. A wrong one answers `400` with
+`POST auth/password` acts on the account the token names by id (`sub`), never by name, which can change and pass to
+another account. It guards the current password as `POST auth` guards a sign-in. A wrong one answers `400` with
 Identity's `PasswordMismatch` and counts toward Identity's lockout; a locked-out account is refused before its password
 is checked, with a `400` whose one error is keyed `UserLockedOut` (not a `401`, which a client reads as the end of its
 session); a change that succeeds resets the count. A new password Identity refuses is no guess and counts for nothing.
 The controller has the two protected virtuals of the account controller, `IsBlocked(user)` (default
-`userManager.IsLockedOutAsync`) and `OnPasswordRejected(user)` (default `userManager.AccessFailedAsync`), so an app with
+`userManager.IsLockedOutAsync`) and `OnPasswordRejected(user)` (default `AccountSignInService.AccessFailed`), so an app with
 a lockout policy of its own overrides them in both subclasses.
 
 **A password change or reset ends the user's refresh tokens, not the access tokens.** Both revoke every refresh token
 of the user, so nothing renews through `auth/refresh-token` after it. An access token issued before the change stays
-valid until it expires (`JwtTokenOptions.LifeSpan`, 2 hours by default), and `auth/refresh` renews a still-valid token
-for as long as its holder keeps calling it: a stolen access token outlives the change. Keep `LifeSpan` short and
-register refresh tokens, so a client renews through the token a change revokes and a stolen access token has minutes
-to be used or renewed. To end every session at the change itself, the app adds a claim of its own that holds a
+valid until it expires (`JwtTokenOptions.LifeSpan`, 2 hours by default). Without refresh tokens, `auth/refresh` renews
+a still-valid token for as long as its holder keeps calling it: a stolen access token outlives the change. Keep
+`LifeSpan` short and register refresh tokens: `auth/refresh` then renews only within the family a change revokes, so
+a stolen access token has minutes to be used and cannot be renewed after it. To end every session at the change itself, the app adds a claim of its own that holds a
 fingerprint of Identity's security stamp (*A claim of your own in the token*) and compares it with the user's current
 stamp in the JWT bearer scheme's `OnTokenValidated` event, behind a short cache: a new password changes the stamp, so
 every token issued before it fails, that of the user who changed it included, who signs in again. The claim holds a
@@ -1403,8 +1532,8 @@ signed-in `POST users` from a user without the role answers `403`.
 
 | Endpoint | Anon | Request | Success | Failure |
 |---|:---:|---|---|---|
-| `POST users` |  | `{ username, password, confirmEmailUrl? }` | `200` | `400` identity errors (a taken name: `DuplicateUserName`) / `confirmEmailUrl` not on an allowed origin |
-| `POST users/confirm-email` | ✅ | `{ token }` | `200` | `400` malformed token / identity errors |
+| `POST users` |  | `{ username, password, confirmEmailUrl? }` | `200` | `400` identity errors (a taken name: `DuplicateUserName`) / `confirmEmailUrl` not on an allowed origin; `401` / `403` for a caller `CanCreateUser` refuses |
+| `POST users/confirm-email` | ✅ | `{ token }` | `200` | `400` malformed token / identity errors; a token for a name without an account answers `InvalidToken`, as a wrong token does |
 
 `username` is used as both user name and email. With `confirmEmailUrl`, the new user is emailed that page with its query string set to `?token=<Base64 of the confirmation token and user name>`, percent-encoded like the reset link's. The confirm page posts `{ token }` to `users/confirm-email`: the link's `token` query value as the parser decoded it. The server reads the user from the token; `userName` is accepted and not read. A name that is taken answers `400` with Identity's `DuplicateUserName` error and leaves the existing account alone.
 
@@ -1444,6 +1573,13 @@ services.AddOptions<AccountEmailOptions>()
 }
 ```
 
+- `AllowedPages` — the reset and confirm pages themselves, as absolute URLs (`https://app.example.com/reset-password`,
+  or a hash route such as `https://app.example.com/#/reset-password`), each on an allowed origin. With any listed, a
+  `siteUrl` or `confirmEmailUrl` must be one of them (same origin, same case-sensitive path, same fragment; the query
+  is replaced by the token) or it answers `400`. Without it any page on an allowed origin gets a link, so list the two
+  pages: a page that passes its query on, or reports it to an analytics service, would pass the token on. The one list
+  serves both links, so a reset link may open the confirm page and the other way round: neither page may pass on a
+  token it does not use.
 - `AllowedOrigins` — scheme, host and port of the SPA serving the reset and confirm pages; add the dev SPA's
   (`http://localhost:5173`) in `appsettings.Development.json`. A `siteUrl` or `confirmEmailUrl` on any other origin
   answers `400` and sends nothing — checked before the user lookup, so it reveals no account — and `POST users`

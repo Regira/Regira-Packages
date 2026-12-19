@@ -15,7 +15,9 @@ Regira Media provides video processing â€” compression and snapshot extraction â
 ```
 
 The FFMpeg binaries, `ffmpeg` and `ffprobe`, must be on `PATH`. `VideoManager` also finds them where
-`FFMpegCore.GlobalFFOptions` points, but `SnapshotService` runs `ffmpeg` by name.
+`FFMpegCore.GlobalFFOptions` points; `SnapshotService` takes the full path of `ffmpeg` from
+`SnapshotOptions.FFMpegPath` (with `ffprobe` beside it; on Windows it must name an `.exe`, so a `.cmd` or `.bat`
+wrapper, which `cmd` would run reading its arguments, is refused) or else finds it in `PATH`'s full-path entries, never in the working directory.
 
 ## VideoManager
 
@@ -52,13 +54,19 @@ IMemoryFile? compressed = await vm.Compress(videoFile, new VideoSettings
 
 ## SnapshotService
 
-Extracts a single frame as an `IImageFile`. It runs `ffmpeg` through an `IProcessHelper`: the default
-`ProcessHelper` from `Regira.System` runs it from a batch file, which is Windows only, so on another platform pass an
-`IProcessHelper` of your own.
+Extracts a single frame as an `IImageFile`. It starts `ffmpeg` directly, with its arguments one by one, so no shell
+reads the input's path, on any platform. A run that takes longer than `SnapshotOptions.Timeout` (two minutes by
+default) is stopped with every process it started, and `Snapshot` throws `TimeoutException`. An `IProcessHelper`
+passed as the second constructor argument starts it instead (`ExecuteFile`), on its own terms: the timeout is then its
+own.
 
 <!-- no-compile -->
 ```csharp
-var snapshots = new SnapshotService(imageService);
+var snapshots = new SnapshotService(imageService, options: new SnapshotOptions
+{
+    FFMpegPath = @"C:\Tools\ffmpeg\bin\ffmpeg.exe",   // optional: else the first ffmpeg on PATH
+    Timeout = TimeSpan.FromSeconds(30)
+});
 
 IImageFile? thumb = await snapshots.Snapshot(videoFile,
     size: new ImageSize(640, 360),

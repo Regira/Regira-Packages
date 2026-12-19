@@ -1,5 +1,7 @@
+using Microsoft.Extensions.DependencyInjection;
 using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Mediator.Requests;
+using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web.Models;
@@ -17,6 +19,7 @@ public class SearchHandler<TEntity, TKey, TSearchObject, TDto>(IServiceProvider 
 
     public virtual async Task<SearchResult<TDto>?> Handle(SearchQuery<TEntity, TKey, TSearchObject, TDto> request, CancellationToken token = default)
     {
+        Services.ThrowIfArchivedReadRefused<TEntity>([request.SearchObject?.Archived]);
         var service = Services.GetRequiredEntityService<IEntityService<TEntity, TKey>>();
         var count = await service.Count(request.SearchObject, token);
         IList<TEntity> items = count == 0
@@ -39,6 +42,9 @@ public class SearchHandler<TEntity, TKey, TSearchObject, TSortBy, TIncludes, TDt
 
     public virtual async Task<SearchResult<TDto>?> Handle(SearchQuery<TEntity, TKey, TSearchObject, TSortBy, TIncludes, TDto> request, CancellationToken token = default)
     {
+        // before the count too: a search that matches nothing is refused as one that matches rows
+        (Services.GetService<EntityQueryOptions>() ?? new EntityQueryOptions()).ThrowIfTooManySortValues<TEntity>(request.SortBy?.Length);
+        Services.ThrowIfArchivedReadRefused<TEntity>((request.SearchObjects ?? []).Select(so => so?.Archived));
         var service = Services.GetRequiredEntityService<IEntityService<TEntity, TKey, TSearchObject, TSortBy, TIncludes>>();
         var count = await service.Count(request.SearchObjects, token);
         IList<TEntity> items = count == 0

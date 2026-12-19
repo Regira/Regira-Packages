@@ -20,4 +20,4 @@
 - **Pages are numbered from 1**, in `PdfSplitRange` and `RemovePages`. `Merge` of no files, and `RemovePages` of every
   page, return `null`.
 - A scanned page holds no text, so `RemoveEmptyPages` removes it. Every using:
-  `get_package(id: "Regira.Office", section: "office.namespaces", heading: "PDF")`.
+  `get_package(id: "Regira.Office", section: "office.namespaces", heading: "Merge / split / read an existing PDF")`.

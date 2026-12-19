@@ -62,17 +62,25 @@ Entry names come back with `/` as the separator. An entry whose name would leave
 `Unzip` returns file entries only. A directory entry — an empty folder such as `docs/`, which `Zip` writes for a file
 named with a trailing `/` — is skipped, so empty folders do not survive a round trip. For an archive without a
 password, `ZipUtility.Unzip(IBinaryFile)` returns one as an empty item whose `Identifier` ends in `/`; it neither
-refuses a `..` name nor caps the size ([path containment](../README.md#ibinaryfileidentifier-and-ibinaryfileprefix)), so
+refuses a `..` name ([path containment](../README.md#ibinaryfileidentifier-and-ibinaryfileprefix)), so
 check each `Identifier` before using it as a path.
 
-For an archive from an untrusted source, such as an upload, also cap what it may unpack to. `MaxUnzippedSize` counts
-the bytes of all entries together while reading them, so an entry's declared size cannot hide a larger one; past it,
-`Unzip` throws `InvalidDataException`. Left `null`, there is no limit.
+`Unzip` is held to `Limits`, an `ArchiveLimits` (`Regira.IO.Compression`, `ArchiveLimits.InMemory` unless set): at
+most 10,000 entries, 1 GiB an entry, 512 MiB in all, and at most 100 times the compressed size, for an entry past
+1 MiB and for the archive as a whole past 1 MiB. Entries that share their compressed bytes are refused whatever the
+limits. The bytes are counted while they are read, so an entry's declared size cannot hide a larger one; past a
+limit, `Unzip` throws `InvalidDataException` naming it. `MaxUnzippedSize` is `Limits.MaxTotalLength` until set; set,
+it replaces that one limit for this manager, in whatever order the initializer sets it, and never changes `Limits`,
+so one `ArchiveLimits` may serve several readers. `null` lifts that one limit. `ZipUtility` and `ZipFileService` apply
+the same limits. An archive of uncompressed scans (about 870 times) or sparse database files (100 times and more)
+needs a higher `MaxCompressionRatio`.
 
 ```csharp
+using Regira.IO.Compression;
 using Regira.IO.Compression.SharpZipLib;
 
-var zip = new ZipManager { MaxUnzippedSize = 100 * 1024 * 1024 };   // 100 MB
+var small = new ZipManager { MaxUnzippedSize = 100 * 1024 * 1024 };   // 100 MB in all, the other limits as they are
+var large = new ZipManager { Limits = new ArchiveLimits { MaxTotalLength = 8L << 30, MaxCompressionRatio = 1_000 } };
 ```
 
 ## When to use SharpZipLib vs ZipFileService
@@ -82,6 +90,6 @@ var zip = new ZipManager { MaxUnzippedSize = 100 * 1024 * 1024 };   // 100 MB
 | Password protection | `IO.Compression.SharpZipLib` |
 | Browse / modify archive entries via `IFileService` | `ZipFileService` from `IO.Storage` |
 | Build archive from a list of files | Either — both work |
-| Unzip an archive from an untrusted source, such as an upload | `IO.Compression.SharpZipLib`, with `MaxUnzippedSize` — `ZipFileService` and `ZipUtility` set no limit |
+| Unzip an archive from an untrusted source, such as an upload | Either — both hold it to `ArchiveLimits` |
 
 See [IO.Storage ZIP section](../README.md#zip--compression) for `ZipBuilder`, `ZipFileService`, and `ZipUtility`.

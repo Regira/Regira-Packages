@@ -243,7 +243,7 @@ CollectionParameters = new Dictionary<string, ICollection<IDictionary<string, ob
 
 ### HTML Parameters (Word.Spire, Word.Syncfusion and Word.Aspose)
 
-Prefix `GlobalParameters` keys with `html_` to inject raw HTML:
+Prefix `GlobalParameters` keys with `html_` to inject raw HTML. What the HTML may load differs per backend. Word.Aspose loads only `data:` URLs unless `AsposeWordConfig.AllowHtmlResource` allows a URL (by scheme and host; Aspose.Words follows a redirect from an allowed address without asking again), and holds a template or input in any format to the same rule: a picture linked to a refused source is removed, or keeps its stored copy, and an `INCLUDEPICTURE`, `IMPORT`, `INCLUDETEXT`, `INCLUDE` or `LINK` field to one is replaced by its last result; an OLE object linked to one is removed, and an attached template at one is detached. Word.Spire requests every web URL the HTML names, redirects included, and has no setting for it. Word.Syncfusion requests no web URL but reads a local file an `<img>` names. For HTML built from user input, use Word.Aspose, or remove the URLs from the HTML first.
 
 <!-- no-compile -->
 ```csharp

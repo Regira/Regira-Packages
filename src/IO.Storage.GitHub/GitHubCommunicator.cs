@@ -16,6 +16,7 @@ public class GitHubCommunicator : IDisposable
     internal string Branch { get; }
     internal string? CommitMessage { get; }
     internal bool Contained { get; }
+    internal bool AllowRefInIdentifier { get; }
 
     private readonly string _userAgent;
     private readonly string? _key;
@@ -31,6 +32,7 @@ public class GitHubCommunicator : IDisposable
         Branch = options.Branch;
         CommitMessage = options.CommitMessage;
         Contained = options.Contained;
+        AllowRefInIdentifier = options.AllowRefInIdentifier;
 
         _userAgent = options.UserAgent ?? Assembly.GetExecutingAssembly().GetName().Name!;
         // an invalid user agent fails here rather than on the first request

@@ -2,6 +2,7 @@ using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Mediator.Requests;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web.Models;
 
@@ -24,7 +25,8 @@ public class DeleteHandler<TEntity, TKey, TDto>(IServiceProvider services)
         var service = Services.GetRequiredEntityService<IEntityService<TEntity, TKey>>();
         // Archived-inclusive widens nothing but the archived flag — the lookup is the regular filtered query, so
         // tenant/owner row security (global filters and the app's own EF query filters) still constrains it
-        var item = (await service.List(new { id = request.Id, Archived = ArchivedFilter.Included }, token: token)).SingleOrDefault();
+        // the row asked for, never another: a lookup that answers another row (the id filter not registered) throws
+        var item = await service.FetchRow(request.Id, ArchivedFilter.Included, token);
         if (item == null)
         {
             return null;

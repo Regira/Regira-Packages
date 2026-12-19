@@ -11,7 +11,7 @@
     <AssemblyName>Regira.Office</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.0</Version>
+    <Version>6.7.1</Version>
     <Description>Abstractions for office document operations including PDF, Excel, Word, Mail, CSV, OCR, barcodes, and vCards.</Description>
     <PackageTags>regira;office;pdf;excel;word;mail;csv;ocr;barcodes;vcards;mcp;ai-agents</PackageTags>
   </PropertyGroup>
@@ -41,6 +41,8 @@
     <InternalsVisibleTo Include="Regira.Office.PDF.MsPlaywright" />
     <InternalsVisibleTo Include="Regira.Office.PDF.Puppeteer" />
     <InternalsVisibleTo Include="Regira.Office.PDF.Gotenberg" />
+    <!-- the network gate is tested at the socket -->
+    <InternalsVisibleTo Include="Office.PDF.Testing" />
   </ItemGroup>
   <!-- the PDF operation backends check split ranges alike (PDF/Internal) without making the check public API -->
   <ItemGroup>

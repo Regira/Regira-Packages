@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Regira.Entities.EFcore.Extensions;
 using Regira.Entities.QueryBuilders.Abstractions;
 using Regira.Entities.Keywords.Abstractions;
 using Regira.Entities.Models.Abstractions;
@@ -12,11 +12,7 @@ public class FilterHasNormalizedContentQueryBuilder<TKey>(IQKeywordHelper qHelpe
     {
         if (!string.IsNullOrWhiteSpace(so?.Q))
         {
-            var keywords = qHelper.Parse(so.Q);
-            foreach (var q in keywords)
-            {
-                query = query.Where(x => EF.Functions.Like(x.NormalizedContent, q.QW));
-            }
+            query = query.FilterQ(qHelper.Parse(so.Q));
         }
 
         return query;

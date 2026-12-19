@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Regira.Security.Authentication.Jwt.Extensions;
@@ -11,8 +12,15 @@ namespace Web.Security.Testing.Infrastructure.Identity;
 
 // Hosts the three Security.Authentication.Web base controllers over a real ASP.NET Core Identity
 // stack (EF Core in-memory store) so the endpoints are exercised end-to-end.
-public class IdentityStartup
+public class IdentityStartup(IConfiguration configuration)
 {
+    /// <summary>A setting that maps the controllers without the global authorization requirement.</summary>
+    public const string WithoutGlobalRequirement = "Testing:WithoutGlobalRequirement";
+    /// <summary>A setting naming the users controller this host maps in place of <see cref="TestUsersController"/>.</summary>
+    public const string UsersController = "Testing:UsersController";
+    /// <summary>A setting naming the account controller this host maps in place of <see cref="TestAccountController"/>.</summary>
+    public const string AccountController = "Testing:AccountController";
+
     // Fixed secret so tokens issued by /auth validate on subsequent requests within the same app.
     // Must be >= 64 bytes: HMAC-SHA512 (the JwtTokenHelper default) requires a >= 512-bit key.
     private const string JwtSecret = "regira-web-security-testing-identity-signing-secret-key-0123456789-abcdefghijklmnop";
@@ -60,10 +68,16 @@ public class IdentityStartup
             o.AllowedOrigins.Add("https://app.example.com");
         });
 
+        var usersController = configuration[UsersController] is { Length: > 0 } name
+            ? typeof(IdentityStartup).Assembly.GetType(name, throwOnError: true)!
+            : typeof(TestUsersController);
+        var accountController = configuration[AccountController] is { Length: > 0 } accountName
+            ? typeof(IdentityStartup).Assembly.GetType(accountName, throwOnError: true)!
+            : typeof(TestAccountController);
         services.AddControllersFor(
-            typeof(TestAccountController),
+            accountController,
             typeof(TestPasswordController),
-            typeof(TestUsersController));
+            usersController);
     }
 
     public void Configure(IApplicationBuilder app, IHostEnvironment env)
@@ -79,11 +93,13 @@ public class IdentityStartup
 
         app.UseEndpoints(endpoints =>
         {
-            endpoints
-                .MapControllers()
+            var controllers = endpoints.MapControllers();
+            if (configuration[WithoutGlobalRequirement] != "true")
+            {
                 // Guarded-by-default: every endpoint requires an authenticated user unless the action
                 // opts out with [AllowAnonymous] (recover, reset, confirm-email, and authenticate itself).
-                .RequireAuthorization();
+                controllers.RequireAuthorization();
+            }
         });
     }
 }

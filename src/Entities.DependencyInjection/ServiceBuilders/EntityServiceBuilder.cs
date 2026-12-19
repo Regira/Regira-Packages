@@ -368,8 +368,10 @@ public class EntityServiceBuilder<TContext, TEntity, TKey>(EntityServiceCollecti
     /// Overrides the global default/max page size for this entity at the HTTP boundary. When called it
     /// fully defines this entity's paging: <paramref name="defaultPageSize"/> applies when the caller omits
     /// paging, <paramref name="maxPageSize"/> is the cap (and what a <c>pageSize &lt;= 0</c> opt-out falls back
-    /// to); <c>null</c> means that aspect is off. Calling <c>SetPageSize()</c> with no arguments opts the
-    /// entity out of paging entirely.
+    /// to); a <c>null</c> default means none, and a <c>null</c> maximum means
+    /// <see cref="EntityListOptions.DefaultMaxPageSize"/>. Calling <c>SetPageSize()</c> with no arguments takes away the
+    /// default, so a request without a page size gets up to that many rows; pass <c>maxPageSize: int.MaxValue</c> to let
+    /// a request ask for every row. A maximum of 0 or below throws <see cref="ArgumentOutOfRangeException"/>.
     /// </summary>
     public EntityServiceBuilder<TContext, TEntity, TKey> SetPageSize(int? defaultPageSize = null, int? maxPageSize = null)
     {

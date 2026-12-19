@@ -31,7 +31,7 @@ public abstract class AccountControllerBase<TUser>(ITokenHelper tokenHelper, Use
     /// The sign-in checks and token response, shared with a minimal-API host; built per request from its services, so
     /// the constructor stays unchanged.
     /// </summary>
-    private AccountSignInService<TUser> SignInService => new(tokenHelper, userManager, HttpContext?.RequestServices ?? NoServices);
+    private AccountSignInService<TUser> SignInService => new(tokenHelper, userManager, HttpContext?.RequestServices ?? NoServices) { RevealsLockout = RevealsLockout };
 
     /// <inheritdoc cref="AccountSignInService{TUser}.CanSignIn"/>
     /// <remarks>A sign-in action of a subclass (a second credential) checks it before it issues a token, as the actions here do.</remarks>
@@ -53,9 +53,21 @@ public abstract class AccountControllerBase<TUser>(ITokenHelper tokenHelper, Use
 
     /// <summary>
     /// Runs when <c>Authenticate</c> receives a wrong password for an account that is not blocked. Counts a failed
-    /// attempt toward Identity's lockout by default (<c>UserManager.AccessFailedAsync</c>).
+    /// attempt toward Identity's lockout by default (<see cref="AccountSignInService{TUser}.AccessFailed"/>); wrong
+    /// passwords sent at once each count, as an update the store refuses for a concurrent one is retried on the user as
+    /// stored.
     /// </summary>
-    protected virtual Task OnPasswordRejected(TUser user) => userManager.AccessFailedAsync(user);
+    protected virtual Task OnPasswordRejected(TUser user) => SignInService.AccessFailed(user);
+
+    /// <summary>
+    /// Whether <c>Authenticate</c> tells a blocked account it is locked out: <c>isLockedOut: true</c> and Identity's
+    /// <c>lockedOutEnd</c> in the <c>401</c>. <c>false</c> by default, so a blocked account answers as an unknown name
+    /// and a wrong password do, and the answer does not tell that the name exists; the refusal is still logged.
+    /// Override it to return <c>true</c> for a client that tells its user when to try again, at the cost of telling
+    /// any caller which names have an account. It sets <see cref="AccountSignInService{TUser}.RevealsLockout"/>, whose
+    /// <see cref="AccountSignInService{TUser}.CreateBlockedResponse"/> builds the answer.
+    /// </summary>
+    protected virtual bool RevealsLockout => false;
 
     [AllowAnonymous]
     [HttpPost]
@@ -77,8 +89,14 @@ public abstract class AccountControllerBase<TUser>(ITokenHelper tokenHelper, Use
         bool? isLockedOut = null;
         DateTimeOffset? lockedOutEnd = null;
 
+        var signIn = SignInService;
         var user = await userManager.FindByNameAsync(model.Username);
-        if (user != null)
+        if (user == null)
+        {
+            // one password check for every refusal, so the time taken does not tell an unknown name from a wrong password
+            await signIn.VerifyWithoutAccount(model.Password);
+        }
+        else
         {
             isLockedOut = await IsBlocked(user);
             if (isLockedOut == false)
@@ -101,13 +119,18 @@ public abstract class AccountControllerBase<TUser>(ITokenHelper tokenHelper, Use
             }
             else
             {
+                // nor a blocked account from an open one
+                await signIn.VerifyWithoutAccount(model.Password, user);
                 lockedOutEnd = await userManager.GetLockoutEndDateAsync(user);
                 logger?.LogWarning("User {UserId} {IpAddress} locked out until {LockoutEnd:HH:mm:ss}", user.Id, Request.GetIPAddress(), lockedOutEnd);
             }
         }
 
-        // false for an unknown name too, so the body does not tell it apart from a wrong password
-        return StatusCode(StatusCodes.Status401Unauthorized, CreateFailedResponse(isLockedOut ?? false, lockedOutEnd));
+        // false for an unknown name too, so the body does not tell it apart from a wrong password; a blocked account
+        // answers alike unless RevealsLockout
+        return isLockedOut == true
+            ? StatusCode(StatusCodes.Status401Unauthorized, signIn.CreateBlockedResponse(lockedOutEnd))
+            : StatusCode(StatusCodes.Status401Unauthorized, CreateFailedResponse(false));
     }
 
     [HttpPost("validate")]
@@ -115,35 +138,37 @@ public abstract class AccountControllerBase<TUser>(ITokenHelper tokenHelper, Use
     {
         if (User.Identity?.IsAuthenticated ?? false)
         {
-            // check if user is valid
-            var exists = await userManager.FindByIdAsync(User.FindUserId()!) != null;
+            // a token without a user id, or with a blank one, names no account
+            if (User.FindUserId() is not { } userId || string.IsNullOrWhiteSpace(userId))
+            {
+                return Unauthorized();
+            }
+            var exists = await userManager.FindByIdAsync(userId) != null;
             return exists ? NoContent() : Forbid();
         }
 
         return Unauthorized();
     }
+    /// <summary>
+    /// Renews a <em>still-valid</em> access token with the user's claims as they are now. Without refresh tokens, a new
+    /// token for the same audience. With refresh tokens registered, a new access token only while the newest refresh
+    /// token of the family the token was issued with is active: not revoked (a replayed refresh token, a sign-out, a
+    /// password change, a blocked user) and not expired. It returns no refresh token and extends nothing; a token
+    /// without a family, or whose family has ended, answers <c>401</c>. An override renews through
+    /// <see cref="CreateRenewalResponse()"/>.
+    /// </summary>
     [HttpPost("refresh")]
     public virtual async Task<IActionResult> Refresh()
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (string.IsNullOrWhiteSpace(userId))
+        var renewed = await CreateRenewalResponse();
+        if (renewed == null)
         {
             return Unauthorized(new
             {
                 isAuthenticated = false
             });
         }
-        var user = await userManager.FindByIdAsync(userId);
-        // a blocked account, or one the sign-in options refuse, renews nothing: Authenticate would refuse it a token
-        if (user == null || await IsBlocked(user) || !await CanSignIn(user))
-        {
-            return Unauthorized(new
-            {
-                isAuthenticated = false
-            });
-        }
-        var principal = await claimsFactory.CreateAsync(user);
-        return Ok(await CreateSuccessResponse(principal.Claims, User.FindFirstValue("aud"), user.Id));
+        return Ok(renewed);
     }
 
     /// <summary>
@@ -172,16 +197,7 @@ public abstract class AccountControllerBase<TUser>(ITokenHelper tokenHelper, Use
 
         // Re-read the user on every refresh: a role removed an hour ago must not still be in force, and a disabled
         // account, or one the sign-in options now refuse, must not keep working until its refresh token happens to expire.
-        var pair = await refreshTokenService.Refresh(model.RefreshToken, async userId =>
-        {
-            var user = await userManager.FindByIdAsync(userId);
-            if (user == null || await IsBlocked(user) || !await CanSignIn(user))
-            {
-                return null;
-            }
-
-            return TokenClaims((await claimsFactory.CreateAsync(user)).Claims);
-        });
+        var pair = await refreshTokenService.Refresh(model.RefreshToken, ResolveUserClaims);
 
         if (pair == null)
         {
@@ -240,6 +256,30 @@ public abstract class AccountControllerBase<TUser>(ITokenHelper tokenHelper, Use
             IsAuthenticated = true,
             Token = tokenHelper.Create(TokenClaims(claims), audience)
         };
+
+    /// <summary>
+    /// The renewal of <c>Refresh</c>, for an override of it or a renewal route of the subclass's own: the signed-in
+    /// caller's access token renewed with the user's claims as they are now (<see cref="ResolveUserClaims"/>), within
+    /// the caller's refresh-token family when refresh tokens are registered. Null refuses it: answer <c>401</c>. A
+    /// renewal never calls <c>CreateSuccessResponse</c>, which begins a new refresh-token family each time.
+    /// </summary>
+    protected Task<AuthenticateResponseDto?> CreateRenewalResponse() => SignInService.CreateRenewalResponse(User, ResolveUserClaims);
+
+    /// <summary>
+    /// The token claims of the user with this id as they are now, or null when the user is gone, blocked
+    /// (<see cref="IsBlocked"/>) or refused by the sign-in options (<see cref="CanSignIn"/>). Both renewals read the
+    /// user through it on every call, and a null ends the refresh-token family.
+    /// </summary>
+    protected async Task<IEnumerable<Claim>?> ResolveUserClaims(string userId)
+    {
+        var user = await userManager.FindByIdAsync(userId);
+        if (user == null || await IsBlocked(user) || !await CanSignIn(user))
+        {
+            return null;
+        }
+
+        return TokenClaims((await claimsFactory.CreateAsync(user)).Claims);
+    }
 
     /// <inheritdoc cref="AccountSignInService{TUser}.TokenClaims"/>
     protected IEnumerable<Claim> TokenClaims(IEnumerable<Claim> claims) => SignInService.TokenClaims(claims);

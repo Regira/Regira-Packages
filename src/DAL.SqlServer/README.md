@@ -28,13 +28,39 @@ Regira DAL.SqlServer provides SQL Server backup/restore through the server's own
 | `UseSecure` | `bool` | Require an encrypted connection; default `false` |
 | `TrustServerCertificate` | `bool` | Accept the server's certificate without validating it |
 | `UseStrictEncryption` | `bool` | `Encrypt=Strict` — TLS before the login (TDS 8.0, SQL Server 2022) — instead of `Mandatory` |
+| `ConnectionOptions` | `IDictionary<string, string>` | Every other connection-string key — `HostNameInCertificate`, `Server Certificate`, `Server SPN`, `Authentication`, `Application Intent`, `MultiSubnetFailover`, timeouts — written into the connection string as given. The properties above hold the server, database, user, password, `Integrated Security`, `Encrypt` and `TrustServerCertificate`: one of them set here with another value (`Encrypt=Strict` beside `UseStrictEncryption = false`) makes `BuildConnectionString` throw `ArgumentException` |
 
 ```csharp
 var settings = new SqlServerSettings("localhost", "shop", "sa", "pass");
 string cs    = settings.BuildConnectionString();
 ```
 
-For any other authentication mode (Microsoft Entra ID, a managed identity), set `SqlServerOptions.ConnectionString` instead of `DbSettings`. `Microsoft.Data.SqlClient` 7 ships those `Authentication=Active Directory …` modes in a separate package, so the application also references `Microsoft.Data.SqlClient.Extensions.Azure`.
+`SqlServerSettings.FromConnectionString` keeps every key of the connection string: the properties above, and the rest
+in `ConnectionOptions`, each with the value Microsoft.Data.SqlClient reads (a key written twice, or under two
+spellings, keeps the last). A backup or restore connects with every key of the connection string, as the same
+identity. Settings built by hand without `UseSecure` connect with `Encrypt=Optional`; a connection string without
+`Encrypt` gets Microsoft.Data.SqlClient's own default, `Encrypt=Mandatory`.
+
+`ConnectionOptions` is written into the connection string as it is, so it is configuration of the same trust as a
+connection string: fill it from configuration, never from a request. It survives configuration binding and a
+System.Text.Json round trip.
+
+```csharp
+var settings = SqlServerSettings.FromConnectionString(
+    "Server=db01.example.com;Database=shop;Integrated Security=true;Encrypt=Strict;HostNameInCertificate=db.example.com");
+
+// or by hand
+var byHand = new SqlServerSettings("db01", "shop", "app", "pass")
+{
+    UseSecure         = true,
+    ConnectionOptions = { ["HostNameInCertificate"] = "db.example.com" }
+};
+```
+
+The other authentication modes (Microsoft Entra ID, a managed identity) are kept the same way: with an
+`Authentication` key, the settings add neither Windows authentication nor an empty password.
+`Microsoft.Data.SqlClient` 7 ships those `Authentication=Active Directory …` modes in a separate package, so the
+application also references `Microsoft.Data.SqlClient.Extensions.Azure`.
 
 ## SqlServerBackupService / SqlServerRestoreService
 

@@ -74,11 +74,42 @@ public class ReadBehaviorTests
         Assert.That(result?.PageSize, Is.EqualTo(expected));
     }
 
-    [Test]
-    public void ApplyPagingDefaults_Without_Options_Keeps_Paging_Untouched()
+    // a request is bounded even when nothing is configured: the built-in maximum
+    [TestCase(null, null, null, EntityListOptions.DefaultMaxPageSize)]  // omitted, nothing configured → the built-in max
+    [TestCase(0, null, null, EntityListOptions.DefaultMaxPageSize)]     // explicit opt-out → the built-in max
+    [TestCase(1_000_000, null, null, EntityListOptions.DefaultMaxPageSize)]
+    [TestCase(1_000_000, 10, null, EntityListOptions.DefaultMaxPageSize)] // only a default size: still capped
+    [TestCase(5, null, null, 5)]
+    [TestCase(1_000_000, null, int.MaxValue, 1_000_000)]               // the host lifts the cap explicitly
+    public void ApplyPagingDefaults_Caps_A_Request_When_No_Maximum_Is_Configured(int? requested, int? defaultSize, int? maxSize, int expected)
     {
-        Assert.That(((PagingInfo?)null).ApplyPagingDefaults(null), Is.Null);
-        var pagingInfo = new PagingInfo { PageSize = 5 };
-        Assert.That(pagingInfo.ApplyPagingDefaults(null)?.PageSize, Is.EqualTo(5));
+        var pagingInfo = requested == null ? null : new PagingInfo { PageSize = requested };
+        var result = pagingInfo.ApplyPagingDefaults(new EntityListOptions { DefaultPageSize = defaultSize, MaxPageSize = maxSize });
+        Assert.That(result?.PageSize, Is.EqualTo(expected));
+    }
+
+    // a maximum of 0 or below would read as "no maximum"; it is refused where it is configured, and int.MaxValue named
+    [TestCase(0)]
+    [TestCase(-1)]
+    public void A_Maximum_Page_Size_Of_Zero_Or_Below_Is_Refused(int maxSize)
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => new EntityListOptions { MaxPageSize = maxSize },
+                Throws.InstanceOf<ArgumentOutOfRangeException>().With.Message.Contains("int.MaxValue"), "EntityListOptions");
+            Assert.That(() => new Regira.Entities.DependencyInjection.ServiceCollections.Models.EntityServiceCollectionOptions(new ServiceCollection()).MaxPageSize = maxSize,
+                Throws.InstanceOf<ArgumentOutOfRangeException>().With.Message.Contains("int.MaxValue"), "UseEntities options");
+            Assert.That(() => new Regira.Entities.DependencyInjection.ServiceCollections.Models.EntityServiceCollectionOptions(new ServiceCollection()).SetPageSize(10, maxSize),
+                Throws.InstanceOf<ArgumentOutOfRangeException>(), "SetPageSize");
+        });
+    }
+
+    [Test]
+    public void ApplyPagingDefaults_Without_Options_Caps_At_The_Built_In_Maximum()
+    {
+        Assert.That(((PagingInfo?)null).ApplyPagingDefaults(null)?.PageSize, Is.EqualTo(EntityListOptions.DefaultMaxPageSize));
+        var pagingInfo = new PagingInfo { PageSize = 5, Page = 3 };
+        Assert.That(pagingInfo.ApplyPagingDefaults(null), Is.EqualTo(new PagingInfo { PageSize = 5, Page = 3 }));
+        Assert.That(new PagingInfo { PageSize = 5000 }.ApplyPagingDefaults(null)?.PageSize, Is.EqualTo(EntityListOptions.DefaultMaxPageSize));
     }
 }

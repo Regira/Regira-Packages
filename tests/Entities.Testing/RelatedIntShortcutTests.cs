@@ -67,9 +67,8 @@ public class RelatedIntShortcutTests
     };
 
     /// <summary>
-    /// Adds <see cref="NewOrder"/>, then saves it again without the chair and without the desk's note. Without any
-    /// <c>Related()</c> registration EF still inserts the whole new graph; only the related sync deletes what the second
-    /// save leaves out.
+    /// Adds <see cref="NewOrder"/>, then saves it again without the chair and without the desk's note. The add inserts
+    /// the lines and notes the registrations declare; only the related sync deletes what the second save leaves out.
     /// </summary>
     private static async Task<Order> AddThenDropTheChairAndTheNote(ServiceProvider sp)
     {
@@ -155,11 +154,29 @@ public class RelatedIntShortcutTests
     }
 
     [Test]
+    public async Task Undeclared_Notes_Below_A_Related_Collection_Refuse_The_Add()
+    {
+        var sp = await Build(e => e.Related(x => x.Lines));
+
+        using var scope = sp.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<IEntityService<Order, Guid>>();
+        var refused = await Assert.ThrowsAsync<EntityInputException<Order>>(() => service.Add(NewOrder()));
+
+        Assert.That(refused!.Errors.Select(x => x.Key), Is.EqualTo(new[] { "Lines[0].Notes[0]" }));
+        Assert.That(await scope.ServiceProvider.GetRequiredService<OrderContext>().Orders.CountAsync(), Is.Zero);
+    }
+
+    [Test]
     public async Task A_Second_Lambda_On_The_Parent_Binds_As_Its_Prepare_Function()
     {
         var sp = await Build(e => e.Related(x => x.Lines, o => o.LineCount = o.Lines?.Count ?? 0));
 
+        // this test is about the prepare function: the notes, which this registration does not declare, stay out
         var order = NewOrder();
+        foreach (var line in order.Lines!)
+        {
+            line.Notes = null;
+        }
         using (var scope = sp.CreateScope())
         {
             var service = scope.ServiceProvider.GetRequiredService<IEntityService<Order, Guid>>();

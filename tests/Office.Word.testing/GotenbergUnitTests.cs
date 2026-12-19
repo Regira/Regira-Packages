@@ -196,6 +196,34 @@ public class GotenbergUnitTests() : WordAssetsTestsBase("Gotenberg")
     /// content types whole, so the limit is judged first, on the sizes the zip declares together: a package past it —
     /// here a relationship target inflating far beyond it — is not opened, and goes to Gotenberg as it is.
     /// </summary>
+    // the two parts that name a package's type are a few bytes in any real one: past 256 bytes and 1 MiB they are not read
+    [Test]
+    public void A_Type_Part_Past_Its_Size_Is_No_Known_Package()
+    {
+        static byte[] Package(string name, string content)
+        {
+            using var stream = new MemoryStream();
+            using (var zip = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create, true))
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                writer.Write(content);
+            }
+            return stream.ToArray();
+        }
+        const string odt = "application/vnd.oasis.opendocument.text";
+        var docxTypes = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" "
+                        + "ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>{0}</Types>";
+
+        Assert.Multiple(() =>
+        {
+            // random text, which compresses too little for the compression-ratio limit to refuse it
+            Assert.That(Regira.Office.Word.Gotenberg.Internal.SourceFormat.Sniff(Package("mimetype", odt)), Is.EqualTo("odt"), "a mimetype");
+            Assert.That(Regira.Office.Word.Gotenberg.Internal.SourceFormat.Sniff(Package("mimetype", odt + new string(' ', 300))), Is.Null, "a mimetype past 256 bytes");
+            Assert.That(Regira.Office.Word.Gotenberg.Internal.SourceFormat.Sniff(Package("[Content_Types].xml", string.Format(docxTypes, ""))), Is.EqualTo("docx"), "content types");
+            Assert.That(Regira.Office.Word.Gotenberg.Internal.SourceFormat.Sniff(Package("[Content_Types].xml", string.Format(docxTypes, $"<!-- {Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(1024 * 1024))} -->"))), Is.Null, "content types past 1 MiB");
+        });
+    }
+
     [Test]
     public void A_Package_Declaring_More_Than_The_Limit_Is_Not_Opened()
     {
@@ -516,6 +544,73 @@ public class GotenbergUnitTests() : WordAssetsTestsBase("Gotenberg")
         var bytes = Encoding.ASCII.GetBytes(@"{\rtf1\ansi Hello}");
 
         Assert.That(SourceFormat.Sniff(bytes), Is.EqualTo("rtf"));
+    }
+
+    // two entries pointing at one local header: no writer produces it, and the layout check refuses it before the
+    // central directory is parsed, so the package reads as no known format
+    [Test]
+    public void SourceFormat_Does_Not_Read_A_Package_Whose_Entries_Share_Their_Bytes()
+    {
+        var package = OdtMimetypePackage();
+        var overlapping = DuplicateFirstCentralRecord(package);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(SourceFormat.Sniff(package), Is.EqualTo("odt"));
+            Assert.That(SourceFormat.Sniff(overlapping), Is.Null);
+        }
+    }
+
+    [Test]
+    public void SourceFormat_Does_Not_Read_A_Package_With_More_Entries_Than_The_Limit()
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("mimetype").Open()))
+            {
+                writer.Write("application/vnd.oasis.opendocument.text");
+            }
+            for (var i = 0; i < new Regira.IO.Compression.ArchiveLimits().MaxEntryCount; i++)
+            {
+                zip.CreateEntry($"e{i}");
+            }
+        }
+
+        Assert.That(SourceFormat.Sniff(buffer.ToArray()), Is.Null);
+    }
+
+    private static byte[] OdtMimetypePackage()
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            var entry = zip.CreateEntry("mimetype", System.IO.Compression.CompressionLevel.NoCompression);
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write("application/vnd.oasis.opendocument.text");
+        }
+        return buffer.ToArray();
+    }
+
+    // appends a second central-directory record, a copy of the first under another name of the same length
+    private static byte[] DuplicateFirstCentralRecord(byte[] zip)
+    {
+        var eocd = zip.Length - 22;
+        var count = BitConverter.ToUInt16(zip, eocd + 10);
+        var cdSize = BitConverter.ToInt32(zip, eocd + 12);
+        var cdOffset = BitConverter.ToInt32(zip, eocd + 16);
+        var nameLength = BitConverter.ToUInt16(zip, cdOffset + 28);
+        var recordLength = 46 + nameLength + BitConverter.ToUInt16(zip, cdOffset + 30) + BitConverter.ToUInt16(zip, cdOffset + 32);
+        var copy = zip.AsSpan(cdOffset, recordLength).ToArray();
+        copy[46] = (byte)'n';
+        var result = new List<byte>(zip.AsSpan(0, cdOffset + cdSize).ToArray());
+        result.AddRange(copy);
+        var end = zip.AsSpan(eocd, 22).ToArray();
+        BitConverter.GetBytes((ushort)(count + 1)).CopyTo(end, 8);
+        BitConverter.GetBytes((ushort)(count + 1)).CopyTo(end, 10);
+        BitConverter.GetBytes(cdSize + recordLength).CopyTo(end, 12);
+        result.AddRange(end);
+        return result.ToArray();
     }
 
     [Test]

@@ -41,6 +41,8 @@ public async Task<byte[]> ProcessProductImage(byte[] uploadedBytes)
 public async Task<byte[]> CreateThumbnail(byte[] imageBytes)
 {
     using var img       = (await _imageService.Parse(imageBytes))!;
+    var size            = await _imageService.GetDimensions(img);
+    if (size.Width <= 120 && size.Height <= 120) return img.GetBytes()!;   // Resize also enlarges
     using var thumbnail = await _imageService.Resize(img, new ImageSize(120, 120));
     return thumbnail.GetBytes()!;
 }
@@ -71,7 +73,7 @@ public async Task<byte[]> AddWatermark(byte[] imageBytes)
 
 ## Preview frame from a product video
 
-`SnapshotService` (`Regira.Media.FFMpeg`) needs `ffmpeg` on `PATH`, and its default process helper is Windows only.
+`SnapshotService` (`Regira.Media.FFMpeg`) needs `ffmpeg` on `PATH`, or its full path in `SnapshotOptions.FFMpegPath`.
 
 ```csharp
 using Regira.IO.Abstractions;

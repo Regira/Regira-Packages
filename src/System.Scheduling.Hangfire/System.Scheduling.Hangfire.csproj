@@ -11,7 +11,7 @@
     <AssemblyName>Regira.System.Scheduling.Hangfire</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.0</Version>
+    <Version>6.7.1</Version>
     <Description>Runs the Regira scheduling contract (IJobScheduler, IJobHandler) on a Hangfire installation the application configures itself.</Description>
     <PackageTags>regira;system;scheduling;jobs;cron;hangfire</PackageTags>
   </PropertyGroup>

@@ -36,7 +36,7 @@ like it has no content accessor at all.
 | Namespace | Types |
 |---|---|
 | `Regira.Office.PDF.Abstractions` | `IPdfService`, `IHtmlToPdfService`, `IDocumentToPdfService`, `IPdfEditor`, `IPdfMerger`, `IPdfSplitter`, `IPdfTextExtractor`, `IPdfTextService`, `IPdfImageService`, `IImagesToPdfService`, `IPdfToImageService`, `IPdfToImageAsyncService`, `IPdfPrinter`, `PdfInputBase` |
-| `Regira.Office.PDF.Models` | `HtmlInput`, `DocumentInput`, `ImagesInput`, `PdfSplitRange`, `PdfToImagesOptions` (its `Size` and `Format` types: see *Shared across every module*) |
+| `Regira.Office.PDF.Models` | `HtmlInput` (its `Format`, `Orientation` and `Margins`: `PageSize`, `PageOrientation` and `Margins` of `Regira.Office.Models`), `DocumentInput`, `ImagesInput`, `PdfSplitRange`, `PdfToImagesOptions` (its `Size` and `Format` types: see *Shared across every module*) |
 | `Regira.Office.PDF.Defaults` | `PdfDefaults` |
 | `Regira.Office.PDF.Drawing` | `PdfImageCreator`, `PdfToImageLayerOptions` |
 | `Regira.Office.PDF.Printer` | `PdfPrinterInput` |
@@ -158,6 +158,21 @@ Regira.Office.PDF.Abstractions   → IPdfMerger, IPdfSplitter, IPdfTextExtractor
 Regira.Office.PDF.Models         → PdfSplitRange
 Regira.IO.Abstractions           → IMemoryFile
 Regira.Office.PDF.PdfPig         → PdfService           (registration only)
+```
+
+### PDF pages → images / images → PDF
+
+```
+Regira.Office.PDF.Abstractions   → IPdfImageService, IPdfToImageService, IImagesToPdfService
+Regira.Office.PDF.Models         → PdfToImagesOptions, ImagesInput
+Regira.Office.Models             → PageSize, PageOrientation, Margins  (ImagesInput's Format, Orientation, Margins)
+Regira.Media.Drawing.Dimensions  → ImageSize            (PdfToImagesOptions.Size; assembly Regira.Media)
+Regira.Media.Drawing.Enums       → ImageFormat          (PdfToImagesOptions.Format; assembly Regira.Media)
+Regira.Media.Drawing.Models.Abstractions → IImageFile   (what ToImages returns)
+Regira.IO.Abstractions           → IMemoryFile          (the PDF in and out)
+Regira.Media.Drawing.Services.Abstractions → IImageService  (PdfService's constructor needs one)
+Regira.Office.PDF.PdfPig         → PdfService           (registration only; also Regira.Office.PDF.DocNET → PdfManager (deprecated),
+                                                         and Regira.Office.PDF.Spire → PdfManager for ToImages only)
 ```
 
 ### Generate a Word document from a template

@@ -19,9 +19,11 @@ IMemoryFile backup = await new PgBackupService(options, processHelper).Backup();
 
 ## Example 2: Copy one database onto another
 
-`Overwrite` drops the target database and recreates it from the backup — anything the backup does not
-contain is lost. It ends the sessions still connected to the target first, so it needs PostgreSQL 13 or later
-and a role that may create databases and end those sessions; otherwise it fails before anything is dropped.
+`Overwrite` replaces the target database with the backup — anything the backup does not contain is lost. The backup
+is restored into a new database first, and the target is dropped, its sessions ended, only once that succeeded; so it
+needs PostgreSQL 13 or later, room for both databases, and a role that may create databases (`CREATEDB`), owns the
+target (or is a member of its owner) and may end those sessions.
+A restore that fails, or is refused, leaves the target as it was.
 Without it, restoring onto a database that already exists fails.
 
 ```csharp
@@ -74,7 +76,25 @@ await restorer.Create(maintenance, "staging-db");
 
 ---
 
+## Example 4: Backup over a verified TLS connection
+
+The backup connects as the connection string says: `pg_dump` is told the TLS mode and root certificate through
+`PGSSLMODE` and `PGSSLROOTCERT`, and none of the `PG…` variables of the host's own environment reaches it.
+
+```csharp
+var options = new PgOptions
+{
+    ConnectionString = "Host=pg.example.com;Database=shop;Username=backup;Password=pass;" +
+                       "SSL Mode=VerifyFull;Root Certificate=/etc/ssl/pg-ca.pem",
+    ToolsDirectory   = "/usr/lib/postgresql/16/bin"
+};
+
+IMemoryFile backup = await new PgBackupService(options, new ProcessHelper()).Backup();
+```
+
+---
+
 ## Overview
 
 1. [Index](../README.md) — Settings, backup/restore, and BackupRestoreManager
-1. **[Examples](examples.md)** — Schema-specific backup, copying a database, managing it yourself
+1. **[Examples](examples.md)** — Schema-specific backup, copying a database, managing it yourself, backup over TLS

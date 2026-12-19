@@ -121,10 +121,16 @@ public abstract class OfficeClientBase(HttpClient client)
     private static IList<IMemoryFile> UnzipFiles(byte[] zipBytes)
     {
         var result = new List<IMemoryFile>();
-        using var archive = new ZipArchive(new MemoryStream(zipBytes), ZipArchiveMode.Read);
+        var source = new MemoryStream(zipBytes, false);
+        // held to the in-memory ArchiveLimits, as every archive the library reads into memory, the archive as a whole too
+        var budget = new Regira.IO.Compression.ArchiveReadBudget(Regira.IO.Compression.ArchiveLimits.InMemory, zipBytes.Length);
+        budget.CheckZipLayout(source);
+        using var archive = new ZipArchive(source, ZipArchiveMode.Read);
+        budget.CheckEntryCount(archive.Entries.Count);
         foreach (var entry in archive.Entries)
         {
-            using var entryStream = entry.Open();
+            budget.CountEntry();
+            using var entryStream = budget.Wrap(entry.Open(), entry.CompressedLength);
             using var ms = new MemoryStream();
             entryStream.CopyTo(ms);
             result.Add(new ImageFile { Bytes = ms.ToArray() });
