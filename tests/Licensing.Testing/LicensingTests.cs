@@ -254,6 +254,26 @@ public class LicensingTests
     }
 
     [Test]
+    public void UseRegira_TrialKeyForEntitiesAlone_WritesNoReminder_AsItGrantsNoLicenseToRenew()
+    {
+        var trial = ExpiredLicense(-(LicenseValidator.RenewalReminderPeriod - TimeSpan.FromDays(1)));
+        trial.Tier = "trial";
+        var (stdout, stderr) = CaptureConsole(() => new ServiceCollection().UseRegira(LicenseSigner.Sign(trial, _rsa)));
+        Assert.That(stdout, Does.Contain("[Regira] License").And.Not.Contain("Reminder"));
+        Assert.That(stderr, Is.Empty);
+    }
+
+    [Test]
+    public void UseRegira_TrialKeyNamingAHostedProduct_StillReminds()
+    {
+        var trial = ExpiredLicense(-(LicenseValidator.RenewalReminderPeriod - TimeSpan.FromDays(1)));
+        trial.Tier = "trial";
+        trial.Products = ["regira.entities", "regira.services"];
+        var (stdout, _) = CaptureConsole(() => new ServiceCollection().UseRegira(LicenseSigner.Sign(trial, _rsa)));
+        Assert.That(stdout, Does.Contain("Reminder").And.Contain("expires in 13 day(s)"));
+    }
+
+    [Test]
     public void IsExpiringSoon_PerpetualLicense_ReturnsFalse()
     {
         Assert.That(LicenseValidator.IsExpiringSoon(new License { ExpiresAtUnix = null }, DateTimeOffset.UtcNow), Is.False);

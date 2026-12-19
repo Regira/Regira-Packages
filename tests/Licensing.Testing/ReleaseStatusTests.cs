@@ -151,7 +151,8 @@ public class ReleaseStatusTests
     [Test]
     public void Trial_Key_Grants_No_License_Whatever_Its_Expiry()
     {
-        foreach (var trial in new[] { Dated(Now.AddDays(30)), Dated(Now.AddYears(1)), Lifetime("6") })
+        var beforeTheRelease = new DateTimeOffset(Released.AddDays(-1), TimeOnly.MinValue, TimeSpan.Zero);
+        foreach (var trial in new[] { Dated(Now.AddDays(30)), Dated(Now.AddYears(1)), Dated(beforeTheRelease), Lifetime("6") })
         {
             trial.Tier = "Trial";
             var status = Status(Key(trial));
