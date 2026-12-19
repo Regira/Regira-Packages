@@ -42,7 +42,12 @@ public class BackupRestoreManager
 
 
     /// <summary>
-    /// 
+    /// Writes a backup of <paramref name="sourceDb"/> to <paramref name="targetPath"/>. The dump goes to a new file
+    /// beside it first, which replaces the target only once <c>pg_dump</c> succeeded, so a backup that fails leaves an
+    /// earlier one as it was. That file is created by this process, exclusively, readable and writable by its owner
+    /// alone on Linux and macOS, and, when the target exists, with the target's own permissions (its mode on Linux and
+    /// macOS, its ACL on Windows), which the finished backup keeps. A new backup on Windows takes the folder's
+    /// inherited ACL. A target that is a symbolic link is replaced by a regular file.
     /// </summary>
     /// <param name="settings">Database configuration</param>
     /// <param name="sourceDb">Name of source Database</param>
@@ -51,8 +56,28 @@ public class BackupRestoreManager
     /// <exception cref="Exception"></exception>
     public void Backup(PgSettings settings, string sourceDb, string targetPath, IList<string>? schemas = null)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-        PgBackupService.DumpTo(_processHelper, _backupProcessPath, settings, sourceDb, targetPath, schemas, _logger);
+        var directory = Path.GetDirectoryName(Path.GetFullPath(targetPath))!;
+        Directory.CreateDirectory(directory);
+        var partialPath = BackupFile.CreatePartial(targetPath);
+        try
+        {
+            PgBackupService.DumpTo(_processHelper, _backupProcessPath, settings, sourceDb, partialPath, schemas, _logger);
+            BackupFile.Commit(partialPath, targetPath);
+        }
+        finally
+        {
+            if (File.Exists(partialPath))
+            {
+                try
+                {
+                    File.Delete(partialPath);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Could not delete temporary file {Path}", partialPath);
+                }
+            }
+        }
     }
     /// <summary>
     /// 

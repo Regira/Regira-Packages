@@ -23,10 +23,10 @@ public static class AccountLinks
         => httpContext.RequestServices.GetService<IOptions<AccountEmailOptions>>()?.Value ?? new AccountEmailOptions();
 
     /// <summary>
-    /// <paramref name="url"/> as an absolute URI when it is on one of <see cref="AccountEmailOptions.AllowedOrigins"/>,
-    /// otherwise <c>null</c>.
+    /// <paramref name="url"/> as an absolute URI when it is on one of <see cref="AccountEmailOptions.AllowedOrigins"/>
+    /// and, where <see cref="AccountEmailOptions.AllowedPages"/> lists any, is one of those pages; otherwise <c>null</c>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">No origin is allowed, or an allowed one is not an http(s) URL.</exception>
+    /// <exception cref="InvalidOperationException">No origin is allowed, or an allowed origin or page is not an http(s) URL.</exception>
     public static Uri? FindAllowedPage(this AccountEmailOptions options, string? url)
     {
         if (options.AllowedOrigins.Count == 0)
@@ -52,12 +52,34 @@ public static class AccountLinks
             return null;
         }
 
-        return origins.Any(origin => page.Scheme == origin.Scheme
-                                     && page.Port == origin.Port
-                                     && string.Equals(page.IdnHost, origin.IdnHost, StringComparison.OrdinalIgnoreCase))
+        if (!origins.Any(origin => SameOrigin(page, origin)))
+        {
+            return null;
+        }
+
+        if (options.AllowedPages.Count == 0)
+        {
+            return page;
+        }
+
+        var pages = options.AllowedPages
+            .Select(allowed => TryParseHttpUri(allowed, out var allowedPage)
+                ? allowedPage
+                : throw new InvalidOperationException(
+                    $"'{allowed}' in {nameof(AccountEmailOptions)}.{nameof(AccountEmailOptions.AllowedPages)} is not an " +
+                    "absolute http(s) URL such as https://app.example.com/reset-password."))
+            .ToList();
+        return pages.Any(allowed => SameOrigin(page, allowed)
+                                    && string.Equals(page.AbsolutePath, allowed.AbsolutePath, StringComparison.Ordinal)
+                                    && string.Equals(page.Fragment, allowed.Fragment, StringComparison.Ordinal))
             ? page
             : null;
     }
+
+    private static bool SameOrigin(Uri page, Uri origin)
+        => page.Scheme == origin.Scheme
+           && page.Port == origin.Port
+           && string.Equals(page.IdnHost, origin.IdnHost, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The link to <paramref name="page"/> with <paramref name="token"/> as its query string, percent-encoded: the token

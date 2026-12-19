@@ -1,16 +1,21 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Regira.Entities.Attachments.Abstractions;
 using Regira.Entities.Preppers.Abstractions;
+using Regira.Entities.EFcore.Preppers;
 using Regira.Entities.Extensions;
 
 namespace Regira.Entities.EFcore.Attachments;
 
 public class EntityAttachmentPrepper<TContext, TEntityAttachment, TEntityAttachmentKey, TObjectKey, TAttachmentKey, TAttachment>(TContext dbContext)
-    : EntityPrepperBase<TEntityAttachment>
+    : EntityPrepperBase<TEntityAttachment>, INestedWriteDeclaration
     where TContext : DbContext
     where TAttachment : class, IAttachment<TAttachmentKey>, new()
     where TEntityAttachment : class, IEntityAttachment<TEntityAttachmentKey, TObjectKey, TAttachmentKey, TAttachment>
 {
+    /// <summary>The attachment a link carries is this prepper's to write.</summary>
+    public string NavigationName => nameof(IEntityAttachment.Attachment);
+    IEnumerable<INestedWriteDeclaration> INestedWriteDeclaration.ItemDeclarations => [];
+
     public override async Task Prepare(TEntityAttachment item, TEntityAttachment? original, CancellationToken token = default)
     {
         item.Attachment ??= original?.Attachment;

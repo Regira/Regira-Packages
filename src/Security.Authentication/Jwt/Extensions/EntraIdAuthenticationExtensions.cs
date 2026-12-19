@@ -53,7 +53,9 @@ public static class EntraIdAuthenticationExtensions
         options.RoleClaimType = EntraIdDefaults.RoleClaimType;
 
         // Both forms, because Entra issues one or the other depending on how the client asked for the scope.
-        options.Audiences = entra.Audiences ?? [$"api://{entra.ClientId}", entra.ClientId];
+        // An empty list names no audience, so it falls back to the derived pair rather than leaving the API without one.
+        var audiences = JwtAudiences.Resolve(entra.Audiences, null);
+        options.Audiences = audiences.Length > 0 ? audiences : [$"api://{entra.ClientId}", entra.ClientId];
 
         if (entra.IsSingleTenant)
         {

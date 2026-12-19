@@ -19,12 +19,23 @@ public class JwtTokenHelper(JwtTokenOptions options) : ITokenHelper
     private readonly ICollection<string>? _validAudiences = options.Audiences;
 
 
+    /// <summary>
+    /// A signed token with <paramref name="claims"/>, for <paramref name="audience"/> (the configured one when
+    /// <c>null</c>), that expires after <paramref name="lifeSpan"/> seconds (the configured <c>LifeSpan</c> when
+    /// <c>null</c>).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The lifespan is 0 or below: every token carries an expiry.</exception>
     public string Create(IEnumerable<Claim> claims, string? audience = null, int? lifeSpan = null)
     {
         var secretKey = Encoding.ASCII.GetBytes(_secret);
         var symmetricKey = new SymmetricSecurityKey(secretKey);
 
         lifeSpan ??= _defaultLifeSpan;
+        if (lifeSpan <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifeSpan), lifeSpan,
+                "Every token carries an expiry: give a lifeSpan in seconds above 0, or leave it null for the configured LifeSpan.");
+        }
 
         var tokenDescriptor = new SecurityTokenDescriptor
         {
@@ -32,7 +43,7 @@ public class JwtTokenHelper(JwtTokenOptions options) : ITokenHelper
             Issuer = _authority,
             // no audience (null or whitespace): the configured one
             Audience = string.IsNullOrWhiteSpace(audience) ? _defaultAudience : audience,
-            Expires = lifeSpan.Value > 0 ? DateTime.UtcNow.AddSeconds(lifeSpan.Value) : null,
+            Expires = DateTime.UtcNow.AddSeconds(lifeSpan.Value),
             SigningCredentials = new SigningCredentials(symmetricKey, _algorithm),
             IssuedAt = _includeIssuedDate ? DateTime.UtcNow : null
         };
@@ -41,17 +52,28 @@ public class JwtTokenHelper(JwtTokenOptions options) : ITokenHelper
         var token = tokenHandler.CreateToken(tokenDescriptor);
         return tokenHandler.WriteToken(token);
     }
+    /// <summary>
+    /// Whether <paramref name="token"/> is one the scheme <c>AddJwtAuthentication</c> registers with these options
+    /// accepts: signed with the secret, from the <c>Authority</c> when one is set, for one of the audiences when any is
+    /// set, and not expired (no clock skew).
+    /// </summary>
     public async Task<bool> Validate(string token)
     {
         var secretKey = Encoding.ASCII.GetBytes(_secret);
         var symmetricKey = new SymmetricSecurityKey(secretKey);
 
+        var audiences = JwtAudiences.Resolve(_validAudiences, _defaultAudience);
         var tokenHandler = new JsonWebTokenHandler();
         var validationParams = new TokenValidationParameters
         {
             IssuerSigningKey = symmetricKey,
             ValidIssuer = _authority,
-            ValidAudiences = _validAudiences ?? (_defaultAudience != null ? new[] { _defaultAudience } : null)
+            ValidateIssuer = _authority != null,
+            ValidAudiences = audiences.Length > 0 ? audiences : null,
+            // as the scheme: without an audience configured, a token's audience is not checked
+            ValidateAudience = audiences.Length > 0,
+            RequireExpirationTime = true,
+            ClockSkew = TimeSpan.Zero
         };
         var validateResult = await tokenHandler.ValidateTokenAsync(token, validationParams);
 

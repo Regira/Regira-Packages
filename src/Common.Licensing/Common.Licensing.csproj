@@ -18,6 +18,12 @@
   <ItemGroup>
     <ProjectReference Include="..\Common\Common.csproj" />
   </ItemGroup>
+  <!-- The tests swap the public key (LicenseParser.TestPublicKey). A package the release tooling packs carries a
+       RegiraReleaseDate (Directory.Build.targets) and opens its internals to no other assembly. -->
+  <ItemGroup Condition="'$(RegiraReleaseDate)' == ''">
+    <InternalsVisibleTo Include="Licensing.Testing" />
+    <InternalsVisibleTo Include="Entities.DependencyInjection.Testing" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(DotNetPackagesVersion)" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="$(DotNetPackagesVersion)" />

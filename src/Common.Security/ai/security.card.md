@@ -28,8 +28,11 @@
   tokens → `AddBearerAuthentication`/`AddEntraIdBearer` (validate only, no `ITokenHelper`); 2+ schemes →
   `.AddSchemeSelector()` **last**.
 - **Refresh tokens are opt-in** (`.AddRefreshTokens()`); ⚠️ `auth/refresh` (still-valid bearer, picks up role
-  changes) ≠ `auth/refresh-token` (anonymous, the refresh token **is** the credential — rate-limit it). The
-  in-memory store is dev-only.
+  changes; with refresh tokens, no refresh token and only while the family's newest refresh token is active, so a
+  client that never rotates is signed out after `LifeSpan`, 14 days; read `expiresAt`) ≠ `auth/refresh-token`
+  (anonymous, the refresh token **is** the credential — rate-limit it). A family begins only at a sign-in; `sid` holds
+  it and replaces an app's own `sid`. A custom `IRefreshTokenStore` implements `FindNewestUnrevokedInFamily`, or
+  `auth/refresh` answers `401` (warned once in the log). The in-memory store is dev-only.
 - **Top gotchas:** Entra app roles arrive as `roles` and key on `oid` not `sub`; cookie `SecurePolicy`
   defaults to `Always` (plain HTTP → sign-in "works", every request 401s); pre-built controllers are guarded
   only via `MapControllers().RequireAuthorization()`; their recover / confirm mails link only to

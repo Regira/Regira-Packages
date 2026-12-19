@@ -13,7 +13,7 @@
 - [ ] Setup Entities using `.UseEntities()`
     - [ ] Configure **Mapping** library (AutoMapper/Mapster) when using DTOs
     - [ ] Register global filters, primers, preppers (optional)
-    - [ ] Set a default/maximum **page size** (`options.DefaultPageSize` / `options.MaxPageSize`, or per-entity `e.SetPageSize(...)`) so List/Search endpoints don't return the full set (optional)
+    - [ ] Set a default/maximum **page size** (`options.DefaultPageSize` / `options.MaxPageSize`, or per-entity `e.SetPageSize(...)`) so List/Search endpoints page by default; without a maximum a request gets at most 1,000 rows (optional)
 - [ ] Configure the FileService in `.WithAttachments()` when using attachments
 
 
@@ -66,6 +66,7 @@ When implementing a new entity in an application:
     - Register the typed link: `.For<Owner>(e => e.HasAttachments<TContext, Owner, TAttachment>(x => x.Attachments))`
     - Add a controller `: EntityAttachmentControllerBase<TAttachment>` with the owner base `[Route]` only
     - Owner scoped per user or tenant? Add a global filter on the link entity that reruns the owner's scope, and a validator for the upload ([Attachments → Controllers](attachments.md#controllers))
+    - Serve files through these owner-scoped routes; an `AttachmentControllerBase` subclass refuses every request until it overrides `CanAccess` with the app's rule, which refuses an empty `FindLinks` and allows `Replace` only when the caller may write to every owner, since it changes the file for every link past their validators ([Attachments → The shared attachment routes](attachments.md#the-shared-attachment-routes-attachmentcontrollerbase))
 - [ ] Add Normalizers
     - Ensure normalizers are set up
     - Decorate entity properties with Normalized attribute

@@ -34,6 +34,24 @@ public static class JwtAuthenticationServiceCollectionExtensions
             JwtSigningKeyRules.EnsureSecretLength(options.Secret, options.Algorithm);
         }
 
+        if (options.LifeSpan <= 0)
+        {
+            throw new InvalidOperationException($"{nameof(JwtTokenOptions)}.{nameof(options.LifeSpan)} is {options.LifeSpan}: every token carries an expiry, and the scheme checks it. " +
+                $"Set {nameof(options.LifeSpan)} to the session length wanted, in seconds (Authentication:Jwt:LifeSpan, 7200 by default).");
+        }
+
+        if (options.Audience != null && string.IsNullOrWhiteSpace(options.Audience) && JwtAudiences.Resolve(options.Audiences, null).Length == 0)
+        {
+            throw new InvalidOperationException($"{nameof(JwtTokenOptions)}.{nameof(options.Audience)} is blank: " +
+                "name an audience (Authentication:Jwt:Audience or Authentication:Jwt:Audiences), or remove the setting to run without an audience check.");
+        }
+
+        if (JwtAudiences.IsBlankOnly(options.Audiences, options.Audience))
+        {
+            throw new InvalidOperationException($"{nameof(JwtTokenOptions)}.{nameof(options.Audiences)} lists only blank entries and {nameof(options.Audience)} is not set: " +
+                "name an audience (Authentication:Jwt:Audience or Authentication:Jwt:Audiences), or remove the list to run without an audience check.");
+        }
+
         if (options.UseJwtClaimTypes)
         {
             UseJwtClaimTypes();
@@ -52,8 +70,9 @@ public static class JwtAuthenticationServiceCollectionExtensions
                 var secretKeyBytes = Encoding.ASCII.GetBytes(options.Secret);
                 var symmetricKey = new SymmetricSecurityKey(secretKeyBytes);
 
-                var audiences = options.Audiences ??
-                                (!string.IsNullOrWhiteSpace(options.Audience) ? new[] { options.Audience } : null);
+                // an empty Audiences list names no audience: Audience stays in force, and with neither the check is off
+                // (a blank-only list without Audience was refused above, so "neither" means nothing was configured)
+                var audiences = JwtAudiences.Resolve(options.Audiences, options.Audience);
 
 
                 if (options.UseJwtClaimTypes)
@@ -75,12 +94,14 @@ public static class JwtAuthenticationServiceCollectionExtensions
                     NameClaimType = options.NameClaimType,
                     RoleClaimType = options.RoleClaimType,
                     ValidIssuer = options.Authority,
-                    ValidAudiences = audiences,
+                    ValidAudiences = audiences.Length > 0 ? audiences : null,
                     IssuerSigningKey = symmetricKey,
                     ValidateIssuerSigningKey = true,
                     ValidateIssuer = options.Authority != null,
-                    ValidateAudience = audiences?.Any() ?? false,
-                    ValidateLifetime = options.LifeSpan > 0,
+                    ValidateAudience = audiences.Length > 0,
+                    // always on: every token needs an expiry and is held to it
+                    ValidateLifetime = true,
+                    RequireExpirationTime = true,
                     ClockSkew = TimeSpan.Zero
                 };
             });

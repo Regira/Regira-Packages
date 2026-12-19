@@ -41,7 +41,7 @@ public static class EntityAttachmentQueryExtensions
                 {
                     var dotted = extension.StartsWith('.') ? extension : $".{extension}";
                     var pattern = qHelper.ParseKeyword(dotted).TrimmedEndsWith!;
-                    query = query.Where(x => EF.Functions.Like(x.Attachment!.FileName!, pattern));
+                    query = query.Where(x => EF.Functions.Like(x.Attachment!.FileName!, pattern, QKeyword.LikeEscape));
                 }
             }
 

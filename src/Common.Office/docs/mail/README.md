@@ -354,7 +354,7 @@ The caller chooses the recipients, the body and the attachments, so an anonymous
 | `Subject` | `string?` | `[Required]` | Email subject |
 | `Body` | `string?` | — | HTML or plain text body |
 | `IsHtml` | `bool` | — | Defaults to `true` |
-| `Attachments` | `ICollection<Attachment>?` | — | File attachments |
+| `Attachments` | `ICollection<Attachment>?` | — | File attachments; `ToMessageObject()` keeps only the last segment of each `FileName` |
 
 `Address` and `Recipient` both support implicit conversion from a plain email string.
 

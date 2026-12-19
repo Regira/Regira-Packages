@@ -11,12 +11,15 @@
     <AssemblyName>Regira.Security</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.0</Version>
+    <Version>6.7.1</Version>
     <Description>Abstractions for security, hashing, and encryption in Regira.</Description>
     <PackageTags>regira;security;hashing;encryption</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common\Common.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Security.Testing" />
   </ItemGroup>
   <!-- MSBuild targets — auto-imported into consuming builds via NuGet buildTransitive -->
   <ItemGroup>

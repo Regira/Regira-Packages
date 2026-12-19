@@ -22,7 +22,7 @@ public static class ServiceCollectionExtensions
         // For<>() counts each registered entity type; the tally and the license line are logged at host start
         services.RegisterLicenseStartupLogger();
         services.RegisterLastConfigured(options.PageSizeConfigured, new EntityListOptions { DefaultPageSize = options.DefaultPageSize, MaxPageSize = options.MaxPageSize });
-        services.RegisterLastConfigured(options.QueryBehaviorConfigured, new EntityQueryOptions { DefaultArchivedFilter = options.DefaultArchivedFilter });
+        services.RegisterQueryOptions(options);
         services.RegisterLastConfigured(options.ReadBehaviorConfigured, new EntityReadOptions { RefetchAfterSave = options.RefetchAfterSave });
         services.RegisterStartupValidation(options);
         services.RegisterEntityMediator();
@@ -85,6 +85,27 @@ public static class ServiceCollectionExtensions
     /// later <c>SetPageSize()</c> opt-out is not swallowed by an earlier registration); a call that never touched it
     /// only seeds a default when none exists yet, and never overwrites an existing one.
     /// </summary>
+    /// <summary>
+    /// Registers the one <see cref="EntityQueryOptions"/>: this call sets only what it configured, on top of what earlier
+    /// calls registered, so a call that sets the sort limit keeps an earlier archived default and the reverse.
+    /// </summary>
+    private static void RegisterQueryOptions(this IServiceCollection services, EntityServiceCollectionOptions options)
+    {
+        var earlier = services.LastOrDefault(d => d.ServiceType == typeof(EntityQueryOptions) && !d.IsKeyedService)?.ImplementationInstance as EntityQueryOptions;
+        if (!options.QueryBehaviorConfigured)
+        {
+            services.TryAddSingleton(new EntityQueryOptions());
+            return;
+        }
+        var queryOptions = new EntityQueryOptions
+        {
+            DefaultArchivedFilter = options.ArchivedFilterConfigured ? options.DefaultArchivedFilter : earlier?.DefaultArchivedFilter ?? default,
+            MaxSortValues = options.SortLimitConfigured ? options.MaxSortValues : earlier?.MaxSortValues ?? EntityQueryOptions.DefaultMaxSortValues
+        };
+        services.RemoveAll<EntityQueryOptions>();
+        services.AddSingleton(queryOptions);
+    }
+
     private static void RegisterLastConfigured<TOptions>(this IServiceCollection services, bool configured, TOptions instance)
         where TOptions : class
     {
@@ -117,6 +138,7 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, QSearchValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, WriteAuthorityValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, GlobalFilterScopeValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, IdFilterValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, ArchivedQueryFilterValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, ArchivableReferenceDataValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, AttachmentsInputDtoValidator>());

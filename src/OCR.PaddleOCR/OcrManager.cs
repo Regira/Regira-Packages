@@ -18,6 +18,9 @@ public class OcrManager : IOcrService
 
     public Task<OcrResult> Read(IMemoryFile imgFile, string? lang = null, CancellationToken token = default)
     {
+        var bytes = imgFile.GetBytes();
+        // OpenCV allocates from the header's size: that size is held to ImageLimits.MaxPixels first
+        Regira.Media.Drawing.Utilities.ImageHeaderUtility.EnsureWithinLimit(bytes, nameof(imgFile));
         FullOcrModel model = ConvertLang(lang);
         PaddleOcrAll all;
         lock (CreateLock)
@@ -29,7 +32,6 @@ public class OcrManager : IOcrService
             };
         }
         using var _ = all;
-        var bytes = imgFile.GetBytes();
         using Mat src = Cv2.ImDecode(bytes!, ImreadModes.Color);
         PaddleOcrResult result = all.Run(src);
         var content = result.Text;

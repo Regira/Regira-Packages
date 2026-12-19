@@ -76,8 +76,12 @@ Every instance sends through a connection pool the package shares, so it can be 
 // paymentId: the form field "id" Mollie posts to the webhook URL; WebHook reads the payment back from Mollie
 await svc.WebHook(paymentId, async p =>
 {
-    if (p?.Status == PaymentStatus.Paid)
-        await orderService.MarkPaid(p.Metadata!["orderId"]!.ToString()!);
+    // anyone can post an id here: trust only what Mollie answers for it, and only for the order that payment belongs to
+    if (p?.Status != PaymentStatus.Paid) return;
+    var order = await orderService.FindByPaymentId(p.Id!);           // the id Save set, stored with the order
+    if (order == null || order.IsPaid) return;                       // unknown, or a repeated call: nothing to do
+    if (p.Amount != order.Total || p.Currency != order.Currency) return; // not the amount asked for: leave it for review
+    await orderService.MarkPaid(order.Number);                      // MarkPaid sets IsPaid only if still unpaid
 });
 ```
 
@@ -108,7 +112,7 @@ There is no `Add…` extension, configuration section or default endpoint. Take 
 `CreatePaylink` and under `IPaymentService`:
 `services.AddSingleton(new Regira.Payments.Pom.PaymentService(configuration.GetSection("Payments:Pom").Get<PomSettings>()!, serializer));`
 then `services.AddSingleton<IPaymentService>(sp => sp.GetRequiredService<Regira.Payments.Pom.PaymentService>());`.
-Authentication posts the whole `PomSettings` object to `AuthApi`.
+Authentication posts the whole `PomSettings` object to `AuthApi`. The three endpoints are https URLs: the sign-in carries the password and every call the token, so an `http` one throws `InvalidOperationException` before anything is sent (plain `http` to `localhost`, `127.0.0.1` or `[::1]` is allowed, for a stand-in).
 
 ### `PaymentService` (POM)
 

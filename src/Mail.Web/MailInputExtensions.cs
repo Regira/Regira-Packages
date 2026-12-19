@@ -1,4 +1,5 @@
 ﻿using Regira.IO.Models;
+using Regira.IO.Utilities;
 using Regira.Office.Mail.Abstractions;
 using Regira.Office.Mail.Models;
 
@@ -19,7 +20,8 @@ public static class MailInputExtensions
             Attachments = input.Attachments
                 ?.Select(x => new BinaryFileItem
                 {
-                    FileName = x.FileName,
+                    // a name the client chose: a file name only, never a path
+                    FileName = SafeFileNames.ToFileName(x.FileName, "attachment"),
                     Bytes = x.Bytes,
                     ContentType = x.ContentType
                 })

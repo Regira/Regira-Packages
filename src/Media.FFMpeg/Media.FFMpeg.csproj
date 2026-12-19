@@ -11,7 +11,7 @@
     <AssemblyName>Regira.Media.FFMpeg</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.0</Version>
+    <Version>6.7.1</Version>
     <Description>Video and audio processing using FFMpegCore for Regira.</Description>
     <PackageTags>regira;media;video;audio;ffmpeg</PackageTags>
   </PropertyGroup>
@@ -21,6 +21,10 @@
   <ItemGroup>
     <!-- Upgraded for vulnerabilities -->
     <PackageReference Include="System.Text.Json" Version="$(DotNetPackagesVersion)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- the timeout is tested on a process of the test's own -->
+    <InternalsVisibleTo Include="Media.Testing" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common.Media\Common.Media.csproj" />

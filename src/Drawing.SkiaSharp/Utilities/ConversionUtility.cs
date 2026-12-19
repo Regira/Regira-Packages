@@ -62,7 +62,7 @@ public static class ConversionUtility
     public static IImageFile ToImageFile(this SKBitmap src, SKEncodedImageFormat format = SKEncodedImageFormat.Png)
     {
         using var img = SKImage.FromBitmap(src);
-        using var data = img.Encode(format, 100);
+        using var data = SkiaUtility.Encode(img, format, 100);
         return new ImageFile
         {
             Bytes = data.ToArray(),
@@ -76,6 +76,6 @@ public static class ConversionUtility
         => !file.HasContent()
         ? throw new NullReferenceException("Cannot convert an Image file without content")
         : file.HasStream()
-            ? SKBitmap.Decode(file.Stream)
-            : SKBitmap.Decode(file.GetBytes());
+            ? SkiaUtility.Decode(file.Stream!)!
+            : SkiaUtility.Decode(file.GetBytes()!)!;
 }

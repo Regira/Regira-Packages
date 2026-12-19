@@ -229,16 +229,19 @@ public class CategoriesController : EntityControllerBase<Category, CategoryDto, 
 ### Dependency Injection (Inline Configuration)
 
 ```csharp
+using Regira.Entities.EFcore.Extensions; // FilterQ
+using Regira.Entities.Keywords;          // QKeywordHelper
+
 services.UseEntities<ShopDbContext>(options => { /* ... */ })
 .For<Category>(e =>
 {
     // Inline QueryBuilder
     e.Filter((query, so) =>
     {
-        // Title search using Q property
-        if (!string.IsNullOrWhiteSpace(so?.Q))
-            query = query.Where(x => EF.Functions.Like(x.Title, $"%{so.Q}%"));
-        return query;
+        // Title search: FilterQ matches each keyword of Q with LIKE, escaped (QKeyword.LikeEscape), so a % or _ in Q
+        // matches itself and * is the wildcard. Not string.Contains: on SQLite EF makes that a case-sensitive instr().
+        // In a query builder class, inject IQKeywordHelper instead of creating one here.
+        return query.FilterQ(new QKeywordHelper().Parse(so?.Q), x => x.Title);
     })
         .UseMapping<CategoryDto, CategoryInputDto>()
         // Inline AfterMapper

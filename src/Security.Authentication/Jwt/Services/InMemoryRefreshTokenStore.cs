@@ -9,7 +9,7 @@ namespace Regira.Security.Authentication.Jwt.Services;
 /// developer machine: it loses every session on restart, and it is per-process — so behind a load balancer a refresh
 /// lands on an instance that has never heard of the token and the user is signed out at random.
 /// <para>
-/// A real deployment implements <see cref="IRefreshTokenStore"/> over its own <c>DbContext</c> — five methods, of
+/// A real deployment implements <see cref="IRefreshTokenStore"/> over its own <c>DbContext</c> — six methods, of
 /// which two need care: <see cref="TryRevoke"/> must be a conditional write, not a read-then-write, and
 /// <see cref="Store"/> must have written the record when it returns.
 /// </para>
@@ -61,6 +61,12 @@ public class InMemoryRefreshTokenStore : IRefreshTokenStore
 
         return Task.CompletedTask;
     }
+
+    public Task<RefreshTokenRecord?> FindNewestUnrevokedInFamily(string familyId, CancellationToken cancellationToken = default)
+        => Task.FromResult(_records.Values
+            .Where(record => record.FamilyId == familyId && record.RevokedAt == null)
+            .OrderByDescending(record => record.CreatedAt)
+            .FirstOrDefault());
 
     public Task RevokeAllForUser(string userId, DateTimeOffset revokedAt, CancellationToken cancellationToken = default)
     {

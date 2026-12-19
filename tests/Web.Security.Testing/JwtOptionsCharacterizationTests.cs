@@ -59,22 +59,84 @@ public class JwtOptionsCharacterizationTests
         (await CreateHelper(asciiFolded).Validate(token)).ShouldBeTrue();
     }
 
-    /// <summary>
-    /// Lifetime validation is driven by the *issuing* lifespan: <c>LifeSpan = 0</c> means "mint tokens that
-    /// never expire", and it also switches off expiry checking on the validating side. The two are one knob.
-    /// </summary>
-    [Theory]
-    [InlineData(0, false)]
-    [InlineData(120, true)]
-    public void Test_ValidateLifetime_Follows_LifeSpan(int lifeSpan, bool expected)
+    /// <summary>The scheme checks every token's expiry, and refuses a token without one.</summary>
+    [Fact]
+    public void Test_ValidateLifetime_Is_Always_On()
     {
         var options = ResolveJwtBearerOptions(o =>
         {
             o.Secret = Secret;
-            o.LifeSpan = lifeSpan;
+            o.LifeSpan = 120;
         });
 
-        options.TokenValidationParameters.ValidateLifetime.ShouldBe(expected);
+        options.TokenValidationParameters.ValidateLifetime.ShouldBeTrue();
+        options.TokenValidationParameters.RequireExpirationTime.ShouldBeTrue();
+    }
+
+    // A token without an expiry is refused, and so is one past its expiry
+    [Fact]
+    public async Task Test_A_Token_Without_An_Expiry_Or_Past_It_Is_Refused()
+    {
+        var options = ResolveJwtBearerOptions(o =>
+        {
+            o.Secret = Secret;
+            o.LifeSpan = 120;
+        });
+        var handler = new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false };
+        var credentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.ASCII.GetBytes(Secret)), SecurityAlgorithms.HmacSha512);
+        var withoutExpiry = handler.CreateToken(new SecurityTokenDescriptor
+        {
+            Subject = new ClaimsIdentity([new Claim("sub", "user-1")]),
+            SigningCredentials = credentials
+        });
+        var expired = handler.CreateToken(new SecurityTokenDescriptor
+        {
+            Subject = new ClaimsIdentity([new Claim("sub", "user-1")]),
+            NotBefore = DateTime.UtcNow.AddHours(-2),
+            Expires = DateTime.UtcNow.AddHours(-1),
+            SigningCredentials = credentials
+        });
+
+        (await handler.ValidateTokenAsync(withoutExpiry, options.TokenValidationParameters)).IsValid.ShouldBeFalse();
+        (await handler.ValidateTokenAsync(expired, options.TokenValidationParameters)).IsValid.ShouldBeFalse();
+    }
+
+    // A lifespan of 0 or below is refused at startup: the message asks for the session length wanted
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Test_LifeSpan_Not_Above_Zero_Is_Refused(int lifeSpan)
+    {
+        var message = Should.Throw<InvalidOperationException>(() => ResolveJwtBearerOptions(o =>
+        {
+            o.Secret = Secret;
+            o.LifeSpan = lifeSpan;
+        })).Message;
+        message.ShouldContain("LifeSpan");
+        message.ShouldContain("session");
+        message.ShouldNotContain("AllowNonExpiringTokens");
+    }
+
+    // a token always carries an expiry: a lifespan of 0 or below is refused as at startup, not minted with a default
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void Test_TokenHelper_Refuses_A_LifeSpan_Of_Zero_Or_Below(int lifeSpan)
+    {
+        var helper = new JwtTokenHelper(new JwtTokenOptions { Secret = Secret });
+
+        var ex = Should.Throw<ArgumentOutOfRangeException>(() => helper.Create([new Claim("sub", "user-1")], lifeSpan: lifeSpan));
+        ex.Message.ShouldContain("lifeSpan");
+        Should.Throw<ArgumentOutOfRangeException>(() => new JwtTokenHelper(new JwtTokenOptions { Secret = Secret, LifeSpan = 0 }).Create([new Claim("sub", "user-1")]));
+    }
+
+    // ITokenHelper.Validate accepts a token it minted itself on a host without an audience, as the scheme does
+    [Fact]
+    public async Task Test_TokenHelper_Validates_Its_Own_Token_Without_An_Audience()
+    {
+        var helper = new JwtTokenHelper(new JwtTokenOptions { Secret = Secret });
+
+        (await helper.Validate(helper.Create([new Claim("sub", "user-1")]))).ShouldBeTrue();
     }
 
     /// <summary>
@@ -271,8 +333,16 @@ public class JwtOptionsCharacterizationTests
         exception.Message.ShouldContain($"{nameof(BearerValidationOptions)}.{nameof(BearerValidationOptions.Secret)}");
         exception.Message.ShouldContain("ASCII");
 
-        Should.NotThrow(() => new ServiceCollection().AddBearerAuthentication(o => o.Secret = Secret));
-        Should.NotThrow(() => new ServiceCollection().AddBearerAuthentication(o => o.Authority = "https://issuer.example"));
+        Should.NotThrow(() => new ServiceCollection().AddBearerAuthentication(o =>
+        {
+            o.Secret = Secret;
+            o.Audience = "api";
+        }));
+        Should.NotThrow(() => new ServiceCollection().AddBearerAuthentication(o =>
+        {
+            o.Authority = "https://issuer.example";
+            o.Audience = "api";
+        }));
     }
 
     /// <summary>
@@ -287,6 +357,36 @@ public class JwtOptionsCharacterizationTests
 
         options.TokenValidationParameters.NameClaimType.ShouldBe("name");
         options.TokenValidationParameters.RoleClaimType.ShouldBe("role");
+    }
+
+    /// <summary>
+    /// An empty <c>Audiences</c> list names no audience, on the self-issued scheme too: a set <c>Audience</c> stays the
+    /// one validated, and with neither (no list, or an empty one) the audience check stays off, as the scheme documents.
+    /// A list holding only blank entries without an <c>Audience</c> is a host that meant to name one: registration throws.
+    /// </summary>
+    [Fact]
+    public void Test_Empty_Audiences_Keeps_The_Single_Audience()
+    {
+        var withAudience = ResolveJwtBearerOptions(o =>
+        {
+            o.Secret = Secret;
+            o.Audience = "spa";
+            o.Audiences = [];
+        });
+        var withNeither = ResolveJwtBearerOptions(o =>
+        {
+            o.Secret = Secret;
+            o.Audiences = [];
+        });
+
+        withAudience.TokenValidationParameters.ValidateAudience.ShouldBeTrue();
+        withAudience.TokenValidationParameters.ValidAudiences.ShouldBe(["spa"]);
+        withNeither.TokenValidationParameters.ValidateAudience.ShouldBeFalse();
+        Should.Throw<InvalidOperationException>(() => ResolveJwtBearerOptions(o =>
+        {
+            o.Secret = Secret;
+            o.Audiences = [" "];
+        })).Message.ShouldContain("lists only blank entries");
     }
 
     /// <summary><c>ITokenHelper</c> is registered transient, and resolves to the JWT implementation.</summary>

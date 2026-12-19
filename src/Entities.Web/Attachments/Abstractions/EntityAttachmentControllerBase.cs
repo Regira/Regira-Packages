@@ -8,6 +8,7 @@ using Regira.Entities.Attachments.Models;
 using Regira.Entities.Mapping.Abstractions;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web.Controllers;
 using Regira.Entities.Web.Models;
@@ -99,14 +100,7 @@ public abstract class EntityAttachmentControllerBase<TEntity, TDto, TInputDto> :
     /// </summary>
     /// <param name="id"></param>
     /// <returns></returns>
-    protected async Task<TEntity?> FetchItem(int id)
-    {
-        // id 0 is none: the list skips an id filter of 0, and the first link in scope would stand in for it
-        if (id == 0)
-        {
-            return null;
-        }
-        var service = HttpContext.RequestServices.GetRequiredService<IEntityService<TEntity, int>>();
-        return (await service.List(new { id }, new PagingInfo { PageSize = 1 })).SingleOrDefault();
-    }
+    protected Task<TEntity?> FetchItem(int id)
+        // a row with another id (the id filter not applied) fails the request instead of standing in for it
+        => HttpContext.RequestServices.GetRequiredService<IEntityService<TEntity, int>>().FetchRow(id, token: HttpContext.RequestAborted);
 }

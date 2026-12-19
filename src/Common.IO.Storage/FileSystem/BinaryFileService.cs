@@ -195,6 +195,7 @@ public class BinaryFileService(FileSystemOptions options) : IFileService
     }
     private protected string ResolveUri(string identifier)
     {
+        EnsureRoot();
         var uri = FileNameUtility.GetAbsoluteUri(identifier, Root);
         return IsContained
             ? FileNameUtility.EnsureContained(uri, FileNameUtility.ConvertForwardSlashes(Root))
@@ -206,6 +207,16 @@ public class BinaryFileService(FileSystemOptions options) : IFileService
     // directory did not match, and the absolute path passed for the identifier. Both separators are separators in the
     // root, as in an identifier: on Linux a '\' would otherwise be part of a folder's name.
     private bool IsContained => options.Contained && !string.IsNullOrWhiteSpace(Root);
+    // an empty root (a configuration key that is missing) would leave a contained service without a folder to hold
+    // its paths to: every path, absolute ones included, would pass
+    private void EnsureRoot()
+    {
+        if (options.Contained && string.IsNullOrWhiteSpace(Root))
+        {
+            throw new InvalidOperationException($"{nameof(FileSystemOptions)}.{nameof(FileSystemOptions.RootFolder)} is empty, so there is no folder to hold paths to: " +
+                $"set it to the folder the files belong in, or set {nameof(FileSystemOptions.Contained)} = false to use every path as it is given.");
+        }
+    }
     private bool IsRoot(string path)
         => !string.IsNullOrWhiteSpace(Root) && string.Equals(
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)),
@@ -215,6 +226,7 @@ public class BinaryFileService(FileSystemOptions options) : IFileService
     /// <summary>Where <paramref name="uri"/> lands, as <see cref="ResolveUri"/> spells it, without refusing a path outside the root.</summary>
     private string Locate(string uri)
     {
+        EnsureRoot();
         var path = FileNameUtility.GetAbsoluteUri(uri, Root);
         return IsContained ? Path.GetFullPath(path) : path;
     }

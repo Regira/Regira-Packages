@@ -56,10 +56,11 @@ Task<IMemoryFile> WriteFile(IEnumerable<T> items, CsvOptions? options = null, Ca
 |--------|------|---------|-------------|
 | `IgnoreBadData` | `bool` (public field) | `false` | Read a field with a stray quote as it stands instead of throwing `BadDataException` |
 | `PreserveWhitespace` | `bool` (public field) | `false` | Keep leading/trailing whitespace in cell values |
+| `EscapeFormulas` | `bool` (public field) | `true` | Write a text cell starting with `=`, `+`, `-`, `@`, a tab or a CR as `'=…`, so a spreadsheet shows it as text instead of running it as a formula. A cell that reads as a number in the file's culture (`-5`, `+3`), and a field of a numeric type, `bool`, a date or time type (`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`), `Guid` or an enum, nullable or not, is written as it is (any other type, a struct holding text among them, is escaped like text), so `CsvManager<T>` reads its own export back. The header row is escaped like any text cell. The `'` stays in the text when the file is read back; turn it off for a file only another program reads |
 
-> `IgnoreBadData` and `PreserveWhitespace` are only honored when the `CsvHelperOptions` instance is
+> `IgnoreBadData`, `PreserveWhitespace` and `EscapeFormulas` are only honored when the `CsvHelperOptions` instance is
 > passed to the **`CsvManager` constructor**. On the per-call `options` parameter only `Delimiter`
-> and `Culture` are read — the two flags are silently ignored there.
+> and `Culture` are read — the flags are silently ignored there.
 
 <!-- no-compile -->
 ```csharp

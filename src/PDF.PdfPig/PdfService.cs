@@ -9,6 +9,7 @@ using Regira.Office.PDF.Abstractions;
 using Regira.Office.PDF.Defaults;
 using Regira.Office.PDF.Internal;
 using Regira.Office.PDF.Models;
+using Regira.Office.PDF.Utilities;
 using SkiaSharp;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Core;
@@ -173,12 +174,16 @@ public class PdfService(IImageService imageService) : IPdfService
     public async Task<IList<IImageFile>> ToImages(IMemoryFile pdf, PdfToImagesOptions? options = null, CancellationToken cancellationToken = default)
     {
         var size = options?.Size ?? PdfDefaults.ImageSize;
+        // every page renders within this box: held to ImageLimits.MaxPixels before a page is rendered
+        Regira.Media.Drawing.Utilities.ImageLimits.EnsureWithinLimit(size, nameof(options));
         var format = options?.Format ?? PdfDefaults.ImageFormat;
         var shortSide = Math.Min(size.Width, size.Height);
         var longSide = Math.Max(size.Width, size.Height);
 
         var bytes = GetBytes(pdf);
-        var pageSizes = Conversion.GetPageSizes(bytes);
+        // PDFium is not thread-safe and Regira.Office.PDF.DocNET loads the same copy: every call holds the shared
+        // lock, per page, never across an await
+        var pageSizes = WithPdfium(() => Conversion.GetPageSizes(bytes));
         var images = new List<IImageFile>(pageSizes.Count);
         for (var pageIndex = 0; pageIndex < pageSizes.Count; pageIndex++)
         {
@@ -195,7 +200,7 @@ public class PdfService(IImageService imageService) : IPdfService
                 WithFormFill = true
             };
 
-            using var bitmap = Conversion.ToImage(bytes, pageIndex, options: renderOptions);
+            using var bitmap = WithPdfium(() => Conversion.ToImage(bytes, pageIndex, options: renderOptions));
             using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
             var image = await imageService.Parse(png.ToArray(), cancellationToken)
                 ?? throw new InvalidOperationException($"Page {pageIndex + 1} could not be rendered.");
@@ -214,6 +219,14 @@ public class PdfService(IImageService imageService) : IPdfService
 
     private static IMemoryFile CopyPages(byte[] pdf, IReadOnlyList<int> pages)
         => PdfMerger.Merge([pdf], [pages]).ToMemoryFile(ContentTypes.PDF);
+
+    private static T WithPdfium<T>(Func<T> call)
+    {
+        lock (PdfiumLock.Sync)
+        {
+            return call();
+        }
+    }
 
     private static byte[] GetBytes(IMemoryFile pdf)
         => pdf.GetBytes() ?? throw new ArgumentException("The PDF has no content.", nameof(pdf));

@@ -32,6 +32,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\System.Hosting\System.Hosting.csproj" />
+    <ProjectReference Include="..\Hosting.Testing.ArgvStub\Hosting.Testing.ArgvStub.csproj" />
     <ProjectReference Include="..\..\src\System.Scheduling.Hangfire\System.Scheduling.Hangfire.csproj" />
     <ProjectReference Include="..\..\src\System.Scheduling.Quartz\System.Scheduling.Quartz.csproj" />
   </ItemGroup>

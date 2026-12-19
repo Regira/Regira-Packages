@@ -39,7 +39,8 @@ services.AddEntraIdBearer(o =>
 | `Authority` | `string?` | `null` | Issuer base URL; signing keys discovered and refreshed from it |
 | `MetadataAddress` | `string?` | `null` | Overrides the derived metadata URL |
 | `Secret` | `string?` | `null` | Shared symmetric key, for an HMAC-signing issuer. ASCII characters only, or registration throws |
-| `Audience` / `Audiences` | | `null` | `Audiences` wins when both are set |
+| `Audience` / `Audiences` | | `null` | **Required**, one or the other, unless `AcceptAnyAudience`. `Audiences` wins when it names at least one; an empty list leaves `Audience` in force |
+| `AcceptAnyAudience` | `bool` | `false` | ⚠️ Accepts a token issued for any audience. Refused beside `Audience`/`Audiences` |
 | `ValidIssuers` | `ICollection<string>?` | `null` | Null ⇒ the discovery document's issuer |
 | `RequireHttpsMetadata` | `bool` | `true` | |
 | `SaveToken` | `bool` | `false` | Keep the raw token for a downstream call |
@@ -52,6 +53,18 @@ services.AddEntraIdBearer(o =>
 Exactly one source of signing keys is required — `Authority`/`MetadataAddress` or `Secret`. Both, or neither,
 throws at registration.
 
+**An audience is required** — `Audience` or `Audiences`, the value this API's tokens carry in their `aud` claim (the
+client id or App ID URI the issuer knows the API by). Without one, registration throws `InvalidOperationException`,
+for an `Authority` and a `Secret` issuer alike: an issuer signs tokens for every application it serves, and the audience
+is what tells this API's tokens apart. `AcceptAnyAudience = true` is the explicit opt-out, for an API meant to accept a
+token issued for any application, or one whose issuer writes no `aud` claim; registration refuses it beside an
+audience. The requirement is checked before `Configure` runs, so an audience set only on `TokenValidationParameters`
+inside `Configure` does not count: put it in `Audience` or `Audiences`. `AcceptAnyAudience` sets `ValidateAudience` to
+`false` before `Configure` runs, so a host that checks the audience itself in `Configure` (an `AudienceValidator`,
+audiences per tenant) sets `TokenValidationParameters.ValidateAudience = true` there again, or its check never runs.
+`Configure` can still change `TokenValidationParameters`. Parameters replaced wholesale keep the framework's default,
+which validates the audience, so they need a `ValidAudience` or `ValidAudiences` of their own, or every token is refused.
+
 ### EntraIdOptions
 
 | Property | Type | Default | Description |
@@ -60,7 +73,7 @@ throws at registration.
 | `ClientId` | `string` | *(required)* | This API's application id |
 | `Instance` | `string` | `https://login.microsoftonline.com` | Sovereign clouds differ |
 | `UseV2Endpoint` | `bool` | `true` | |
-| `Audiences` | `ICollection<string>?` | `null` | Defaults to both `api://{ClientId}` and `{ClientId}` |
+| `Audiences` | `ICollection<string>?` | `null` | Defaults to both `api://{ClientId}` and `{ClientId}`, as does an empty list |
 | `AuthenticationScheme` | `string` | `"Bearer"` | |
 | `SaveToken` | `bool` | `false` | |
 | `Claims` | `ClaimNormalizationOptions` | *(defaults)* | |

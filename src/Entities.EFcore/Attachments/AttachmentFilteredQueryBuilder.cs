@@ -21,7 +21,7 @@ public class AttachmentFilteredQueryBuilder<TAttachment, TKey, TAttachmentSearch
         {
             var kw = QHelper.ParseKeyword(so.FileName);
             query = kw.HasWildcard
-                ? query.Where(x => EF.Functions.Like(x.FileName!, kw.TrimmedQ!))
+                ? query.Where(x => EF.Functions.Like(x.FileName!, kw.TrimmedQ!, QKeyword.LikeEscape))
                 : query.Where(x => x.FileName == so.FileName);
         }
 
@@ -39,7 +39,7 @@ public class AttachmentFilteredQueryBuilder<TAttachment, TKey, TAttachmentSearch
             {
                 var dotted = extension.StartsWith('.') ? extension : $".{extension}";
                 var pattern = QHelper.ParseKeyword(dotted).TrimmedEndsWith!;
-                query = query.Where(x => EF.Functions.Like(x.FileName!, pattern));
+                query = query.Where(x => EF.Functions.Like(x.FileName!, pattern, QKeyword.LikeEscape));
             }
         }
 

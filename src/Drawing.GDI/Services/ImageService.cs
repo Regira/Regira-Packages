@@ -40,7 +40,7 @@ public class ImageService : IImageService
             return Task.FromResult<IImageFile?>(null);
         }
 
-        using var img = Image.FromStream(stream);
+        using var img = GdiUtility.Load(stream);
         return Task.FromResult<IImageFile?>(img.ToImageFile(img.RawFormat));
     }
     /// <inheritdoc/>
@@ -60,15 +60,26 @@ public class ImageService : IImageService
     public Task<IImageFile?> Parse(byte[] rawBytes, ImageSize size, ImageFormat? format = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // before any native memory: the copy below writes exactly the locked region, width × height × 4 bytes
+        RawPixelUtility.EnsureLength(rawBytes, size);
 
         using var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
         var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
 
         var bmpData = bmp.LockBits(rect, ImageLockMode.WriteOnly, bmp.PixelFormat);
-        var pNative = bmpData.Scan0;
-
-        Marshal.Copy(rawBytes, 0, pNative, rawBytes.Length);
-        bmp.UnlockBits(bmpData);
+        try
+        {
+            // 32 bits a pixel keeps every row 4-byte aligned, so the stride is width × 4 and the rows carry no padding
+            if (bmpData.Stride != size.Width * RawPixelUtility.BytesPerPixel)
+            {
+                throw new InvalidOperationException($"The locked bitmap's stride is {bmpData.Stride}, not {size.Width * RawPixelUtility.BytesPerPixel}.");
+            }
+            Marshal.Copy(rawBytes, 0, bmpData.Scan0, rawBytes.Length);
+        }
+        finally
+        {
+            bmp.UnlockBits(bmpData);
+        }
         return Task.FromResult<IImageFile?>(bmp.ToImageFile((format ?? ImageFormat.Jpeg).ToGdiImageFormat()));
     }
     /// <inheritdoc/>
@@ -189,18 +200,24 @@ public class ImageService : IImageService
 
         // Unpremultiplied BGRA bytes: a fully transparent pixel turns white, any other keeps its colour at alpha 255.
         var bmpData = target.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
-        var pixels = new byte[bmpData.Stride * bmpData.Height];
-        Marshal.Copy(bmpData.Scan0, pixels, 0, pixels.Length);
-        for (var alpha = 3; alpha < pixels.Length; alpha += 4)
+        try
         {
-            if (pixels[alpha] == 0)
+            var pixels = new byte[bmpData.Stride * bmpData.Height];
+            Marshal.Copy(bmpData.Scan0, pixels, 0, pixels.Length);
+            for (var alpha = 3; alpha < pixels.Length; alpha += 4)
             {
-                pixels[alpha - 3] = pixels[alpha - 2] = pixels[alpha - 1] = 255;
+                if (pixels[alpha] == 0)
+                {
+                    pixels[alpha - 3] = pixels[alpha - 2] = pixels[alpha - 1] = 255;
+                }
+                pixels[alpha] = 255;
             }
-            pixels[alpha] = 255;
+            Marshal.Copy(pixels, 0, bmpData.Scan0, pixels.Length);
         }
-        Marshal.Copy(pixels, 0, bmpData.Scan0, pixels.Length);
-        target.UnlockBits(bmpData);
+        finally
+        {
+            target.UnlockBits(bmpData);
+        }
 
         return Task.FromResult<IImageFile>(target.ToImageFile(img.RawFormat));
     }

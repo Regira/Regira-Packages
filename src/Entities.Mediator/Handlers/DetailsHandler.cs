@@ -15,6 +15,7 @@ public class DetailsHandler<TEntity, TKey, TDto>(IServiceProvider services)
 
     public virtual async Task<DetailsResult<TDto>?> Handle(DetailsQuery<TEntity, TKey, TDto> request, CancellationToken token = default)
     {
+        Services.ThrowIfArchivedReadRefused<TEntity>([request.Archived]);
         var service = Services.GetRequiredEntityService<IEntityService<TEntity, TKey>>();
         var item = await service.Details(request.Id, request.Archived, token);
         if (item == null)

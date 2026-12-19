@@ -15,9 +15,9 @@ Self-issued JWT bearer tokens and their refresh tokens, from `Regira.Security.Au
 | `ValidateSecretLength` | `bool` | `true` | Whether registration rejects a `Secret` too short for `Algorithm` |
 | `AuthenticationScheme` | `string` | `"Bearer"` | Name of the JwtBearer scheme |
 | `Authority` | `string?` | `null` | Token issuer, written into each token and checked on the way in. Optional |
-| `Audience` | `string?` | `null` | Single audience |
-| `Audiences` | `ICollection<string>?` | `null` | Multiple audiences |
-| `LifeSpan` | `int` | `7200` | Token lifetime in seconds |
+| `Audience` | `string?` | `null` | Single audience. Unset, no audience is checked; a blank value (an empty configuration entry) throws at registration unless `Audiences` names one |
+| `Audiences` | `ICollection<string>?` | `null` | Multiple audiences; replaces `Audience` when it names at least one, so an empty list leaves `Audience` in force. A list holding only blank entries without `Audience` throws at registration |
+| `LifeSpan` | `int` | `7200` | Token lifetime in seconds: the session length a sign-in gives. Registration refuses 0 or below; the scheme refuses a token without an `exp` and one past it |
 | `IncludeIssuedDate` | `bool` | `true` | Include an `iat` claim in created tokens |
 | `NameClaimType` | `string` | `"name"` | Claim used as user name |
 | `RoleClaimType` | `string` | `"role"` | Claim used as role |
@@ -32,7 +32,7 @@ can guess from its length, so `AddJwtAuthentication` throws `InvalidOperationExc
 
 <!-- no-compile -->
 ```csharp
-string      Create(IEnumerable<Claim> claims, string? audience = null, int? lifeSpan = null);
+string      Create(IEnumerable<Claim> claims, string? audience = null, int? lifeSpan = null); // seconds; null: LifeSpan; 0 or below throws
 Task<bool>  Validate(string token);
 ```
 
@@ -129,11 +129,31 @@ and `expiresAt` fields are *absent*, not null) and `POST auth/refresh-token` ans
 
 | Endpoint | Anon | Needs | Use |
 |---|:---:|---|---|
-| `POST auth/refresh` | | a **still-valid** bearer token | Pick up role changes mid-session |
+| `POST auth/refresh` | | a **still-valid** bearer token | Pick up role changes mid-session, while the sign-in's refresh token is active |
 | `POST auth/refresh-token` | ✅ | the refresh token | Renew **after** the access token expired |
 
 `auth/refresh` cannot help at the one moment renewal matters — once the access token has expired it answers `401`.
 `auth/refresh-token` is anonymous by necessity, because the refresh token *is* the credential; rate-limit it.
+
+With refresh tokens registered, `auth/refresh` renews within the sign-in's refresh-token family. Every access token
+issued with a refresh token carries its family in the `sid` claim, which replaces a `sid` claim of the application's
+own. The renewal answers a new access token and its `expiresAt`, without a refresh token, while the family's newest
+refresh token is active, and it extends nothing: the access token expires no later than that refresh token, so
+`expiresAt` can come sooner than `JwtTokenOptions.LifeSpan`, and a client reads it rather than assuming a fixed lifetime.
+`auth/refresh` answers `401`:
+
+- once the family is revoked: a replayed refresh token, `Revoke` at sign-out, a password change or reset, or a user who
+  is gone, blocked or refused by the sign-in options (which ends the family on either route);
+- once the family's newest refresh token has expired: `RefreshTokenOptions.LifeSpan` (14 days by default) after the
+  last rotation, or, with `Rotate = false`, when the one refresh token ends; and at `AbsoluteLifeSpan` at the latest;
+- for an access token that carries no family, whatever minted it.
+
+So a client that renews only through `auth/refresh` and never rotates its refresh token is signed out when that refresh
+token's `LifeSpan` ends, 14 days after sign-in by default. For longer sessions, raise `LifeSpan` or have the client
+rotate at `auth/refresh-token`. A family begins only at a sign-in that checked the user's credential, and rotation keeps
+it and its absolute expiry. An access token lives for `JwtTokenOptions.LifeSpan`, or until its family's
+expiry when that comes first. Without refresh tokens, `auth/refresh` renews a still-valid token for as long as its holder keeps calling
+it.
 
 ### RefreshTokenOptions
 
@@ -155,7 +175,10 @@ and `expiresAt` fields are *absent*, not null) and `POST auth/refresh-token` ans
 - **Claims are re-read on every refresh**, through a resolver you supply. It is a required parameter of
   `IRefreshTokenService.Refresh` so it cannot be skipped — replaying sign-in claims would keep a removed role in force
   and a disabled account working. Returning null refuses the refresh and revokes the chain.
-- **`AbsoluteLifeSpan` caps the chain**; without it a frequently-used token never expires.
+- **A family begins only at a sign-in.** Rotation and `auth/refresh` keep it and extend nothing, so
+  **`AbsoluteLifeSpan` caps the chain** and every access token issued from it; without it a frequently-used token never
+  expires. `auth/refresh` renews only while the family's newest refresh token is active, so revoking the family, or
+  leaving its refresh token unused past `LifeSpan`, ends it for the family's access tokens too.
 - **Stored hashed** (unsalted SHA-256) so a leaked store yields nothing usable. Unsalted is deliberate — the store is
   looked up by the hash, and a 256-bit random token has no guessable input for a slow KDF to protect. That reasoning
   does not transfer to passwords; use `IHasher` there.
@@ -166,7 +189,7 @@ and `expiresAt` fields are *absent*, not null) and `POST auth/refresh-token` ans
 restart and is per-process, so behind a load balancer a refresh lands on an instance that has never heard of the token
 and users are signed out at random. Neither shows up on one developer machine.
 
-Implement `IRefreshTokenStore` over your own `DbContext` — five methods, of which `TryRevoke` and `Store` need care —
+Implement `IRefreshTokenStore` over your own `DbContext` — six methods, of which `TryRevoke` and `Store` need care —
 and register it first:
 
 <!-- no-compile -->
@@ -184,6 +207,32 @@ The service stores a successor before it claims the rotation, so that a concurre
 The token being rotated is still live at that moment, so `Store` only inserts: no rule of one live token per family
 (a unique index on `FamilyId` throws at every refresh), and no revoking of the family's other tokens (the refresh then
 reads as a replay).
+
+`FindNewestUnrevokedInFamily` returns the family's newest token that is not revoked, or null. Read the family's
+unrevoked rows and take the newest in memory: a family holds one or two of them, and SQLite cannot order by a
+`DateTimeOffset` column, so `OrderByDescending(t => t.CreatedAt)` in the query throws there and every `auth/refresh`
+answers `500`. The form below works on every provider:
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+using Regira.Security.Authentication.Jwt.Models;
+using System.Threading;
+
+public static class RefreshTokenQueries
+{
+    // in a store: FindNewestUnrevokedInFamily(familyId, ct) => db.RefreshTokens.NewestUnrevokedInFamily(familyId, ct)
+    public static async Task<RefreshTokenRecord?> NewestUnrevokedInFamily(this IQueryable<RefreshTokenRecord> tokens,
+        string familyId, CancellationToken cancellationToken = default)
+        => (await tokens.Where(t => t.FamilyId == familyId && t.RevokedAt == null).ToListAsync(cancellationToken))
+            .MaxBy(t => t.CreatedAt);
+}
+```
+
+The newest, because during a rotation the successor is stored before the presented token is revoked, and a successor
+whose rotation failed can stay unrevoked. `auth/refresh` renews only while that token is active. The method has a
+default that answers null, so a store that leaves it out refuses every `auth/refresh` with `401`, and logs a warning
+naming the method once, while `auth/refresh-token` keeps working: deploy the method together with the package upgrade.
+A refused renewal is logged at Debug.
 
 `TryRevoke` **must be atomic** — it is a test-and-set, revoking only if the token is not already revoked and
 returning whether this caller did it. Two concurrent refreshes of one token would otherwise both succeed and split

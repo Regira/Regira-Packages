@@ -73,7 +73,7 @@ public async Task<byte[]> AddWatermark(byte[] imageBytes)
 
 ## Preview frame from a product video
 
-`SnapshotService` (`Regira.Media.FFMpeg`) needs `ffmpeg` on `PATH`, and its default process helper is Windows only.
+`SnapshotService` (`Regira.Media.FFMpeg`) needs `ffmpeg` on `PATH`, or its full path in `SnapshotOptions.FFMpegPath`.
 
 ```csharp
 using Regira.IO.Abstractions;

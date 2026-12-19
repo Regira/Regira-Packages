@@ -28,6 +28,26 @@ internal static class EntityHandlerServices
         return paging.ApplyPagingDefaults(options);
     }
 
+    /// <summary>
+    /// Throws <see cref="EntityForbiddenException"/> when a request asks for archived rows and the registered
+    /// <see cref="IArchivedReadPolicy"/> refuses the caller; without a policy, nothing is checked.
+    /// </summary>
+    public static void ThrowIfArchivedReadRefused<TEntity>(this IServiceProvider services, IEnumerable<ArchivedFilter?> requested)
+    {
+        var policy = services.GetService<IArchivedReadPolicy>();
+        if (policy == null)
+        {
+            return;
+        }
+        foreach (var archived in requested.Distinct())
+        {
+            if (archived is { } filter && filter != ArchivedFilter.Excluded && !policy.Allows(typeof(TEntity), filter))
+            {
+                throw new EntityForbiddenException("You may not read archived records.");
+            }
+        }
+    }
+
     /// <summary>Throws the input's DataAnnotations errors as one <see cref="EntityInputException{T}"/>, the body of a validator's 400.</summary>
     public static void ThrowIfInvalidInput<TEntity>(this IServiceProvider services, object input)
     {
@@ -42,7 +62,7 @@ internal static class EntityHandlerServices
     /// Maps <paramref name="input"/> to a new or existing <typeparamref name="TEntity"/>, saves it and answers with it
     /// re-read; <c>null</c> when the row to update does not exist.
     /// </summary>
-    public static async Task<SaveResult<TDto>?> Save<TEntity, TKey, TDto, TInputDto>(this IServiceProvider services, TInputDto input, TKey? id, CancellationToken token)
+    public static async Task<SaveResult<TDto>?> Save<TEntity, TKey, TDto, TInputDto>(this IServiceProvider services, TInputDto input, TKey? id, CancellationToken token, bool createOnly = false)
         where TEntity : class, IEntity<TKey>
     {
         var mapper = services.GetMapper();
@@ -52,6 +72,13 @@ internal static class EntityHandlerServices
             item.Id = id!;
         }
         var isNew = item.IsNew();
+        if (createOnly && !isNew)
+        {
+            throw new EntityInputException<TEntity>("A create takes no id.")
+            {
+                Errors = [new EntityInputError(nameof(IEntity<TKey>.Id), "A create takes no id: update an existing row with PUT.")]
+            };
+        }
 
         var service = services.GetRequiredEntityService<IEntityService<TEntity, TKey>>();
         if (!isNew)

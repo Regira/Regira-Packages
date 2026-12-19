@@ -30,4 +30,18 @@ public class AsposeWordConfig
     /// the documents a user receives.
     /// </summary>
     public bool AllowEvaluation { get; set; }
+
+    /// <summary>
+    /// Decides, per URL, whether a document may load an outside resource: an image, a stylesheet, a font, a file or
+    /// another document. It holds for every document <see cref="WordService"/> handles, for its whole life: the HTML of
+    /// an <c>html_</c> parameter, a template or input in any format (HTML, MHTML, RTF, DOC, DOCX, ODT), and what loading,
+    /// inserting, saving and converting it would fetch. A picture linked to a refused source is removed, or keeps only
+    /// its stored copy, and an <c>INCLUDEPICTURE</c>, <c>INCLUDETEXT</c>, <c>INCLUDE</c> or <c>LINK</c> field to a
+    /// refused source is replaced by its last result. Not set (default), nothing is loaded and only <c>data:</c> URLs are
+    /// read, so a document or HTML built from user input cannot make the converting host fetch an address or read a
+    /// file. Allow by scheme and host, such as <c>uri =&gt; uri.Scheme == "https" &amp;&amp; uri.Host ==
+    /// "cdn.example.com"</c>. Aspose.Words follows a redirect from an allowed address without asking again, so allow only
+    /// addresses you control.
+    /// </summary>
+    public Func<Uri, bool>? AllowHtmlResource { get; set; }
 }

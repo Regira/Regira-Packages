@@ -18,6 +18,14 @@ public sealed record SaveCommand<TEntity, TKey, TDto, TInputDto>(TInputDto Input
     : IEntityRequest<SaveResult<TDto>>
     where TEntity : class, IEntity<TKey>
 {
+    /// <summary>
+    /// Only creates: an input that carries an id (its own non-default key, or <see cref="Id"/>), whether or not a row
+    /// has it, is refused with an <see cref="EntityInputException{T}"/> on <c>Id</c>, the body of a 400, and nothing is
+    /// saved; so only rows whose key the server assigns are created. <c>false</c> by
+    /// default, so <c>POST</c> updates the row an input's id names.
+    /// </summary>
+    public bool CreateOnly { get; init; }
+
     Type IEntityRequest.EntityType => typeof(TEntity);
     EntityOperation IEntityRequest.Operation => EntityOperation.Save;
 }

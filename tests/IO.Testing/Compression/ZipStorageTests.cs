@@ -128,7 +128,10 @@ public class ZipStorageTests
     public async Task GetInfo_Reads_The_Size_Without_Inflating_The_Entry()
     {
         const int size = 16 * 1024 * 1024;
-        using var zip = new[] { new BinaryFileItem { FileName = "big.bin", Bytes = new byte[size] } }.Zip();
+        // incompressible: zeros pack a thousand to one, which ArchiveLimits.MaxCompressionRatio refuses
+        var bytes = new byte[size];
+        new Random(16).NextBytes(bytes);
+        using var zip = new[] { new BinaryFileItem { FileName = "big.bin", Bytes = bytes } }.Zip();
         using var service = new ZipFileService(new ZipFileCommunicator { SourceFile = zip });
         Assert.That(await service.Exists("big.bin"), Is.True);
 

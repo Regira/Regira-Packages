@@ -473,18 +473,45 @@ public static class StringUtility
     /// If <paramref name="formatString"/> or <paramref name="attributes"/> is <c>null</c>, the original <paramref name="formatString"/> is returned.
     /// </returns>
     /// <remarks>
-    /// This method iterates through the keys in the <paramref name="attributes"/> and replaces each corresponding placeholder
-    /// in the <paramref name="formatString"/> with the associated value. Formatting options can be applied to the values
-    /// using the <c>:format</c> syntax within the placeholders.
+    /// The placeholders are found once, in <paramref name="formatString"/> itself, and replaced in a single pass: an
+    /// inserted value is never read for placeholders, so a value holding <c>{otherKey}</c> stays as written. A placeholder
+    /// whose key is not in <paramref name="attributes"/> stays as written. Formatting options can be applied to the values
+    /// using the <c>:format</c> syntax within the placeholders. A key holds no braces or colon, and is not empty.
+    /// A standard format may ask for a precision of at most <see cref="FormatPrecisionUtility.DefaultMaxPrecision"/> (50),
+    /// such as the 6 of <c>{rowNr:D6}</c>, where it applies: to a value that can be formatted (<see cref="IFormattable"/>).
+    /// Any other value, a string or <c>null</c>, is written as it is, whatever the format.
     /// </remarks>
+    /// <exception cref="FormatException">
+    /// A placeholder whose format asks for a larger precision, or whose format does not apply to its value
+    /// </exception>
     public static string? Inject(this string? formatString, Hashtable? attributes, CultureInfo? ci = null)
     {
-        var result = formatString;
         if (attributes == null || formatString == null)
-            return result;
+            return formatString;
 
-        return attributes.Keys.Cast<string>().Aggregate(result, (current, attributeKey) => current?.InjectSingleValue(attributeKey, attributes[attributeKey], ci));
+        return InjectPlaceholder.Replace(formatString, m =>
+        {
+            var key = m.Groups[1].Value;
+            if (!attributes.ContainsKey(key))
+            {
+                return m.Value;
+            }
+            var replacementValue = attributes[key];
+            if (!m.Groups[2].Success)
+            {
+                return (replacementValue ?? string.Empty).ToString()!;
+            }
+            var format = m.Groups[2].Value;
+            // a format applies to a value that can be formatted only: any other is written as it is, and not checked
+            if (replacementValue is IFormattable && FormatPrecisionUtility.ExceedsMaxPrecision(format, FormatPrecisionUtility.DefaultMaxPrecision, out var precision))
+            {
+                throw new FormatException($"Placeholder {m.Value} asks for a precision of {precision}, more than {FormatPrecisionUtility.DefaultMaxPrecision}.");
+            }
+            return string.Format(ci ?? CultureInfo.CurrentCulture, "{0:" + format + "}", replacementValue);
+        });
     }
+    // {key} or {key:format}; neither part holds a brace, so the format becomes exactly one format item
+    private static readonly Regex InjectPlaceholder = new(@"\{([^{}:]+)(?::([^{}]+))?\}", RegexOptions.Compiled);
     /// <summary>
     /// Replaces a placeholder in the format string with a specified value.
     /// </summary>

@@ -33,7 +33,7 @@ public class EntityAttachmentFilteredQueryBuilder<TObjectKey, TEntityAttachment,
             {
                 var kw = QHelper.ParseKeyword(so.FileName);
                 query = kw.HasWildcard
-                    ? query.Where(x => EF.Functions.Like(x.Attachment!.FileName!, kw.TrimmedQ!))
+                    ? query.Where(x => EF.Functions.Like(x.Attachment!.FileName!, kw.TrimmedQ!, QKeyword.LikeEscape))
                     : query.Where(x => x.Attachment!.FileName == so.FileName);
             }
         }

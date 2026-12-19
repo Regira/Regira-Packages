@@ -3,6 +3,7 @@ using Regira.DAL.Paging;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
 using Regira.Entities.Processing.Abstractions;
+using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using System.Collections.Concurrent;
 
@@ -39,10 +40,21 @@ public static class EntitySaveHelper
     {
         if (!PreservesArchivedState<TEntity, TInputDto>())
         {
-            return await service.Count(new { item.Id, Archived = ArchivedFilter.Included }, token) == 1;
+            // a count, as no stored value is needed: the write's own lookup (Modify) then checks it is the row asked
+            // for. More than one row cannot be one id: the id filter is not applied, or the query repeats a row
+            var count = await service.Count(new { Id = item.Id, Archived = ArchivedFilter.Included }, token);
+            if (count > 1)
+            {
+                throw new InvalidOperationException(
+                    $"Counting {typeof(TEntity).Name} by one id answered {count} rows: the id filter is not applied, or the query repeats a row. " +
+                    "Register the default global filters (UseEntities(o => o.UseDefaults()), or AddDefaultGlobalQueryFilters()), " +
+                    "or have the entity's query builder apply SearchObject.Id once per row.");
+            }
+            return count == 1;
         }
 
-        var persisted = (await service.List(new { item.Id, Archived = ArchivedFilter.Included }, new PagingInfo { PageSize = 1 }, token)).SingleOrDefault();
+        // the row asked for, never another: a lookup that answers another row (the id filter not registered) throws
+        var persisted = await service.FetchRow(item.Id, ArchivedFilter.Included, token);
         if (persisted == null)
         {
             return false;

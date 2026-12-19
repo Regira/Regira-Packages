@@ -126,10 +126,11 @@ A complete session controller: sign-in, the current user, sign-out, and the anti
 <!-- no-compile -->
 ```csharp
 // services.AddIdentityCore<AppUser>(…).AddSignInManager();
+// services.AddScoped<AccountSignInService<AppUser>>();   // Regira.Security.Authentication.Web.Services; no JWT needed
 // services.AddAntiforgery(o => o.HeaderName = "X-XSRF-TOKEN");
 // services.AddControllersWithViews();   // [AutoValidateAntiforgeryToken] needs the view services
 [ApiController, Route("session"), Authorize, AutoValidateAntiforgeryToken]
-public class SessionController(UserManager<AppUser> users, SignInManager<AppUser> signIn,
+public class SessionController(UserManager<AppUser> users, SignInManager<AppUser> signIn, AccountSignInService<AppUser> accounts,
     IUserClaimsPrincipalFactory<AppUser> claimsFactory, IAntiforgery antiforgery) : ControllerBase
 {
     // the token for X-XSRF-TOKEN; fetch it again after Start and End, since it is bound to the user
@@ -140,14 +141,23 @@ public class SessionController(UserManager<AppUser> users, SignInManager<AppUser
     public async Task<IActionResult> Start([FromBody] AuthenticateInput input)   // Regira.Security.Authentication.Web.Models
     {
         var user = await users.FindByNameAsync(input.Username);
-        var result = user == null
-            ? Microsoft.AspNetCore.Identity.SignInResult.Failed
-            : await signIn.CheckPasswordSignInAsync(user, input.Password, lockoutOnFailure: true);
-        if (!result.Succeeded)
+        if (user == null || await users.IsLockedOutAsync(user))
         {
-            return Unauthorized(new { isAuthenticated = false, isLockedOut = result.IsLockedOut, isNotAllowed = result.IsNotAllowed });
+            // one password check and the same answer for every refusal: neither tells that the name has an account
+            await accounts.VerifyWithoutAccount(input.Password, user);
+            return Unauthorized(new { isAuthenticated = false });
         }
-        var principal = await claimsFactory.CreateAsync(user!);
+        if (!await users.CheckPasswordAsync(user, input.Password))
+        {
+            await accounts.AccessFailed(user);   // wrong guesses sent at once each count toward lockout
+            return Unauthorized(new { isAuthenticated = false });
+        }
+        if (!await signIn.CanSignInAsync(user))
+        {
+            return Unauthorized(new { isAuthenticated = false, isNotAllowed = true });
+        }
+        await users.ResetAccessFailedCountAsync(user);
+        var principal = await claimsFactory.CreateAsync(user);
         await HttpContext.SignInWithClaimsAsync(principal.Claims, isPersistent: true);
         return Ok(new { isAuthenticated = true });
     }

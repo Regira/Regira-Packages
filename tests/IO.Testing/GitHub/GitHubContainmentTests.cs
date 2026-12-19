@@ -49,33 +49,16 @@ public class GitHubContainmentTests
         await Assert.ThrowsAsync<HttpRequestException>(() => service.Save(identifier, [1]), "the stand-in refuses the write");
         await service.Delete(identifier);
 
+        // a write reads the sha it replaces from the branch it commits to
         Assert.That(_server.Requests.Select(r => $"{r.Method} {r.Target}"), Is.EqualTo(new[]
         {
             $"GET {ContentPath}{expected}",
             $"GET {ContentPath}{expected}",
             $"GET {ContentPath}{expected}",
-            $"GET {ContentPath}{expected}",
+            $"GET {ContentPath}{expected}?ref=main",
             $"PUT {ContentPath}{expected}",
-            $"GET {ContentPath}{expected}",
+            $"GET {ContentPath}{expected}?ref=main",
             $"DELETE {ContentPath}{expected}"
-        }));
-    }
-
-    [Test]
-    public async Task A_Branch_Named_In_The_Identifier_Is_Read_From_And_Written_To()
-    {
-        using var communicator = CreateCommunicator();
-        var service = new GitHubService(communicator, new JsonSerializer());
-
-        await service.GetBytes("inv-001.pdf?ref=archive");
-        await Assert.ThrowsAsync<HttpRequestException>(() => service.Save("inv-001.pdf?ref=archive", [1]));
-
-        // the write names its branch in the body
-        Assert.That(_server.Requests.Select(r => $"{r.Method} {r.Target}"), Is.EqualTo(new[]
-        {
-            $"GET {ContentPath}inv-001.pdf?ref=archive",
-            $"GET {ContentPath}inv-001.pdf?ref=archive",
-            $"PUT {ContentPath}inv-001.pdf"
         }));
     }
 

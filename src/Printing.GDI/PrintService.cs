@@ -18,7 +18,8 @@ public class PrintService : IPrintService
     {
         // Load image
         using var imgStream = input.Image.GetStream()!;
-        using var image = Image.FromStream(imgStream);
+        // the header's size checked against ImageLimits.MaxPixels before the pixels are decoded
+        using var image = Regira.Drawing.GDI.Utilities.GdiUtility.Load(imgStream);
 
         // Configure printer settings
         var printerSettings = new PrinterSettings

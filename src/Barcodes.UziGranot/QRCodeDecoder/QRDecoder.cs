@@ -396,25 +396,32 @@ public class QRDecoder
         var bitmapData = inputImage.LockBits(new Rectangle(0, 0, ImageWidth, ImageHeight), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
 
 
-        // address of first line
-        var bitArrayPtr = bitmapData.Scan0;
-
-        // length in bytes of one scan line
-        var scanLineWidth = bitmapData.Stride;
-        if (scanLineWidth < 0)
+        // the lock is released on every path, the bottom-up refusal included
+        int scanLineWidth;
+        byte[] bitmapArray;
+        try
         {
-            return false;
+            // address of first line
+            var bitArrayPtr = bitmapData.Scan0;
+
+            // length in bytes of one scan line
+            scanLineWidth = bitmapData.Stride;
+            if (scanLineWidth < 0)
+            {
+                return false;
+            }
+
+            // image total bytes
+            var totalBytes = scanLineWidth * ImageHeight;
+            bitmapArray = new byte[totalBytes];
+
+            // Copy the RGB values into the array.
+            Marshal.Copy(bitArrayPtr, bitmapArray, 0, totalBytes);
         }
-
-        // image total bytes
-        var totalBytes = scanLineWidth * ImageHeight;
-        var bitmapArray = new byte[totalBytes];
-
-        // Copy the RGB values into the array.
-        Marshal.Copy(bitArrayPtr, bitmapArray, 0, totalBytes);
-
-        // unlock image
-        inputImage.UnlockBits(bitmapData);
+        finally
+        {
+            inputImage.UnlockBits(bitmapData);
+        }
 
         // allocate gray image 
         var grayImage = new byte[ImageHeight, ImageWidth];

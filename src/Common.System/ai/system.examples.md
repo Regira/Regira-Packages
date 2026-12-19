@@ -9,7 +9,7 @@
   "Hosting": {
     "ServiceName": "Analytics API",
     "LocalPort": 5100,
-    "EnableSwagger": true,
+    "EnableSwagger": false,
     "RoutePrefix": "api/v1"
   }
 }

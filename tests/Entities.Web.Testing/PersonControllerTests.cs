@@ -348,6 +348,22 @@ public class PersonControllerTests : IClassFixture<ContosoApiFactory>, IDisposab
         Assert.Equal(["Student2", "Student3"], listResult!.Items.Select(p => p.GivenName).Order());
     }
 
+    // a name filter with a wildcard matches the keyword's own _ as text
+    [Fact]
+    public async Task Filter_LastName_With_A_Wildcard_Takes_An_Underscore_As_Text()
+    {
+        using var client = _factory.CreateClient();
+        _dbContext.Persons.AddRange(
+            new Person { GivenName = "Underscore", LastName = "O_Brien" },
+            new Person { GivenName = "Letter", LastName = "OXBrien" });
+        await _dbContext.SaveChangesAsync();
+
+        var listResponse = await client.GetAsync("/persons/?lastName=o_bri*");
+        listResponse.EnsureSuccessStatusCode();
+        var listResult = await listResponse.Content.ReadFromJsonAsync<ListResult<PersonDto>>();
+        Assert.Equal(["Underscore"], listResult!.Items.Select(p => p.GivenName));
+    }
+
     [Fact]
     public async Task Filter_NormalizedContent()
     {

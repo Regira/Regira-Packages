@@ -58,12 +58,9 @@ public static class QueryExtensions
     {
         if (keywords?.Any() == true)
         {
-            foreach (var q in keywords)
-            {
-                query = q.HasWildcard
-                    ? query.Where(x => EF.Functions.Like(x.Title!, q.Q!))
-                    : query.Where(x => x.Title == q.Keyword);
-            }
+            query = query.WhereAll(keywords.Select(q => q.HasWildcard
+                ? (Expression<Func<TEntity, bool>>)(x => EF.Functions.Like(x.Title!, q.Q!, QKeyword.LikeEscape))
+                : x => x.Title == q.Keyword));
         }
 
         return query;
@@ -73,14 +70,11 @@ public static class QueryExtensions
     {
         if (keywords?.Any() == true)
         {
-            foreach (var q in keywords)
-            {
-                query = q.HasWildcard
-                    ? query.Where(x => EF.Functions.Like(x.NormalizedTitle!, q.Q!))
-                    : query.Where(x =>
-                        x.NormalizedTitle == q.Normalized || x.NormalizedTitle!.Contains($" {q.Normalized}") ||
-                        x.NormalizedTitle!.Contains($"{q.Normalized} "));
-            }
+            query = query.WhereAll(keywords.Select(q => q.HasWildcard
+                ? (Expression<Func<TEntity, bool>>)(x => EF.Functions.Like(x.NormalizedTitle!, q.Q!, QKeyword.LikeEscape))
+                : x =>
+                    x.NormalizedTitle == q.Normalized || x.NormalizedTitle!.Contains($" {q.Normalized}") ||
+                    x.NormalizedTitle!.Contains($"{q.Normalized} ")));
         }
 
         return query;
@@ -154,10 +148,7 @@ public static class QueryExtensions
     {
         if (keywords?.Any() == true)
         {
-            foreach (var q in keywords)
-            {
-                query = query.Where(x => EF.Functions.Like(x.NormalizedContent!, q.QW!));
-            }
+            query = query.WhereAll(keywords.Select(q => (Expression<Func<TEntity, bool>>)(x => EF.Functions.Like(x.NormalizedContent!, q.QW!, QKeyword.LikeEscape))));
         }
 
         return query;
@@ -207,12 +198,7 @@ public static class QueryExtensions
         // one field is required positionally: a params-only signature would bind a field-less call to an
         // empty array and silently filter nothing
         Expression<Func<TEntity, string?>>[] fields = [field, .. moreFields];
-        foreach (var keyword in keywords)
-        {
-            query = query.Where(AnyFieldLike(fields, keyword.TrimmedQW!));
-        }
-
-        return query;
+        return query.WhereAll(keywords.Select(keyword => AnyFieldLike(fields, keyword.TrimmedQW!)));
     }
 
     /// <summary>
@@ -318,12 +304,13 @@ public static class QueryExtensions
         => DateTimeDefaults.UseUtc ? date.AsUtc() : date;
 
     private static readonly MethodInfo LikeMethod = typeof(DbFunctionsExtensions)
-        .GetMethod(nameof(DbFunctionsExtensions.Like), [typeof(DbFunctions), typeof(string), typeof(string)])!;
+        .GetMethod(nameof(DbFunctionsExtensions.Like), [typeof(DbFunctions), typeof(string), typeof(string), typeof(string)])!;
+    private static readonly ConstantExpression LikeEscapeValue = Expression.Constant(QKeyword.LikeEscape, typeof(string));
     private static readonly MemberExpression EfFunctions =
         Expression.Property(null, typeof(EF).GetProperty(nameof(EF.Functions))!);
 
     /// <summary>
-    /// <c>x =&gt; EF.Functions.Like(f1(x), pattern) || EF.Functions.Like(f2(x), pattern) || ...</c>, built as one
+    /// <c>x =&gt; EF.Functions.Like(f1(x), pattern, escape) || EF.Functions.Like(f2(x), pattern, escape) || ...</c>, built as one
     /// lambda so the OR translates to a single SQL predicate. Each selector carries its own parameter instance,
     /// so their bodies are rebound onto a shared one before being combined.
     /// </summary>
@@ -336,12 +323,35 @@ public static class QueryExtensions
         foreach (var field in fields)
         {
             var body = new ParameterRebinder(field.Parameters[0], parameter).Visit(field.Body)!;
-            var like = Expression.Call(LikeMethod, EfFunctions, body, patternValue);
+            var like = Expression.Call(LikeMethod, EfFunctions, body, patternValue, LikeEscapeValue);
             predicate = predicate == null ? like : Expression.OrElse(predicate, like);
         }
 
         return Expression.Lambda<Func<TEntity, bool>>(predicate!, parameter);
     }
+
+    /// <summary>
+    /// One <c>Where</c> that requires every predicate, as SQL's <c>a AND b AND c</c> would. EF Core translates a query
+    /// recursively, so its depth is what overflows the stack: N chained <c>Where</c> calls, or N predicates AND-ed in a
+    /// row, are N levels deep. The predicates are paired as a balanced tree instead, which is log2(N) levels deep and
+    /// matches the same rows. The count itself is bounded where keywords are parsed
+    /// (<c>QKeywordHelperOptions.MaxKeywords</c>).
+    /// </summary>
+    internal static IQueryable<TEntity> WhereAll<TEntity>(this IQueryable<TEntity> query, IEnumerable<Expression<Func<TEntity, bool>>> predicates)
+    {
+        var parameter = Expression.Parameter(typeof(TEntity), "x");
+        var bodies = predicates
+            .Select(predicate => new ParameterRebinder(predicate.Parameters[0], parameter).Visit(predicate.Body)!)
+            .ToList();
+        return bodies.Count == 0
+            ? query
+            : query.Where(Expression.Lambda<Func<TEntity, bool>>(AndAlsoBalanced(bodies, 0, bodies.Count), parameter));
+    }
+
+    private static Expression AndAlsoBalanced(IReadOnlyList<Expression> bodies, int start, int count)
+        => count == 1
+            ? bodies[start]
+            : Expression.AndAlso(AndAlsoBalanced(bodies, start, count / 2), AndAlsoBalanced(bodies, start + count / 2, count - count / 2));
 
     private sealed class ParameterRebinder(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
     {

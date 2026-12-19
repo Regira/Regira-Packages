@@ -20,7 +20,7 @@
 | Namespace | Types |
 |---|---|
 | `Regira.Entities.Services.Abstractions` | `IEntityService<>`, `IEntityReadService<>`, `IEntityWriteService<>`, `IEntityRepository<>`, `IEntityManager<>`, `EntityWrappingServiceBase<>` |
-| `Regira.Entities.Services` | `EntityManager<>` |
+| `Regira.Entities.Services` | `EntityManager<>`, `EntityRowLookup` |
 | `Regira.Entities.EFcore.Services` | `EntityRepository<>`, `EntityReadService<>`, `EntityWriteService<>` |
 
 ---
@@ -52,8 +52,8 @@
 |---|---|
 | `Regira.Entities.Preppers.Abstractions` | `IEntityPrepper<>`, `EntityPrepperBase<>` |
 | `Regira.Entities.Preppers` | `ServerOwnedPrepper<,>`, `AutoServerOwnedPrepper` |
-| `Regira.Entities.EFcore.Preppers` | `EntityPrepper<>`, `RelatedCollectionPrepper<>` |
-| `Regira.Entities.Attributes` | `ServerOwnedAttribute` (`[ServerOwned]`), `VersionStampAttribute` (`[VersionStamp]`) |
+| `Regira.Entities.EFcore.Preppers` | `EntityPrepper<>`, `RelatedCollectionPrepper<>`, `INestedWriteDeclaration`, `NestedWriteDeclaration` |
+| `Regira.Entities.Attributes` | `ServerOwnedAttribute` (`[ServerOwned]`), `VersionStampAttribute` (`[VersionStamp]`), `WriteNestedAttribute` (`[WriteNested]`) |
 
 ---
 
@@ -159,7 +159,7 @@
 | `Regira.Entities.EFcore.Attachments` | `ITypedAttachmentService`, `TypedAttachmentService<>`, `AttachmentFilteredQueryBuilder<>`, `EntityAttachmentFilteredQueryBuilder<>`, `AttachmentProcessor<>`, `EntityAttachmentProcessor<>`, `AttachmentPrimer`, `EntityAttachmentPrimer`, `AttachmentFileReactor<>`, `DefaultFileIdentifierGenerator<>` |
 | `Regira.Entities.DependencyInjection.Attachments` | `EntityAttachmentServiceBuilder<>`, `EntityServiceBuilderExtensions` *(`HasAttachments<>()` — on `EntityServiceBuilder<>`)*, `IEntityAttachmentServiceBuilder<>` |
 | `Regira.Entities.DependencyInjection.Attachments.Abstractions` | `IAttachmentUriResolverRegistrar` |
-| `Regira.Entities.Web.Attachments.Abstractions` | `EntityAttachmentControllerBase<>` |
+| `Regira.Entities.Web.Attachments.Abstractions` | `EntityAttachmentControllerBase<>`, `AttachmentControllerBase`, `AttachmentAccess` |
 | `Regira.Entities.Web.Attachments.DependencyInjection` | `AspNetAttachmentUriResolverRegistrar`, `UseAttachmentUris()` *(on `EntityServiceCollectionOptions`)* |
 | `Regira.IO.Storage.Abstractions` | `IFileService` |
 | `Regira.IO.Storage.FileSystem` | `BinaryFileService`, `FileSystemOptions` |
@@ -255,7 +255,7 @@ Regira.Entities.Models   → SearchObject<>, EntitySortBy, EntityIncludes
 
 ### Full-text search (Q / keywords)
 ```
-Regira.Entities.Keywords            → QKeyword, ParsedKeywordCollection, QKeywordHelper
+Regira.Entities.Keywords            → QKeyword, ParsedKeywordCollection, QKeywordHelper, QKeywordHelperOptions
 Regira.Entities.Keywords.Abstractions → IQKeywordHelper
 Regira.Entities.EFcore.Extensions   → QueryExtensions (FilterQ)
 ```
@@ -293,6 +293,7 @@ Regira.Entities.DependencyInjection.Validators  → AddValidator<T>()  // global
 ```
 Regira.Entities.Attributes   → ServerOwnedAttribute   // [ServerOwned] on the entity property
                              → VersionStampAttribute  // [VersionStamp] beside [ConcurrencyCheck] on a token a primer sets; Required = true refuses an update without it (400)
+                             → WriteNestedAttribute   // [WriteNested] on a navigation written with its owner (rows with no endpoint of their own); opens that navigation only
 ```
 
 ### Creating a primer
@@ -346,7 +347,8 @@ Microsoft.EntityFrameworkCore                                       → DbContex
 Regira.Entities.Attachments.Abstractions            → IHasAttachments, IHasAttachments<TEntityAttachment>, IEntityAttachment, IAttachmentFileService<TAttachment, TKey>
 Regira.Entities.Attachments.Models                  → EntityAttachment (base; = EntityAttachment<int,int,int,Attachment>), Attachment, Attachment<TKey>
 Regira.Entities.DependencyInjection.Attachments     → HasAttachments<…>() (extension on the For<>() builder), EntityServiceBuilderExtensions
-Regira.Entities.DependencyInjection.ServiceCollections → WithAttachments()   // instance method on EntityServiceCollection<TContext> (the UseEntities return) — no extra using
+Regira.Entities.DependencyInjection.ServiceCollections → WithAttachments(), ConfigureTypedAttachmentService()   // instance methods on EntityServiceCollection<TContext> (the UseEntities return) — no extra using
+Regira.Entities.EFcore.Attachments                  → ToDescriptor<TOwner>(), ITypedAttachmentService
 Regira.Entities.Mapping.Models                      → EntityAttachmentDto, EntityAttachmentInputDto
 Regira.Entities.Web.Attachments.Abstractions        → EntityAttachmentControllerBase<TEntity>
 Regira.IO.Storage.FileSystem                        → BinaryFileService, FileSystemOptions

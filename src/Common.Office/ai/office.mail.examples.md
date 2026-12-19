@@ -14,7 +14,7 @@ services.AddSendGrid(cfg => cfg.Key = configuration["Mail:SendGrid:Key"]!);
 
 <!-- no-compile -->
 ```csharp
-services.AddSingleton<IHtmlParser>(new Regira.Web.HTML.HtmlTemplateParser(new Regira.Serializing.Newtonsoft.Json.JsonSerializer()) { HtmlEncode = true });
+services.AddSingleton<IHtmlParser>(new Regira.Web.HTML.HtmlTemplateParser(new Regira.Serializing.Newtonsoft.Json.JsonSerializer()));
 ```
 
 ## Send order confirmation

@@ -12,7 +12,7 @@ namespace DAL.MySQL.Testing;
 public class MySqlSettingsTests
 {
     [Test]
-    public void Defaults_To_The_Local_Root_Login()
+    public void Defaults_To_The_Local_Server_With_No_Login()
     {
         var settings = new MySqlSettings();
 
@@ -20,7 +20,8 @@ public class MySqlSettingsTests
         {
             Assert.That(settings.Host, Is.EqualTo("localhost"));
             Assert.That(settings.Port, Is.EqualTo("3306"));
-            Assert.That(settings.Username, Is.EqualTo("root"));
+            Assert.That(settings.Username, Is.Null);
+            Assert.That(settings.Password, Is.Null);
         });
     }
 

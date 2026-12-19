@@ -52,18 +52,35 @@ app.UseAuthorization();
 
 `Authentication:Jwt:Secret` must be at least 64 bytes for the `HS512` default — a shorter one throws at startup.
 
-Issue a token after verifying credentials:
+Issue a token after verifying credentials. `AccountControllerBase`'s `POST auth` does all of this; an endpoint of
+your own checks lockout and counts wrong passwords through `AccountSignInService`:
 
 <!-- no-compile -->
 ```csharp
-public class AuthController(ITokenHelper tokens, UserManager<AppUser> users) : ControllerBase
+// services.AddIdentityCore<AppUser>(…).AddSignInManager();
+// services.AddScoped<AccountSignInService<AppUser>>();   // Regira.Security.Authentication.Web.Services
+
+public class AuthController(ITokenHelper tokens, UserManager<AppUser> users, SignInManager<AppUser> signIn,
+    AccountSignInService<AppUser> accounts) : ControllerBase
 {
     [HttpPost("auth")]
     public async Task<IActionResult> Authenticate([FromBody] AuthenticateInput input)
     {
         var user = await users.FindByNameAsync(input.Username);
-        if (user == null || !await users.CheckPasswordAsync(user, input.Password))
+        if (user == null || await users.IsLockedOutAsync(user))
+        {
+            // one password check and the same answer for every refusal: neither tells that the name has an account
+            await accounts.VerifyWithoutAccount(input.Password, user);
             return Unauthorized();
+        }
+        if (!await users.CheckPasswordAsync(user, input.Password))
+        {
+            await accounts.AccessFailed(user);   // wrong guesses sent at once each count toward lockout
+            return Unauthorized();
+        }
+        if (!await signIn.CanSignInAsync(user))
+            return Unauthorized();
+        await users.ResetAccessFailedCountAsync(user);
 
         var claims = new[]
         {
@@ -89,8 +106,9 @@ public class AuthController(ITokenHelper tokens, UserManager<AppUser> users) : C
 services.AddApiKeyAuthentication()
         .AddInMemoryApiKeyAuthentication(new[]
         {
-            new ApiKeyOwner { OwnerId = "partner-a", Key = "sk-abc123", Roles = ["read"] },
-            new ApiKeyOwner { OwnerId = "admin",     Key = "sk-xyz789", Roles = ["read", "write"] }
+            // long random keys from a secret store, never literals in the source
+            new ApiKeyOwner { OwnerId = "partner-a", Key = Environment.GetEnvironmentVariable("PARTNER_A_API_KEY")!, Roles = ["read"] },
+            new ApiKeyOwner { OwnerId = "admin",     Key = Environment.GetEnvironmentVariable("ADMIN_API_KEY")!,     Roles = ["read", "write"] }
         });
 
 app.UseAuthentication();

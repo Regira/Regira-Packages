@@ -122,6 +122,31 @@ public class PomTests
         Assert.That(handler.Requests.Count(r => r.StartsWith("POST https://pom.test/auth")), Is.EqualTo(2));
     }
 
+    // the sign-in sends the password, and every call the token: never over plain HTTP, except to this machine
+    [TestCase("http://pom.test/auth", "https://pom.test/paylinks")]
+    [TestCase("https://pom.test/auth", "http://pom.test/paylinks")]
+    public void A_Plain_Http_Url_Is_Refused_Before_Anything_Is_Sent(string authApi, string createApi)
+    {
+        var handler = new PomStub();
+        var settings = new PomSettings { Username = "u", Password = "p", AuthApi = authApi, CreatePaylinkApi = createApi, PaylinkStatusApi = "https://pom.test/paylinks/{paymentId}" };
+        var service = new PaymentService(settings, new JsonSerializer()) { Handler = handler };
+
+        Assert.That(() => service.Save(new Payment { Amount = 1, Currency = "EUR" }), Throws.InvalidOperationException);
+        Assert.That(handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Plain_Http_To_This_Machine_Is_Allowed()
+    {
+        var handler = new PomStub();
+        var settings = new PomSettings { AuthApi = "http://localhost:5000/auth", CreatePaylinkApi = "http://127.0.0.1:5000/paylinks", PaylinkStatusApi = "http://[::1]:5000/paylinks/{paymentId}" };
+        var service = new PaymentService(settings, new JsonSerializer()) { Handler = handler };
+
+        await service.Save(new Payment { Amount = 1, Currency = "EUR" });
+
+        Assert.That(handler.Requests, Has.Count.EqualTo(2));
+    }
+
     class PomStub : HttpMessageHandler
     {
         private int _tokens;

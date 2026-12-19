@@ -10,6 +10,7 @@ public class EntityEndpointOptions
 {
     private readonly HashSet<EntityEndpoint> _excluded = [];
     private readonly HashSet<EntityEndpoint> _anonymous = [];
+    private readonly Dictionary<EntityEndpoint, string[]> _policies = [];
 
     /// <summary>
     /// The entity's route, relative to the prefix <c>MapEntityEndpoints()</c> takes. <c>null</c> = the kebab-case plural of the
@@ -23,6 +24,36 @@ public class EntityEndpointOptions
     public IReadOnlySet<EntityEndpoint> Excluded => _excluded;
     /// <summary>The endpoints open to anonymous callers whatever policy secures the rest (<see cref="AllowAnonymous"/>).</summary>
     public IReadOnlySet<EntityEndpoint> Anonymous => _anonymous;
+    /// <summary>The authorization policies an endpoint requires on top of the group's own (<see cref="RequireAuthorization"/>).</summary>
+    public IReadOnlyDictionary<EntityEndpoint, string[]> Policies => _policies;
+    /// <summary>
+    /// Whether <c>POST</c> (<see cref="EntityEndpoint.Create"/>) only creates. <c>false</c> by default: an input carrying
+    /// the id of an existing row updates it, so a caller allowed to create can update. <c>true</c> refuses any input that
+    /// carries an id (a non-default key, stored or not) with a 400 on <c>Id</c> and saves nothing, so <c>POST</c> only
+    /// creates rows whose key the server assigns. <c>POST save</c> (<see cref="EntityEndpoint.Save"/>) stays an upsert:
+    /// exclude it, or give it the policy <c>PUT</c> has.
+    /// </summary>
+    public bool CreateOnly { get; set; }
+    /// <summary>
+    /// Whether the file uploads (<see cref="EntityEndpoint.Upload"/>, <see cref="EntityEndpoint.ReplaceFile"/>) validate an
+    /// antiforgery token. <c>false</c> by default, for API clients, which send none. A host that authenticates with a
+    /// cookie sets it: a cross-site page can post a multipart form, with that cookie, without a CORS preflight. It then
+    /// calls <c>AddAntiforgery()</c> and <c>app.UseAntiforgery()</c>, and its client sends the token.
+    /// </summary>
+    public bool UploadAntiforgery { get; set; }
+    /// <summary>
+    /// The largest request body, in bytes, the file uploads take; a larger one is refused before the handler runs.
+    /// <c>null</c> by default: the server's own limits apply (Kestrel: 30,000,000 bytes per request; a form's multipart
+    /// body: 128 MiB).
+    /// </summary>
+    public long? MaxUploadSize { get; set; }
+    /// <summary>
+    /// Decides, from the file name and the content type the client declares, whether the file uploads take a file; a
+    /// refused file answers 400 on <c>file</c> and nothing is stored. <c>null</c> by default: every file is taken. Both values
+    /// are the client's word, not the file's content: a host that serves the files back checks the content where it
+    /// matters.
+    /// </summary>
+    public Func<string, string?, bool>? AcceptFile { get; set; }
     /// <summary>The read DTO the endpoints answer with; <c>null</c> = the one <c>UseMapping&lt;TDto, TInputDto&gt;()</c> declared.</summary>
     public Type? DtoType { get; private set; }
     /// <summary>The input DTO the endpoints bind; <c>null</c> = the one <c>UseMapping&lt;TDto, TInputDto&gt;()</c> declared.</summary>
@@ -51,6 +82,20 @@ public class EntityEndpointOptions
     public EntityEndpointOptions AllowAnonymous(params EntityEndpoint[] endpoints)
     {
         _anonymous.UnionWith(endpoints);
+        return this;
+    }
+
+    /// <summary>
+    /// Requires these authorization policies on one endpoint, on top of what secures the group: a role that may read but
+    /// not write, or create but not update (<see cref="EntityEndpoint.Modify"/>, <see cref="EntityEndpoint.Patch"/>,
+    /// <see cref="EntityEndpoint.Save"/>, and <see cref="EntityEndpoint.Create"/> unless <see cref="CreateOnly"/>).
+    /// Calling it again for an endpoint adds policies; every one must be met. Without a policy name it requires the
+    /// default policy: an authenticated caller, unless the host sets another default. <see cref="AllowAnonymous"/> on
+    /// the same endpoint lets every caller in, these policies included.
+    /// </summary>
+    public EntityEndpointOptions RequireAuthorization(EntityEndpoint endpoint, params string[] policyNames)
+    {
+        _policies[endpoint] = _policies.TryGetValue(endpoint, out var existing) ? [.. existing, .. policyNames] : policyNames;
         return this;
     }
 

@@ -20,7 +20,7 @@
 
 <!-- no-compile -->
 ```csharp
-// int key, no custom SearchObject/SortBy/Includes, no DTOs — simple
+// int key, the entity as its own DTO — a prototype or an internal tool only (every column out, every scalar column in; startup warning)
 EntityControllerBase<TEntity>
 // int key, no custom SearchObject/SortBy/Includes — simple
 EntityControllerBase<TEntity, TDto, TInputDto>
@@ -64,7 +64,7 @@ simple and a complex registration:
 
 | Namespace | Types |
 |---|---|
-| `Regira.Entities.Web.Attachments.Abstractions` | `EntityAttachmentControllerBase<>`, `AttachmentControllerBase` |
+| `Regira.Entities.Web.Attachments.Abstractions` | `EntityAttachmentControllerBase<>`, `AttachmentControllerBase` (refuses until its `CanAccess` is overridden), `AttachmentAccess` |
 | `Regira.Entities.Web.Attachments.Services` | `AttachmentUriResolver<>` (ASP.NET Core `IAttachmentUriResolver<>` impl) |
 | `Regira.Entities.Web.Attachments.DependencyInjection` | `AspNetAttachmentUriResolverRegistrar`, `UseAttachmentUris()` *(on `EntityServiceCollectionOptions`)* |
 

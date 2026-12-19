@@ -64,14 +64,18 @@ public class EntityWriteService<TContext, TEntity, TKey>(
 
     public virtual async Task Add(TEntity item, CancellationToken token = default)
     {
+        var guarded = GuardNestedWrites(item);
+
         using (var marked = CanMarkAndFail(item) ? new ChangeTrackerLog(DbContext) : null)
         {
-            await PrepareAndValidate(marked, item, null, EntityWriteOperation.Add, token);
+            await PrepareAndValidate(marked, item, null, EntityWriteOperation.Add, guarded, token);
         }
 
         Logger?.LogDebug("Adding new {EntityType}", typeof(TEntity).FullName);
 
+        guarded?.BeforeTracking(DbContext);
         DbSet.Add(item);
+        guarded?.AfterTracking(DbContext);
     }
     public virtual async Task<TEntity?> Modify(TEntity item, CancellationToken token = default)
     {
@@ -83,6 +87,11 @@ public class EntityWriteService<TContext, TEntity, TKey>(
         // query filter the app configured itself (on net10.0 only the named archived filter is ignored;
         // on net8.0 no query filter is ignored at all). See QueryExtensions.FilterArchivable.
         var original = await readService.Details(item.Id, ArchivedFilter.Included, token);
+        // the stored key: a string key the database matched without regard to case (ABC for abc) writes the stored row as it is keyed
+        if (original != null)
+        {
+            item.Id = original.Id;
+        }
 
         Logger?.LogDebug("Modifying {EntityType} #{Id}{Original}", typeof(TEntity).FullName, item.Id, original == null ? "" : " with original");
 
@@ -93,6 +102,8 @@ public class EntityWriteService<TContext, TEntity, TKey>(
         {
             DbContext.DropStaleReferencesInGraph(item, original);
         }
+        // after that pass, which may drop a navigation the foreign key moved away from; on every path, found or not
+        var guarded = GuardNestedWrites(item);
 
         // The concurrency tokens the client sent, read before any prepper runs: a prepper may overwrite them
         // ([ServerOwned] restores from the stored row), and the check has to compare the client's value.
@@ -106,16 +117,36 @@ public class EntityWriteService<TContext, TEntity, TKey>(
         // no stored row: no validator runs and Modify answers null (not found); this path keeps no log
         using (var marked = original != null && CanMarkAndFail(item) ? new ChangeTrackerLog(DbContext) : null)
         {
-            await PrepareAndValidate(marked, item, original, EntityWriteOperation.Modify, token);
+            await PrepareAndValidate(marked, item, original, EntityWriteOperation.Modify, guarded, token);
         }
 
+        guarded?.BeforeTracking(DbContext);
         if (original != null)
         {
             DbContext.TrackAsUpdateOf(item, original, clientTokens);
+            guarded?.AfterTracking(DbContext);
         }
 
         return original;
     }
+
+    /// <summary>
+    /// Keeps the write to <paramref name="item"/> and the navigations declared as written with it: a <c>Related()</c>
+    /// collection, an attachment prepper's, a custom prepper that implements <see cref="Preppers.INestedWriteDeclaration"/>,
+    /// or a navigation marked <see cref="Regira.Entities.Attributes.WriteNestedAttribute"/>. Runs before the preppers, on
+    /// the input as it arrived. Through any other navigation, an untracked object without a key would insert a row of
+    /// its own type: the write is refused with an <see cref="EntityInputException{T}"/> keyed to the navigation. An object
+    /// with a key names an existing row: a reference keeps its key in the foreign key, an item of a collection is left
+    /// out, and the row is not changed. While the preppers and validators run, a reference of <paramref name="item"/>
+    /// (or of an object it owns) holds an untracked copy with only that key, so a rule reading <c>item.Category.Id</c>
+    /// sees the row the client named, and a prepper that points the reference elsewhere is obeyed; the copy is dropped
+    /// before the entity is tracked. Objects the context already tracks are left alone. The whole graph is checked
+    /// first: a refused write leaves <paramref name="item"/> as it was, and an accepted one leaves it reduced to what
+    /// is written. Override it, returning <c>null</c>, to let a write service of the application's own write a whole graph.
+    /// </summary>
+    /// <returns>What the write does with the reduced references once the preppers and validators have run.</returns>
+    protected virtual GuardedGraph? GuardNestedWrites(TEntity item)
+        => NestedGraphGuard.Guard(DbContext, item, preppers.FindMatchingServices(item));
 
     /// <summary>
     /// Runs <see cref="PrepareItem"/>, then <see cref="ValidateItem"/>, before the entity is tracked — the validators only
@@ -124,11 +155,13 @@ public class EntityWriteService<TContext, TEntity, TKey>(
     /// <paramref name="marked"/> saw tracked or change state, and stops tracking <paramref name="item"/> itself should the
     /// caller have tracked it. No log (<c>null</c>): neither a prepper nor a validator runs for the item.
     /// </summary>
-    private async Task PrepareAndValidate(ChangeTrackerLog? marked, TEntity item, TEntity? original, EntityWriteOperation operation, CancellationToken token)
+    private async Task PrepareAndValidate(ChangeTrackerLog? marked, TEntity item, TEntity? original, EntityWriteOperation operation, GuardedGraph? guarded, CancellationToken token)
     {
         try
         {
             await PrepareItem(item, original, token);
+            // the key each reduced reference writes is settled before the validators judge it
+            guarded?.AfterPreppers();
             if (operation == EntityWriteOperation.Add || original != null)
             {
                 await ValidateItem(item, original, operation, token);

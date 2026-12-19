@@ -50,4 +50,19 @@ public interface IRefreshTokenStore
 
     /// <summary>Revokes every token belonging to a user — a password change, a disabled account, "sign out everywhere".</summary>
     Task RevokeAllForUser(string userId, DateTimeOffset revokedAt, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The family's newest token that is not revoked (the latest <see cref="RefreshTokenRecord.CreatedAt"/>), or null
+    /// when every token of it is. It decides whether the family can still renew an access token
+    /// (<see cref="IRefreshTokenService.Renew"/>, behind <c>POST auth/refresh</c>): the service checks that it is active
+    /// and belongs to the caller. The newest, because during a rotation the successor is stored before the presented
+    /// token is revoked, and a successor whose rotation failed can stay unrevoked. In EF: read the rows with this
+    /// <c>FamilyId</c> and <c>RevokedAt == null</c>, and take the one with the latest <c>CreatedAt</c> in memory (a family
+    /// holds one or two); SQLite cannot order by a <see cref="DateTimeOffset"/> column, so ordering in the query throws
+    /// there.
+    /// Not implemented: null, so <c>POST auth/refresh</c> answers <c>401</c> on a host with refresh tokens, and
+    /// <c>POST auth/refresh-token</c> is unaffected.
+    /// </summary>
+    Task<RefreshTokenRecord?> FindNewestUnrevokedInFamily(string familyId, CancellationToken cancellationToken = default)
+        => Task.FromResult<RefreshTokenRecord?>(null);
 }

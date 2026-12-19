@@ -5,6 +5,7 @@ using Regira.Entities.Attributes;
 using Regira.Entities.Attachments.Extensions;
 using Regira.Entities.EFcore.Extensions;
 using Regira.Entities.Preppers.Abstractions;
+using Regira.Entities.EFcore.Preppers;
 using Regira.Entities.Extensions;
 using Regira.Entities.Models.Abstractions;
 using Regira.IO.Extensions;
@@ -16,7 +17,7 @@ public class RelatedAttachmentsPrepper<TContext, TEntity, TEntityAttachment, TEn
         TContext dbContext,
         Expression<Func<TEntity, ICollection<TEntityAttachment>?>> navigationExpression,
         RelatedAttachmentsPrepper<TContext, TEntity, TEntityAttachment, TEntityKey, TEntityAttachmentKey, TAttachmentKey, TAttachment>.Options? options = null
-    ) : EntityPrepperBase<TEntity>
+    ) : EntityPrepperBase<TEntity>, INestedWriteDeclaration
     where TContext : DbContext
     where TEntity : class, IEntity<TEntityKey>
     where TAttachment : class, IAttachment<TAttachmentKey>, new()
@@ -27,6 +28,11 @@ public class RelatedAttachmentsPrepper<TContext, TEntity, TEntityAttachment, TEn
         public bool IsStrictRelation { get; set; } = true;
     }
     private readonly Options _options = options ?? new Options();
+
+    /// <inheritdoc />
+    public string NavigationName { get; } = NestedWriteDeclarations.NameOf(navigationExpression);
+    /// <summary>Each link is checked; the attachment it carries is this prepper's to write.</summary>
+    public IEnumerable<INestedWriteDeclaration> ItemDeclarations { get; } = [new NestedWriteDeclaration(nameof(IEntityAttachment.Attachment))];
 
     public override async Task Prepare(TEntity modified, TEntity? original, CancellationToken token = default)
     {

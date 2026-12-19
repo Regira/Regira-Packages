@@ -19,12 +19,14 @@ namespace Regira.Entities.EFcore.Extensions;
 /// <para>
 /// A collection of an entity being saved is never touched: a <c>Related()</c> sync reads a row missing from it as a
 /// delete. A row listed there therefore stays with that entity, whatever its own foreign key says — a child moves
-/// to another parent through the collections, not through its key.
+/// to another parent through the <c>Related()</c> collections, not through its key. A collection not declared as
+/// written with its entity moves nothing: <see cref="NestedGraphGuard"/> leaves its rows out of the write.
 /// </para>
 /// <para>
 /// A foreign key that is <b>absent</b> (<c>null</c>, or the property's sentinel) beside a navigation is left to
 /// the navigation, as EF would: that is also the shape of a request body that sends only the nested object, and
-/// such a client must keep its relation. Clearing a relation in code therefore clears the navigation too. A
+/// such a client must keep its relation (<see cref="NestedGraphGuard"/> then writes the object's key into the foreign
+/// key and leaves its row unchanged). Clearing a relation in code therefore clears the navigation too. A
 /// navigation the caller re-pointed decides the key.
 /// </para>
 /// </summary>

@@ -103,6 +103,8 @@ public class PdfManager : IPdfMerger, IPdfSplitter, IPdfToImageService, IPdfText
     {
         var format = (options?.Format ?? PdfDefaults.ImageFormat).ToGdiImageFormat();
         var size = options?.Size ?? PdfDefaults.ImageSize;
+        // every page renders within this box: held to ImageLimits.MaxPixels before a page is rendered
+        Regira.Media.Drawing.Utilities.ImageLimits.EnsureWithinLimit(size, nameof(options));
         var shortSide = Math.Min(size.Width, size.Height);
         var longSide = Math.Max(size.Width, size.Height);
         var images = new List<IImageFile>();

@@ -756,7 +756,7 @@ public class AttachmentPrimerTests
         Assert.That(ReadFile(Stored(stored.Id).Path), Is.EqualTo("content"));
     }
 
-    // AttachmentControllerBase's replace: a new attachment for a stored key, holding the uploaded file alone
+    // a replace that saves a new attachment for a stored key, holding the uploaded file alone, without reading the row
     [Test]
     public async Task The_Shared_Replace_Leaves_Exactly_One_File()
     {

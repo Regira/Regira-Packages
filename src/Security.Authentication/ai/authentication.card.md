@@ -29,11 +29,14 @@
   changes (`auth/refresh-token` 404s and `POST auth` keeps its exact body). Rotating, replay-detecting, stored hashed.
   ⚠️ `auth/refresh` needs a **still-valid** bearer so it cannot renew an expired token — that is what
   `auth/refresh-token` is for. ⚠️ The default `InMemoryRefreshTokenStore` is **dev only**: it loses sessions on restart
-  and is per-process, so behind a load balancer users are signed out at random. Implement `IRefreshTokenStore` and
-  register it with `.AddRefreshTokenStore<T>()` first. `Refresh` requires a claims resolver so claims are re-read —
+  and is per-process, so behind a load balancer users are signed out at random. Implement `IRefreshTokenStore`,
+  `FindNewestUnrevokedInFamily` included (without it `auth/refresh` answers `401` and a warning is logged once), and
+  register it with `.AddRefreshTokenStore<T>()` first. `sid` holds the token's family and replaces an app's own `sid`. `Refresh` requires a claims resolver so claims are re-read —
   never replayed. `PasswordControllerBase`'s change and reset call `RevokeAllForUser`; call it yourself on disable.
 - **Someone else's tokens (Entra ID, Auth0, Keycloak, Okta):** `AddBearerAuthentication(o => { o.Authority = …;
-  o.Audience = …; })`, or `AddEntraIdBearer(o => { o.TenantId = …; o.ClientId = …; })`.
+  o.Audience = …; })`, or `AddEntraIdBearer(o => { o.TenantId = …; o.ClientId = …; })`. The audience is required:
+  startup throws without one, and `AcceptAnyAudience = true` is the explicit opt-out for an API meant to accept a
+  token issued for any application.
   **`AddJwtAuthentication` cannot do this** — it requires a `Secret` and derives a symmetric key, while an external
   authority signs asymmetrically. These register **no `ITokenHelper`**; they validate, they do not issue.
 - **Entra traps:** app roles arrive as **`roles`** (plural — `role` matches nothing, so `[Authorize(Roles=…)]`

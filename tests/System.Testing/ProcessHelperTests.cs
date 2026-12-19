@@ -23,6 +23,29 @@ public class ProcessHelperTests
         }
     }
 
+    // a null value removes what the process would inherit; set to null on ProcessStartInfo, it would arrive empty
+    [Test]
+    [NonParallelizable]
+    public void A_Variable_Given_As_Null_Is_Removed_From_What_The_Process_Inherits()
+    {
+        Environment.SetEnvironmentVariable("REGIRA_TEST_INHERITED", "inherited");
+        Environment.SetEnvironmentVariable("REGIRA_TEST_KEPT", "kept");
+        try
+        {
+            var result = new ProcessHelper().ExecuteFile(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                new Dictionary<string, string> { ["REGIRA_TEST_INHERITED"] = null!, ["REGIRA_TEST_ADDED"] = "added" },
+                waitForOutput: true, arguments: "/d /c set REGIRA_TEST_");
+
+            Assert.That(result.Output!.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries),
+                Is.EquivalentTo(new[] { "REGIRA_TEST_ADDED=added", "REGIRA_TEST_KEPT=kept" }));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("REGIRA_TEST_INHERITED", null);
+            Environment.SetEnvironmentVariable("REGIRA_TEST_KEPT", null);
+        }
+    }
+
     [Test]
     public void Captures_A_Process_That_Writes_Past_The_Pipe_Buffer_On_Stderr()
     {
@@ -85,6 +108,102 @@ public class ProcessHelperTests
         });
     }
 
+    // The script is written into a folder of its own, created new, that only this account can open, and removed with it:
+    // another account that can write to TempFolder cannot change the script while it runs
+    [Test]
+    public void Writes_The_Script_Into_A_New_Folder_Only_This_Account_Can_Open()
+    {
+        var scripts = Directory.CreateTempSubdirectory("regira-process-").FullName;
+        try
+        {
+            var helper = new ProcessHelper(new ProcessHelper.Options { TempFolder = scripts });
+
+            var result = helper.ExecuteCommand($"echo %~dp0{Environment.NewLine}icacls \"%~dp0.\"", waitForOutput: true);
+
+            var lines = result.Output!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var folder = lines[0].TrimEnd('\\');
+            var entries = lines.Skip(1).Where(line => line.Contains(":(")).ToArray();
+            Assert.Multiple(() =>
+            {
+                Assert.That(Path.GetDirectoryName(folder), Is.EqualTo(scripts.TrimEnd('\\')).IgnoreCase, "a folder of its own inside TempFolder");
+                Assert.That(entries, Has.Length.EqualTo(1), string.Join(Environment.NewLine, lines));
+                Assert.That(entries.FirstOrDefault(), Does.Contain(Environment.UserName).IgnoreCase);
+                Assert.That(Directory.GetFileSystemEntries(scripts), Is.Empty, "the folder is removed with the script");
+            });
+        }
+        finally
+        {
+            Directory.Delete(scripts, true);
+        }
+    }
+
+    // while the script runs, it is held open: the folders above it cannot be renamed to swap in another script
+    [Test]
+    public async Task The_Script_Is_Held_Open_While_It_Runs()
+    {
+        var scripts = Directory.CreateTempSubdirectory("regira-process-").FullName;
+        var moved = scripts + "-moved";
+        try
+        {
+            var helper = new ProcessHelper(new ProcessHelper.Options { TempFolder = scripts });
+            var run = Task.Run(() => helper.ExecuteCommand($"ping -n 4 127.0.0.1 >nul{Environment.NewLine}echo done", waitForOutput: true));
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (Directory.GetDirectories(scripts).Length == 0 && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(50);
+            }
+            await Task.Delay(300);
+
+            Exception? refused = null;
+            try
+            {
+                Directory.Move(scripts, moved);
+                Directory.Move(moved, scripts);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                refused = ex;
+            }
+            var result = await run;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(refused, Is.Not.Null, "the temp folder was renamed while the script ran");
+                Assert.That(result.Output, Does.Contain("done"));
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(moved))
+            {
+                Directory.Delete(moved, true);
+            }
+            if (Directory.Exists(scripts))
+            {
+                Directory.Delete(scripts, true);
+            }
+        }
+    }
+
+    // a path that is no existing file is refused, and nothing is started: the path never reaches a command line
+    [TestCase("missing-file.txt")]
+    [TestCase("x\" & echo injected > regira-open.txt & \"")]
+    public void OpenFileByOS_Refuses_A_Path_That_Is_No_Existing_File(string name)
+    {
+        var folder = Directory.CreateTempSubdirectory("regira-open-").FullName;
+        try
+        {
+            var path = Path.Combine(folder, name);
+            Assert.Throws<FileNotFoundException>(() => new ProcessHelper().OpenFileByOS(path));
+            Thread.Sleep(500);
+            Assert.That(File.Exists(Path.Combine(Environment.CurrentDirectory, "regira-open.txt")), Is.False);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
     [Test]
     public void Concurrent_Commands_On_One_Instance_Keep_Their_Own_Scripts()
     {
@@ -107,7 +226,7 @@ public class ProcessHelperTests
                     Assert.That(runs[i].Result.ExitCode, Is.Zero, runs[i].Result.Error);
                     Assert.That(runs[i].Result.Output!.Trim(), Is.EqualTo($"run {i}"));
                 }
-                Assert.That(Directory.GetFiles(scripts), Is.Empty, "every script is removed again");
+                Assert.That(Directory.GetFileSystemEntries(scripts), Is.Empty, "every script is removed again, with its folder");
             });
         }
         finally

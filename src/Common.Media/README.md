@@ -140,7 +140,26 @@ Task<IImageFile?> Parse(byte[] rawBytes, ImageSize size, ImageFormat? format = n
 Task<IImageFile?> Parse(IMemoryFile file)
 ```
 
-The third overload accepts unencoded pixel data together with explicit dimensions and format.
+The raw-pixels overload takes 4 bytes per pixel in B, G, R, A order, rows from top to bottom with no padding between them: exactly `width × height × 4` bytes (`RawPixelUtility.RequiredLength(size)`, `Regira.Media.Drawing.Utilities`), with straight alpha, as Docnet's `GetImage()` renders a page. Both backends check that length before they read a byte: another length, a width or height that is not positive, or a size whose bytes no array can hold throws `ArgumentException` naming the numbers; an implementation of your own calls `RawPixelUtility.EnsureLength` first. Take the width, height and bytes from one source, never pixels from a request with a size from elsewhere. The backends agree on opaque pixels only: GDI keeps the straight alpha, SkiaSharp reads it as premultiplied and draws onto white, so its image is opaque and a semi-transparent pixel (an anti-aliased edge of coloured text) comes out lighter than it is.
+
+### Size limit
+
+A decoded image takes width × height × 4 bytes whatever its file size, so every bitmap the library makes is held to `ImageLimits.MaxPixels` (`Regira.Media.Drawing.Utilities`): 268,435,456 pixels (256 megapixels, 16,384 × 16,384) by default, about 1 GiB decoded. A 200-megapixel phone sensor, a 150-megapixel medium-format camera and an A4 page scanned at 1,200 dpi (about 140 megapixels) all fit. Past it, `ArgumentException` naming `ImageLimits.MaxPixels`:
+
+- decoding (`Parse`, `GetDimensions` and every transform of an encoded image), checked from the header before the pixels are decoded;
+- the raw-pixels `Parse`, from the size given;
+- the size a transform makes: `Create`, `CreateTextImage`, `Resize` and `ResizeFixed` (an aspect ratio that turns a small target into a huge one included), `CropRectangle`, a rotation's bounding box and a drawing's canvas.
+
+The barcode, OCR, printing and PDF-to-image packages apply the same limit to the images they read and the bitmaps they make. Where the decoder cannot be asked first (OCR, and barcode reading with Spire), `ImageHeaderUtility.EnsureWithinLimit` reads the size from the headers: the largest frame or page anywhere in a PNG (APNG frames too), JPEG, GIF (every frame, and the frames together), BMP, WebP (animation frames too), TIFF, BigTIFF, PNM or JPEG 2000 (past four components, its area once per four). An image whose size it cannot read is refused with `ArgumentException` naming `ImageLimits.AllowUnsizedImages`, which passes such images to the decoder unchecked. A read takes several times the bitmap: the barcode and OCR guides give the measured multiples. The limit is one setting for the whole process; set it once at startup:
+
+```csharp
+using Regira.Media.Drawing.Utilities;
+
+// a host that renders A0 drawings scanned at 600 dpi, about 560 megapixels each
+ImageLimits.MaxPixels = 600_000_000;
+```
+
+The limit bounds one bitmap, not a request: cap a request's body size and how many images it may hold in the host. A size an encoder cannot write (WebP takes at most 16,383 pixels a side, JPEG 65,500) throws `ArgumentException` too, and so does a format SkiaSharp has no encoder for (GIF, BMP, ICO), at any size.
 
 ### Format
 

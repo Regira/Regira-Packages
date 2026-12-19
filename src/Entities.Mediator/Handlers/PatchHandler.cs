@@ -5,6 +5,7 @@ using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Mediator.Requests;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web.Models;
 
@@ -48,7 +49,8 @@ public class PatchHandler<TEntity, TKey, TDto, TInputDto>(IServiceProvider servi
         // through the regular query pipeline, so every other global filter (tenant/owner row security) still
         // applies — and so does every EF query filter the app configured itself, on both target frameworks
         // (see QueryExtensions.FilterArchivable).
-        var existing = (await service.List(new { id = request.Id, Archived = ArchivedFilter.Included }, new PagingInfo { PageSize = 1 }, token)).SingleOrDefault();
+        // the row asked for, never another: a lookup that answers another row (the id filter not registered) throws
+        var existing = await service.FetchRow(request.Id, ArchivedFilter.Included, token);
         if (existing == null)
         {
             return null;

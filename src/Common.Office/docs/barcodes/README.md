@@ -90,6 +90,18 @@ Composite interfaces that combine read + write. Use these as the injection targe
 | `Color` | `Color` | `Black` | Bar / module colour |
 | `BackgroundColor` | `Color` | `White` | Background colour |
 
+Every service holds the bitmap it makes, and the image it reads, to `ImageLimits.MaxPixels`
+(`Regira.Media.Drawing.Utilities`, 256 megapixels by default): a `Size` past it, or an image whose header declares
+more, throws `ArgumentException` before the library allocates.
+
+A read takes several times the bitmap's 4 bytes a pixel. Measured on one 16-megapixel image (Windows x64), the peak
+memory of a read was about 11 bytes a pixel with ZXing (16 bytes a pixel of managed memory allocated along the way),
+33 with Spire (136 allocated), so an image at the default limit costs about 2.7 GiB with ZXing and 8 GiB with Spire.
+For a host that reads uploads, lower the limit to what a barcode photo needs, once at startup:
+`ImageLimits.MaxPixels = 40_000_000;`. Spire checks the size from the header (PNG, JPEG, GIF with every frame, BMP,
+WebP, TIFF, BigTIFF, PNM, JPEG 2000) and refuses an image it cannot size (`ImageLimits.AllowUnsizedImages` passes it to Spire
+unchecked); ZXing decodes through SkiaSharp, which reads the size itself.
+
 Implicit conversion from `string` creates a `BarcodeInput` with default options:
 
 ```csharp

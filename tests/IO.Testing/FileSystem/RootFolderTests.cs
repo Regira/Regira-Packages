@@ -149,6 +149,31 @@ public class RootFolderTests
         Assert.That(await svc.Exists(""), Is.True);
     }
 
+    // an empty root (a missing configuration key) is refused on first use rather than letting every path through;
+    // with containment off, paths are used as given
+    [TestCase("")]
+    [TestCase("  ")]
+    public void An_Empty_Root_Is_Refused_While_Contained(string root)
+    {
+        var svc = new BinaryFileService(new FileSystemOptions { RootFolder = root });
+        var outside = Path.Combine(_temp, "outside.txt");
+
+        Assert.That(() => svc.Save(outside, new byte[] { 1 }), Throws.InvalidOperationException);
+        Assert.That(() => svc.Exists(outside), Throws.InvalidOperationException);
+        Assert.That(File.Exists(outside), Is.False);
+    }
+
+    [Test]
+    public async Task An_Empty_Root_Without_Containment_Uses_Paths_As_Given()
+    {
+        var svc = new BinaryFileService(new FileSystemOptions { RootFolder = "", Contained = false });
+        var path = Path.Combine(_temp, "given.txt");
+
+        await svc.Save(path, new byte[] { 1 });
+
+        Assert.That(File.Exists(path), Is.True);
+    }
+
     // --- TextFileService ---
 
     [TestCase(true)]

@@ -66,13 +66,21 @@ A comment-marked block repeats its content once for each item of a collection, w
 </ul>
 ```
 
-By default values are inserted as they are, so a value holding `<b>` comes out as markup. `HtmlEncode = true` encodes every text value, at the top level and in blocks; set it whenever the model carries user-supplied text. `{key:raw}` then writes a value unencoded.
+Values are HTML-encoded by default, at the top level and in blocks, and so is what `valueConverter` returns: a value holding `<b>` comes out as text. `{key:raw}` writes a value unencoded, for markup the application itself trusts; `HtmlEncode = false` writes every value as it is. A converter's output is a value, not markup: a converter that builds markup (`<br>` for line breaks) is written with `{key:raw}`. A value already encoded is encoded again, so pass values unencoded. Encoding makes a value text in an element and in a quoted attribute that is not an event handler, `style`, `srcdoc` or a URL, and a value that alone starts an `href`, `src`, `action`, `formaction`, `poster`, `background`, `cite`, `data` or `xlink:href` attribute and names a `javascript:` or `vbscript:` URL becomes `about:blank#blocked`. It does not make a value safe inside `<script>` or `<style>`, in an event-handler (`on…`) attribute, a `style` attribute or `srcdoc` (the browser decodes the entities before it runs or parses them), in an unquoted attribute, after other text in a URL attribute, or as a URL in general (an `http:` address in `src` is still fetched by whatever renders the HTML): keep tokens out of those places, quote every attribute, check the scheme (`https`, `mailto`) of a value meant for a URL attribute, and let the renderer restrict what it loads.
+
+The tokens and blocks are found once, in the template's own text, and replaced in a single pass. A value is never read for tokens, so model text holding `{otherKey}`, `{rowNr:D9}` or a block's markers comes out as written, whatever `HtmlEncode` is. Three bounds hold for a template an end user writes; a negative value throws `ArgumentOutOfRangeException`:
+
+- `MaxFormatPrecision` (default 50) — the largest precision a standard format in a block may ask for, the 6 of `{rowNr:D6}` or the 2 of `{price:N2}`. A token in a block asking for more, or whose format does not apply to its value (`{price:Q}`), throws a `FormatException` naming the token. A top-level value is text once `valueConverter` has made it so: a format on a top-level token is ignored and the value written as it is.
+- `MaxOutputLength` (default 10,000,000 characters) — the most one render writes; a block repeats its content for every item, so a large collection multiplies it. Over it, the render throws a `FormatException`.
+- `MaxRenderedItems` (default 10,000,000) — the most tokens, blocks and block rows one render fills, each counted also when it writes nothing, so a block repeated over a large collection, or a template of many blocks, is bounded even when its output is empty; the model is read once per render, whatever the template holds. Over it, the render throws a `FormatException`.
+
+The work of a render grows with the template's length and the model's size, so cap the length of a template an end user saves.
 
 ```csharp
 ISerializer jsonSerializer = new JsonSerializer();
 string template = "<p>Hello {name}!</p>";
 
-var parser = new HtmlTemplateParser(jsonSerializer) { HtmlEncode = true };
+var parser = new HtmlTemplateParser(jsonSerializer);
 string html = await parser.Parse(template, new { Name = "Alice" });
 ```
 
@@ -80,16 +88,13 @@ string html = await parser.Parse(template, new { Name = "Alice" });
 
 Full Razor syntax. Strips `@model` directives and `Layout` blocks (not supported by the engine). Best for simple templates without layout inheritance.
 
-By default it writes model values as they are, so a value holding `<b>` comes out as markup. `HtmlEncode = true` encodes every value a template writes with `@`, in text and in attribute values, the way RazorLight does; set it whenever the model carries user-supplied text. `@Raw(value)` then writes a value unencoded.
+Every value a template writes with `@` is HTML-encoded by default, in text and in attribute values, the way RazorLight does; `@Raw(value)` writes a value unencoded, and `HtmlEncode = false` writes every value as it is. Encoding does not make a value safe inside `<script>` or `<style>`, in an event-handler (`on…`) attribute, a `style` attribute or `srcdoc` (the browser decodes the entities before it runs or parses them), in an unquoted attribute, or as a URL.
 
 ```csharp
 string razorTemplate = "<p>Hello @Model.Name</p>";
 var model = new { Name = "Alice" };
 
-IHtmlParser parser = new Regira.Web.HTML.RazorEngineCore.RazorTemplateParser(new()
-{
-    HtmlEncode = true
-});
+IHtmlParser parser = new Regira.Web.HTML.RazorEngineCore.RazorTemplateParser();
 string html = await parser.Parse(razorTemplate, model);
 ```
 
@@ -111,7 +116,7 @@ Both Razor parsers compile a template into an assembly that stays loaded until t
 
 RazorLight's `Options.TemplateKey` is `[Obsolete]` and ignored: a parser renders the template it is given.
 
-**A runtime Razor template is code.** RazorLight and RazorEngineCore compile it as C# and run it in your process, with its file system, network and configuration; there is no sandbox. Let only trusted administrators edit one, keep user text in the model (where `@` encodes it), and for templates end users write use `HtmlTemplateParser` with `HtmlEncode = true`, which replaces tokens and runs nothing. Each edited or previewed version compiles a new assembly that stays loaded until the process exits. A template that does not compile throws the engine's own exception (RazorLight's `TemplateCompilationException`, RazorEngineCore's `RazorEngineCompilationException`), which lists each error with its line.
+**A runtime Razor template is code.** RazorLight and RazorEngineCore compile it as C# and run it in your process, with its file system, network and configuration; there is no sandbox. Let only trusted administrators edit one, keep user text in the model (where `@` encodes it), and for templates end users write use `HtmlTemplateParser`, which encodes values, replaces tokens and runs nothing, never reads a value for tokens, and bounds a format's precision and a render's size and work; cap the length of a template an end user saves. Each edited or previewed version compiles a new assembly that stays loaded until the process exits. A template that does not compile throws the engine's own exception (RazorLight's `TemplateCompilationException`, RazorEngineCore's `RazorEngineCompilationException`), which lists each error with its line.
 
 ---
 
@@ -252,6 +257,8 @@ Uri     abs     = Request.GetAbsoluteUrl("/images/logo.png");
 Uri?    referrer = Request.GetReferrer();
 IPAddress? ip   = Request.GetIPAddress();
 ```
+
+`GetAbsoluteUrl` throws `ArgumentException` for an input that leads to another scheme or host (`https://…`, `//host`, `/\host`, `\\host`, or a leading space or control character), so it suits a path the app builds, not a return URL taken as is. The scheme and host are the request's: its `Host` header, which the client writes. Limit it with `AllowedHosts` in `appsettings.json` (a list of the app's own host names, not `*`), and behind a proxy take scheme and host from it with `app.UseForwardedHeaders(...)`, trusting only that proxy (`KnownProxies` / `KnownNetworks`).
 
 ---
 

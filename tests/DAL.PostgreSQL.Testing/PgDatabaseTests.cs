@@ -81,8 +81,16 @@ public class PgDatabaseTests
 
         await using var cn = await OpenServerConnection();
         var service = CreateService(HyphenatedDb);
+        await Execute(cn, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'staging-db' AND pid <> pg_backend_pid();");
         await service.Drop(cn, HyphenatedDb);
         await service.Drop(cn, MixedCaseDb);
+        foreach (var staging in await StagingDatabases(cn))
+        {
+            await Execute(cn, $"DROP DATABASE \"{staging}\" WITH (FORCE);");
+        }
+        // a pooled session of a dropped role would outlive it and fail the next test that creates the role again
+        NpgsqlConnection.ClearAllPools();
+        await Execute(cn, $"DROP ROLE IF EXISTS {Restorer};");
     }
 
 
@@ -241,6 +249,35 @@ public class PgDatabaseTests
         });
     }
 
+    // a setting pg_restore cannot take is refused before the target is touched: its table is still there
+    [Test]
+    public async Task Restore_with_overwrite_leaves_the_database_alone_when_a_setting_is_refused()
+    {
+        await using (var cn = await OpenServerConnection())
+        {
+            await CreateService(HyphenatedDb).Create(cn, HyphenatedDb);
+        }
+        var target = new NpgsqlConnectionStringBuilder(_server.BuildConnectionString()) { Database = HyphenatedDb };
+        await using (var cn = new NpgsqlConnection(target.ConnectionString))
+        {
+            await cn.OpenAsync();
+            await Execute(cn, "CREATE TABLE precious (id int); INSERT INTO precious VALUES (1), (2), (3);");
+        }
+        NpgsqlConnection.ClearAllPools();
+        var settings = PgSettings.FromConnectionString(_server.BuildConnectionString() + ";Check Certificate Revocation=true");
+        settings.DatabaseName = HyphenatedDb;
+        var service = new PgRestoreService(new PgOptions { DbSettings = settings, ToolsDirectory = Path.GetTempPath(), Overwrite = true }, new CapturingProcessHelper());
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => service.Restore(Backup()));
+
+        await using var check = new NpgsqlConnection(target.ConnectionString);
+        await check.OpenAsync();
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM precious", check);
+        Assert.That(await count.ExecuteScalarAsync(), Is.EqualTo(3L));
+        await check.CloseAsync();
+        NpgsqlConnection.ClearAllPools();
+    }
+
     [Test]
     public async Task Restore_hands_the_tool_a_closed_complete_file_and_removes_it_afterwards()
     {
@@ -270,6 +307,62 @@ public class PgDatabaseTests
 
         // the database the backup was meant to replace is still there
         Assert.That(await CreateService(HyphenatedDb).Exists(cn, HyphenatedDb), Is.True);
+    }
+
+    // the backup is restored into a database of its own, which replaces the target only once pg_restore succeeded
+    [Test]
+    public async Task A_failed_overwrite_restore_leaves_the_database_and_its_data_as_they_were()
+    {
+        await using var cn = await OpenServerConnection();
+        await CreateService(HyphenatedDb).Create(cn, HyphenatedDb);
+        await Fill(HyphenatedDb);
+        var processHelper = new CapturingProcessHelper { RestoreExitCode = 1 };
+
+        await Assert.ThrowsAsync<Exception>(() => CreateService(HyphenatedDb, processHelper, overwrite: true).Restore(Backup()));
+
+        var rows = await Count(HyphenatedDb, "precious");
+        var staging = await StagingDatabases(cn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows, Is.EqualTo(3));
+            Assert.That(staging, Is.Empty, "the staging database of the failed restore was left behind");
+        });
+    }
+
+    [Test]
+    public async Task An_overwrite_restore_replaces_the_database_with_the_restored_one()
+    {
+        await using var cn = await OpenServerConnection();
+        await CreateService(HyphenatedDb).Create(cn, HyphenatedDb);
+        await Fill(HyphenatedDb);
+
+        await CreateService(HyphenatedDb, new CapturingProcessHelper { RestoreToServer = true }, overwrite: true).Restore(Backup());
+
+        var restored = await Count(HyphenatedDb, "restored");
+        var earlier = await TableExists(HyphenatedDb, "precious");
+        var staging = await StagingDatabases(cn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(restored, Is.EqualTo(1));
+            Assert.That(earlier, Is.False);
+            Assert.That(staging, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task A_failed_restore_of_a_new_database_leaves_nothing_behind()
+    {
+        await using var cn = await OpenServerConnection();
+
+        await Assert.ThrowsAsync<Exception>(() => CreateService(HyphenatedDb, new CapturingProcessHelper { RestoreExitCode = 1 }).Restore(Backup()));
+
+        var exists = await CreateService(HyphenatedDb).Exists(cn, HyphenatedDb);
+        var staging = await StagingDatabases(cn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(exists, Is.False);
+            Assert.That(staging, Is.Empty);
+        });
     }
 
     [Test]
@@ -326,6 +419,103 @@ public class PgDatabaseTests
         });
     }
 
+    // --- a role that may restore some databases but not this one ---
+
+    private const string Restorer = "restorer";
+    private const string RestorerPassword = "restorer-pass";
+
+    // CREATEDB and nothing else: no superuser, no grant on a tablespace
+    private async Task CreateRestorer(NpgsqlConnection cn)
+        => await Execute(cn, $"DROP ROLE IF EXISTS {Restorer}; CREATE ROLE {Restorer} LOGIN PASSWORD '{RestorerPassword}' CREATEDB;");
+
+    private PgRestoreService CreateRestorerService(IProcessHelper processHelper)
+        => new(
+            new PgOptions
+            {
+                DbSettings = new PgSettings(_server.Host, HyphenatedDb, Restorer, RestorerPassword, _server.Port),
+                ToolsDirectory = Path.GetTempPath(),
+                Overwrite = true
+            },
+            processHelper
+        );
+
+    [Test]
+    public async Task A_role_with_only_CREATEDB_restores_a_database_it_owns()
+    {
+        await using var cn = await OpenServerConnection();
+        await CreateRestorer(cn);
+        await Execute(cn, $"CREATE DATABASE \"{HyphenatedDb}\" OWNER {Restorer};");
+
+        await CreateRestorerService(new CapturingProcessHelper()).Restore(Backup());
+
+        Assert.That(await StagingDatabases(cn), Is.Empty);
+        Assert.That(await CreateService(HyphenatedDb).Exists(cn, HyphenatedDb), Is.True);
+    }
+
+    [Test]
+    public async Task Overwriting_a_database_of_another_owner_is_refused_before_anything_is_created()
+    {
+        await using var cn = await OpenServerConnection();
+        await CreateRestorer(cn);
+        await CreateService(HyphenatedDb).Create(cn, HyphenatedDb);   // owned by the superuser
+        await Fill(HyphenatedDb);
+        var processHelper = new CapturingProcessHelper();
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => CreateRestorerService(processHelper).Restore(Backup()));
+
+        var staging = await StagingDatabases(cn);
+        var rows = await Count(HyphenatedDb, "precious");
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex!.Message, Does.Contain("owner"));
+            Assert.That(staging, Is.Empty);
+            Assert.That(rows, Is.EqualTo(3));
+        });
+    }
+
+    [Test]
+    public async Task A_session_this_role_may_not_end_is_refused_before_anything_is_created()
+    {
+        await using var cn = await OpenServerConnection();
+        await CreateRestorer(cn);
+        await Execute(cn, $"CREATE DATABASE \"{HyphenatedDb}\" OWNER {Restorer};");
+        await using var held = await OpenDatabase(HyphenatedDb);   // the superuser's session
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => CreateRestorerService(new CapturingProcessHelper()).Restore(Backup()));
+
+        var staging = await StagingDatabases(cn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex!.Message, Does.Contain("session"));
+            Assert.That(staging, Is.Empty);
+            Assert.That(held.State, Is.EqualTo(System.Data.ConnectionState.Open));
+        });
+        await held.CloseAsync();
+    }
+
+    [Test]
+    public async Task A_target_that_cannot_be_dropped_leaves_no_staging_database()
+    {
+        await using var cn = await OpenServerConnection();
+        await CreateRestorer(cn);
+        await Execute(cn, $"CREATE DATABASE \"{HyphenatedDb}\" OWNER {Restorer};");
+        NpgsqlConnection? held = null;
+        // the session opens after the checks, while pg_restore runs
+        var processHelper = new CapturingProcessHelper { DuringRestore = () => held = OpenDatabase(HyphenatedDb).GetAwaiter().GetResult() };
+
+        try
+        {
+            Assert.That(() => CreateRestorerService(processHelper).Restore(Backup()), Throws.Exception);
+
+            Assert.That(await StagingDatabases(cn), Is.Empty);
+            Assert.That(await CreateService(HyphenatedDb).Exists(cn, HyphenatedDb), Is.True);
+        }
+        finally
+        {
+            if (held != null) await held.DisposeAsync();
+        }
+    }
+
     private static IMemoryFile Backup() => new byte[] { 1, 2, 3, 4, 5 }.ToMemoryFile();
 
     private PgRestoreService CreateService(string targetDb, IProcessHelper? processHelper = null, bool overwrite = false)
@@ -343,6 +533,48 @@ public class PgDatabaseTests
     {
         await using var command = new NpgsqlCommand(sql, cn);
         await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task Fill(string database)
+    {
+        await using var db = await OpenDatabase(database);
+        await Execute(db, "CREATE TABLE precious (id int); INSERT INTO precious VALUES (1), (2), (3);");
+    }
+
+    private async Task<long> Count(string database, string table)
+    {
+        await using var db = await OpenDatabase(database);
+        await using var command = new NpgsqlCommand($"SELECT count(*) FROM {table}", db);
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    private async Task<bool> TableExists(string database, string table)
+    {
+        await using var db = await OpenDatabase(database);
+        await using var command = new NpgsqlCommand("SELECT to_regclass(@table) IS NOT NULL", db);
+        command.Parameters.AddWithValue("table", table);
+        return (bool)(await command.ExecuteScalarAsync())!;
+    }
+
+    private static async Task<List<string>> StagingDatabases(NpgsqlConnection cn)
+    {
+        await using var command = new NpgsqlCommand(@"SELECT datname FROM pg_database WHERE datname LIKE 'regira\_restore\_%'", cn);
+        await using var reader = await command.ExecuteReaderAsync();
+        var names = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            names.Add(reader.GetString(0));
+        }
+        return names;
+    }
+
+    // unpooled: a pooled session would keep the database from being dropped in TearDown
+    private async Task<NpgsqlConnection> OpenDatabase(string database)
+    {
+        var settings = new PgSettings(_server.Host, database, _server.Username, _server.Password, _server.Port);
+        var cn = new NpgsqlConnection(settings.BuildConnectionString(new KeyValuePair<string, string>("Pooling", "false")));
+        await cn.OpenAsync();
+        return cn;
     }
 
     private async Task<NpgsqlConnection> OpenServerConnection()

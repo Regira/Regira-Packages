@@ -141,27 +141,25 @@ public class AttachmentFilterTests
     }
 
     // --- SQL LIKE metacharacters ---
-    // Raw file names reach the pattern unescaped, so '_' and '%' keep their LIKE meaning. No seeded file
-    // contains either character, so any match below is the wildcard acting, not a literal hit. This
-    // over-matches and never under-matches, and it is not injection — EF parameterizes the pattern.
-    // Pinned rather than escaped: an ESCAPE clause plus provider-specific handling of '[' is a wider change.
+    // A file name's own '_' and '%' are escaped with QKeyword.LikeEscape, so they match as text. No seeded file
+    // contains either character, so any match below would be the wildcard acting.
 
     [Test]
-    public async Task FileName_Underscore_Acts_As_A_Single_Character_Wildcard()
+    public async Task FileName_Underscore_Matches_Only_An_Underscore()
     {
-        // "my_report*" reads as a literal underscore, but LIKE spends the '_' on the hyphen
+        // unescaped, LIKE would spend the '_' on the hyphen of my-report.pdf
         var results = await Filter(new AttachmentSearchObject { FileName = "my_report*" });
 
-        Assert.That(results.Select(x => x.FileName), Is.EquivalentTo(new[] { "my-report-v2.pdf", "my-report.pdf" }));
+        Assert.That(results, Is.Empty);
     }
 
     [Test]
-    public async Task FileName_Percent_Acts_As_A_Multi_Character_Wildcard()
+    public async Task FileName_Percent_Matches_Only_A_Percent_Sign()
     {
-        // "*%*" becomes the pattern "%%%" — every row, though nothing is named with a percent sign
+        // unescaped, "*%*" would be the pattern "%%%": every row
         var results = await Filter(new AttachmentSearchObject { FileName = "*%*" });
 
-        Assert.That(results, Has.Count.EqualTo(6));
+        Assert.That(results, Is.Empty);
     }
 
     // --- FileName, exact branch (unchanged) ---

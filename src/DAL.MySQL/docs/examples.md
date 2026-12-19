@@ -37,7 +37,24 @@ await new MySqlRestoreService(restoreOptions).Restore(snapshot);
 
 ---
 
+## Example 3: Backup over a verified TLS connection
+
+The backup connects as the connection string says: here TLS, with the server's certificate checked against the
+given CA and host name.
+
+```csharp
+var options = new MySqlBackupOptions
+{
+    DbSettings = MySqlSettings.FromConnectionString(
+        "Server=db.example.com;Database=shop;User ID=backup;Password=pass;SslMode=VerifyFull;SslCa=/etc/ssl/db-ca.pem")
+};
+
+IMemoryFile backup = await new MySqlBackupService(options).Backup();
+```
+
+---
+
 ## Overview
 
 1. [Index](../README.md) — Settings, communicator, backup/restore
-1. **[Examples](examples.md)** — Connect, query, backup, and restore
+1. **[Examples](examples.md)** — Connect, query, backup, and restore, backup over TLS

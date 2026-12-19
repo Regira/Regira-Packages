@@ -12,7 +12,7 @@ public class EntraIdOptions : EntraIdOptionsBase
     /// <summary>
     /// Overrides the derived audiences. Left null, both <c>api://{ClientId}</c> and <c>{ClientId}</c> are accepted —
     /// Entra issues one or the other depending on how the client requested the scope, and pinning a single form
-    /// rejects half of otherwise valid callers.
+    /// rejects half of otherwise valid callers. An empty list derives them too.
     /// </summary>
     public ICollection<string>? Audiences { get; set; }
 

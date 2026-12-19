@@ -16,4 +16,11 @@ public class EntityValidationOptions
     /// Warnings are always logged and never throw.
     /// </summary>
     public bool ThrowOnError { get; set; } = true;
+    /// <summary>
+    /// Silences the warning for an entity served as its own DTO or input DTO, or through a DTO that derives from it (an
+    /// <c>EntityControllerBase&lt;TEntity&gt;</c> subclass, a controller whose <c>TDto</c> or <c>TInputDto</c> is the entity,
+    /// or <c>UseDtos&lt;TEntity, TEntity&gt;()</c> on the mapped endpoints), for an app that means it: a prototype, an
+    /// internal tool. It silences every such surface of the app. Default <c>false</c>.
+    /// </summary>
+    public bool AllowEntityAsDto { get; set; }
 }
