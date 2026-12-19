@@ -18,11 +18,19 @@ public static class LicenseDefaults
     /// Whether <paramref name="tier"/> is one that pays: anything named and not <c>free</c>. The one place
     /// that question is answered, so a host deciding limits from a <see cref="LicenseStatus"/> (which carries
     /// the tier as a bare string) and <see cref="License.IsPaid"/> cannot come to different conclusions about
-    /// one key — including once a tier that is neither <c>free</c> nor paid, a trial say, is introduced here.
+    /// one key. A trial is named and not <c>free</c>, so it counts as paid here; <see cref="IsTrialTier"/> tells it
+    /// apart.
     /// </summary>
     public static bool IsPaidTier(string? tier) =>
         !string.IsNullOrEmpty(tier) &&
         !string.Equals(tier, "free", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether <paramref name="tier"/> is the trial tier. A trial key grants no license for an in-process product:
+    /// <see cref="Services.LicenseValidator.GetReleaseStatus"/> reports it as <see cref="LicenseState.NotAccepted"/>.
+    /// </summary>
+    public static bool IsTrialTier(string? tier) =>
+        string.Equals(tier, "trial", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Compile-time free-tier limit values. Free-tier limits are a runtime fallback for unlicensed

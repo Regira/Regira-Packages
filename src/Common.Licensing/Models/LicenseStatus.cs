@@ -16,7 +16,7 @@ public enum LicenseState
     Missing,
     /// <summary>The key could not be read or its signature does not verify; it is ignored.</summary>
     Invalid,
-    /// <summary>The key is genuine but does not cover the product.</summary>
+    /// <summary>The key is genuine but does not cover the product; for an in-process product, also a trial key, which grants no license.</summary>
     NotAccepted,
     /// <summary>The key expired and is no longer accepted; for an in-process product, the release was built after the key's expiry date.</summary>
     Expired,
@@ -42,7 +42,7 @@ public class LicenseStatus
     /// <summary>True when the product treats the key as licensed, so the key's own limits apply instead of the free tier.</summary>
     public bool Accepted { get; set; }
     public string? CustomerId { get; set; }
-    /// <summary>The key's tier (<c>paid</c>, <c>community</c>, ...); null when the key could not be read.</summary>
+    /// <summary>The key's tier (<c>paid</c>, <c>community</c>, <c>trial</c>, ...); null when the key could not be read.</summary>
     public string? Tier { get; set; }
     public string[] Products { get; set; } = [];
     public DateTimeOffset? IssuedAt { get; set; }

@@ -196,6 +196,38 @@ public class LicenseReportingTests
     }
 
     [Test]
+    public async Task TrialKey_WarnsInProduction_InformsElsewhere_AndIsDegradedInProductionOnly([Values] bool production)
+    {
+        var report = await Report(production, Key(Trial()));
+        Assert.Multiple(() =>
+        {
+            Assert.That(report.Level, Is.EqualTo(production ? LogLevel.Warning : LogLevel.Information));
+            Assert.That(report.Message, Does.StartWith("Regira.Entities: The license key is a trial key, which grants no license for production use."));
+            Assert.That(report.Message, Does.Contain("Community terms").And.Contain("https://regira.com/licensing"));
+            Assert.That(report.Health, Is.EqualTo(production ? HealthStatus.Degraded : HealthStatus.Healthy));
+            Assert.That(report.Data["state"], Is.EqualTo(nameof(LicenseState.NotAccepted)));
+            Assert.That(report.Data["tier"], Is.EqualTo("trial"));
+        });
+    }
+
+    [Test]
+    public async Task ATrialKey_NeverWinsOverACommunityKey_OrALapsedCommercialKey([Values] bool trialFirst)
+    {
+        var trial = Key(Trial());
+        var community = Key(Community());
+        var lapsed = Expired();
+        var withCommunity = trialFirst ? await Report(production: true, trial, community) : await Report(production: true, community, trial);
+        var withLapsed = trialFirst ? await Report(production: true, trial, lapsed) : await Report(production: true, lapsed, trial);
+        Assert.Multiple(() =>
+        {
+            Assert.That(withCommunity.Health, Is.EqualTo(HealthStatus.Healthy));
+            Assert.That(withCommunity.Data["tier"], Is.EqualTo("community"));
+            Assert.That(withLapsed.Health, Is.EqualTo(HealthStatus.Degraded));
+            Assert.That(withLapsed.Message, Does.Contain("before this release was built"), "renewing is the advice that helps");
+        });
+    }
+
+    [Test]
     public async Task LifetimeKey_ForThisMajor_IsHealthy()
     {
         var report = await Report(production: true, Lifetime(CurrentMajor));
@@ -417,6 +449,16 @@ public class LicenseReportingTests
         Version = major.ToString(),
         IssuedAtUnix = DateTimeOffset.UtcNow.AddDays(-1).ToUnixTimeSeconds()
     }, _testRsa);
+
+    // as the website issued it: 30 days, running when this release was built
+    private static License Trial() => new()
+    {
+        CustomerId = "test-customer",
+        Products = ["regira.entities"],
+        Tier = "trial",
+        IssuedAtUnix = DateTimeOffset.UtcNow.AddDays(-1).ToUnixTimeSeconds(),
+        ExpiresAtUnix = DateTimeOffset.UtcNow.AddDays(29).ToUnixTimeSeconds()
+    };
 
     private static License Community() => new()
     {

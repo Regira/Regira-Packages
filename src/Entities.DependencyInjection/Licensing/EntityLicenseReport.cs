@@ -22,6 +22,9 @@ internal static class EntityLicenseReport
             => (LogLevel.Information, $"Regira.Entities: {status.Tier ?? "paid"} license. {status.Message}"),
         LicenseState.Expired or LicenseState.VersionMismatch
             => (isProduction ? LogLevel.Warning : LogLevel.Information, $"Regira.Entities: {status.Message}"),
+        // a trial key: keys for another product never get here
+        LicenseState.NotAccepted
+            => (isProduction ? LogLevel.Warning : LogLevel.Information, $"Regira.Entities: {status.Message} {Terms}."),
         _ => isProduction
             ? (LogLevel.Warning, $"Regira.Entities runs in Production without a license key. {Terms}. Register a key with UseRegira(configuration).")
             : (LogLevel.Information, $"Regira.Entities: no license key is registered, which development and testing don't need. {Terms}.")

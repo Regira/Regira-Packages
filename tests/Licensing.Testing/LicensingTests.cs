@@ -254,6 +254,26 @@ public class LicensingTests
     }
 
     [Test]
+    public void UseRegira_TrialKeyForEntitiesAlone_WritesNoReminder_AsItGrantsNoLicenseToRenew()
+    {
+        var trial = ExpiredLicense(-(LicenseValidator.RenewalReminderPeriod - TimeSpan.FromDays(1)));
+        trial.Tier = "trial";
+        var (stdout, stderr) = CaptureConsole(() => new ServiceCollection().UseRegira(LicenseSigner.Sign(trial, _rsa)));
+        Assert.That(stdout, Does.Contain("[Regira] License").And.Not.Contain("Reminder"));
+        Assert.That(stderr, Is.Empty);
+    }
+
+    [Test]
+    public void UseRegira_TrialKeyNamingAHostedProduct_StillReminds()
+    {
+        var trial = ExpiredLicense(-(LicenseValidator.RenewalReminderPeriod - TimeSpan.FromDays(1)));
+        trial.Tier = "trial";
+        trial.Products = ["regira.entities", "regira.services"];
+        var (stdout, _) = CaptureConsole(() => new ServiceCollection().UseRegira(LicenseSigner.Sign(trial, _rsa)));
+        Assert.That(stdout, Does.Contain("Reminder").And.Contain("expires in 13 day(s)"));
+    }
+
+    [Test]
     public void IsExpiringSoon_PerpetualLicense_ReturnsFalse()
     {
         Assert.That(LicenseValidator.IsExpiringSoon(new License { ExpiresAtUnix = null }, DateTimeOffset.UtcNow), Is.False);
@@ -336,6 +356,20 @@ public class LicensingTests
         var key = LicenseSigner.Sign(TrialLicense(), _rsa);
         var license = LicenseValidator.Validate(key, "regira.entities");
         Assert.That(license.IsPaid, Is.True);
+    }
+
+    [Test]
+    public void IsTrialTier_NamesTheTrialTierOnly()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(LicenseDefaults.IsTrialTier("trial"), Is.True);
+            Assert.That(LicenseDefaults.IsTrialTier("Trial"), Is.True);
+            Assert.That(LicenseDefaults.IsTrialTier("paid"), Is.False);
+            Assert.That(LicenseDefaults.IsTrialTier("community"), Is.False);
+            Assert.That(LicenseDefaults.IsTrialTier("free"), Is.False);
+            Assert.That(LicenseDefaults.IsTrialTier(null), Is.False);
+        });
     }
 
     // --- LicenseParser.RawKey ---
