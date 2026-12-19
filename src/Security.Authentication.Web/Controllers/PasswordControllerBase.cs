@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Regira.Security.Authentication.Jwt.Abstraction;
+using Regira.Security.Authentication.Jwt.Extensions;
 using Regira.Security.Authentication.Web.Constants;
 using Regira.Security.Authentication.Web.Extensions;
 using Regira.Security.Authentication.Web.Models;
+using Regira.Security.Authentication.Web.Services;
 using Regira.Utilities;
 
 namespace Regira.Security.Authentication.Web.Controllers;
@@ -31,29 +33,30 @@ public abstract class PasswordControllerBase<TUser>(UserManager<TUser> userManag
     /// <summary>
     /// Runs when <see cref="UpdatePassword"/> receives a wrong current password for an account that is not blocked.
     /// Counts a failed attempt toward Identity's lockout by default (<c>UserManager.AccessFailedAsync</c>, where the
-    /// user store supports lockout), as a wrong password at sign-in does.
+    /// user store supports lockout), as a wrong password at sign-in does; wrong passwords sent at once each count.
     /// </summary>
     protected virtual Task OnPasswordRejected(TUser user)
-        => userManager.SupportsUserLockout ? userManager.AccessFailedAsync(user) : Task.CompletedTask;
+        => userManager.SupportsUserLockout ? LockoutCounter.AccessFailed(userManager, user, HttpContext?.RequestServices) : Task.CompletedTask;
 
     /// <summary>
     /// Changes the signed-in user's password and revokes the user's refresh tokens. The current password is a
     /// credential, so it is guarded as a sign-in is: a blocked account is refused before the password is checked
     /// (<c>400</c>, error <see cref="UserLockedOut"/>), a wrong current password counts as a failed attempt, and a
     /// change that succeeds resets the count. A new password Identity refuses is no guess and counts for nothing.
-    /// Answers <c>401</c> for a request without a signed-in user.
+    /// Answers <c>401</c> for a request without a signed-in user. The account is the one the token names by id
+    /// (<c>sub</c>), never by name: a name can change, and another account can take the old one.
     /// </summary>
     [HttpPost]
     [RequestSizeLimit(AccountInputLimits.RequestBody)]
     public virtual async Task<IActionResult> UpdatePassword([FromBody] ChangePasswordInput model)
     {
         // a host without a global authorization requirement lets a request in that carries no user
-        var username = User.Identity?.IsAuthenticated == true ? User.Identity.Name : null;
-        if (string.IsNullOrEmpty(username))
+        var userId = User.Identity?.IsAuthenticated == true ? User.FindUserId() : null;
+        if (string.IsNullOrEmpty(userId))
         {
             return Unauthorized();
         }
-        var user = await userManager.FindByNameAsync(username);
+        var user = await userManager.FindByIdAsync(userId);
         if (user == null)
         {
             return NotFound();
@@ -152,16 +155,17 @@ Token: {token}
         }
 
         var user = await userManager.FindByNameAsync(tokenModel.Username);
-        if (user != null)
+        // a token for a name without an account answers as a wrong token for an account does, so the answer does not
+        // tell that the name exists
+        var response = user != null
+            ? await userManager.ResetPasswordAsync(user, tokenModel.Token, input.Password)
+            : IdentityResult.Failed(userManager.ErrorDescriber.InvalidToken());
+        if (!response.Succeeded)
         {
-            var response = await userManager.ResetPasswordAsync(user, tokenModel.Token, input.Password);
-            if (!response.Succeeded)
-            {
-                ModelState.AddIdentityErrors(response.Errors);
-                return BadRequest(ModelState);
-            }
-            await RevokeRefreshTokens(user);
+            ModelState.AddIdentityErrors(response.Errors);
+            return BadRequest(ModelState);
         }
+        await RevokeRefreshTokens(user!);
 
         return Ok();
     }

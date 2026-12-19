@@ -52,7 +52,9 @@ The IO abstraction hierarchy is the most widely referenced part of this library.
 
 ### BinaryFileItem
 
-The standard concrete implementation of `IBinaryFile`.
+The standard concrete implementation of `IBinaryFile`. Its `Path`, a file on this machine, is left out of JSON
+(System.Text.Json) both ways: a `BinaryFileItem` bound from a request body never points at a file on the server, and
+a response does not show where a file is kept. A body that names only a path binds to an item without contents.
 
 ```csharp
 byte[] pdfBytes = File.ReadAllBytes("invoice.pdf");
@@ -158,6 +160,13 @@ byte[]  encoded = FileUtility.GetBytesFromString(text!);         // text → byt
 bool okEmail = RegexUtility.IsValidEmail("alice@example.com");
 bool okUrl   = RegexUtility.IsValidUrl("https://example.com");
 bool okPhone = RegexUtility.IsValidPhoneNumber("+32 123 456 789");
+
+// Placeholders {key} and {key:format}, found in the format string only: a value is written as it is and never
+// read for placeholders; a placeholder without a value stays as written. A standard format's precision is at most 50
+// (FormatPrecisionUtility.DefaultMaxPrecision): {Amount:N2} formats, {Amount:N80} throws a FormatException; a string or
+// null value is written as it is, whatever its format. Inject never HTML-encodes: build HTML with HtmlTemplateParser
+// (Regira.Web), which does
+string line = "{Name} owes {Amount:0.00}".Inject(new { Name = "Ann", Amount = 12.5m }, System.Globalization.CultureInfo.InvariantCulture)!;
 ```
 
 ### CollectionUtility

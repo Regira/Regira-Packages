@@ -5,6 +5,7 @@ using Regira.Entities.Attachments.Models;
 using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Mediator.Requests;
 using Regira.Entities.Models;
+using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web.Models;
 
@@ -126,12 +127,12 @@ public class AttachmentFileHandler<TEntity>(IServiceProvider services)
 internal static class AttachmentLinks
 {
     /// <summary>
-    /// A link with its attachment but without the file content. Id 0 is none: the list skips an id filter of 0, and the
-    /// first link in scope would stand in for it.
+    /// A link with its attachment but without the file content; <see cref="EntityRowLookup.FetchRow{TEntity,TKey}"/>, so a
+    /// lookup that answers another link fails instead of standing in for the one asked for.
     /// </summary>
-    public static async Task<TEntity?> FetchLink<TEntity>(this IEntityService<TEntity, int> service, int id, CancellationToken token)
+    public static Task<TEntity?> FetchLink<TEntity>(this IEntityService<TEntity, int> service, int id, CancellationToken token)
         where TEntity : class, IEntityAttachment<int, int, int, Attachment>
-        => id == 0 ? null : (await service.List(new { id }, new PagingInfo { PageSize = 1 }, token)).SingleOrDefault();
+        => service.FetchRow(id, token: token);
 
     public static EntityInputException<TEntity> NotALinkOfThisOwner<TEntity>()
         => new("Not a link of this owner.") { InputErrors = { ["objectId"] = "Not a link of this owner." } };

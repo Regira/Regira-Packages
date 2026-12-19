@@ -55,8 +55,9 @@ Task<IMemoryFile> WriteFile(IEnumerable<T> items,  CsvOptions? options = null, C
 |---|---|---|---|
 | `IgnoreBadData` | `bool` | `false` | Read a field with a stray quote as it stands instead of throwing `BadDataException` |
 | `PreserveWhitespace` | `bool` | `false` | Keep leading/trailing whitespace in cell values |
+| `EscapeFormulas` | `bool` | `true` | Write a text cell starting with `=`, `+`, `-`, `@`, a tab or a CR as `'=…`, so a spreadsheet shows it as text instead of running it; a cell that reads as a number in the file's culture (`-5`), and a field of a numeric type, `bool`, a date or time type (`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`), `Guid` or an enum, nullable or not, is written as it is (any other type, a struct holding text among them, is escaped like text). The header row is escaped like any text cell. The `'` stays when the file is read back |
 
-Both are public fields, read only from the options passed to the `CsvManager` constructor
+All three are public fields, read only from the options passed to the `CsvManager` constructor
 (`new CsvManager<Product>(new CsvHelperOptions { IgnoreBadData = true })`); per-call options apply only `Delimiter` and
 `Culture`. A per-call object sets both, so its default `","` replaces the constructor's delimiter.
 

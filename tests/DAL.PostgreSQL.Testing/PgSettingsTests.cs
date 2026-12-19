@@ -12,7 +12,7 @@ namespace DAL.PostgreSQL.Testing;
 public class PgSettingsTests
 {
     [Test]
-    public void Defaults_To_The_Local_Postgres_Login()
+    public void Defaults_To_The_Local_Server_With_No_Login()
     {
         var settings = new PgSettings(databaseName: "shop");
 
@@ -20,8 +20,8 @@ public class PgSettingsTests
         {
             Assert.That(settings.Host, Is.EqualTo("localhost"));
             Assert.That(settings.Port, Is.EqualTo("5432"));
-            Assert.That(settings.Username, Is.EqualTo("postgres"));
-            Assert.That(settings.Password, Is.EqualTo("postgres"));
+            Assert.That(settings.Username, Is.Null);
+            Assert.That(settings.Password, Is.Null);
         });
     }
 

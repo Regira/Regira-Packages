@@ -32,12 +32,14 @@ public class EntityServiceCollectionOptions(IServiceCollection services)
     }
     /// <summary>
     /// Maximum page size enforced by the List/Search endpoints. Any requested page size larger than this is clamped down.
-    /// <c>null</c> means no upper limit.
+    /// <c>null</c> means <see cref="EntityListOptions.DefaultMaxPageSize"/> (1,000); <see cref="int.MaxValue"/> lets a
+    /// request ask for every row; 0 or below throws <see cref="ArgumentOutOfRangeException"/>. It bounds what a request
+    /// asks, not what the application's own service calls return.
     /// </summary>
     public int? MaxPageSize
     {
         get => _maxPageSize;
-        set { _maxPageSize = value; PageSizeConfigured = true; }
+        set { _maxPageSize = EntityListOptions.CheckMaxPageSize(value); PageSizeConfigured = true; }
     }
     /// <summary>
     /// Whether paging defaults were explicitly configured on this options instance (via <see cref="DefaultPageSize"/>,
@@ -47,7 +49,8 @@ public class EntityServiceCollectionOptions(IServiceCollection services)
     public bool PageSizeConfigured { get; private set; }
     /// <summary>
     /// Sets the default and maximum page sizes for the List/Search endpoints. See <see cref="DefaultPageSize"/> and <see cref="MaxPageSize"/>.
-    /// Calling it with no arguments (both <c>null</c>) opts out of paging: an omitted or <c>0</c> page size then returns every row.
+    /// Calling it with no arguments (both <c>null</c>) takes away the default: an omitted or <c>0</c> page size then
+    /// returns up to <see cref="EntityListOptions.DefaultMaxPageSize"/> rows.
     /// </summary>
     /// <param name="pageSize">The default page size (applied when the caller omits paging).</param>
     /// <param name="maxPageSize">The maximum page size — also the size a <c>pageSize &lt;= 0</c> opt-out falls back to.</param>
@@ -68,14 +71,39 @@ public class EntityServiceCollectionOptions(IServiceCollection services)
     public ArchivedFilter DefaultArchivedFilter
     {
         get => _defaultArchivedFilter;
-        set { _defaultArchivedFilter = value; QueryBehaviorConfigured = true; }
+        set { _defaultArchivedFilter = value; ArchivedFilterConfigured = true; }
     }
+    private int _maxSortValues = EntityQueryOptions.DefaultMaxSortValues;
+
     /// <summary>
-    /// Whether query behavior was explicitly configured on this options instance. Mirrors
-    /// <see cref="PageSizeConfigured"/>: across multiple <c>UseEntities()</c> calls the last explicit
-    /// configuration wins and an untouched call never clobbers an earlier one.
+    /// The most <c>sortBy</c> values one list or search may carry; more answer 400 (error key <c>sortBy</c>, the limit
+    /// as <c>max</c>), and the entity service and the mediator throw <see cref="EntityInputException"/> to a direct
+    /// caller. Each value adds an ordering call to the query, and a long list overflows the stack that translates it,
+    /// which ends the process. Defaults to <see cref="EntityQueryOptions.DefaultMaxSortValues"/>, sized for a default
+    /// thread stack; a host that lowers the thread stack size lowers this limit with it. <c>0</c> takes no sort value
+    /// from a request (any value answers 400) while the default order still applies; a value below 0 throws
+    /// <see cref="ArgumentOutOfRangeException"/>.
     /// </summary>
-    public bool QueryBehaviorConfigured { get; private set; }
+    public int MaxSortValues
+    {
+        get => _maxSortValues;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _maxSortValues = value;
+            SortLimitConfigured = true;
+        }
+    }
+    /// <summary>Whether <see cref="DefaultArchivedFilter"/> was set on this options instance.</summary>
+    public bool ArchivedFilterConfigured { get; private set; }
+    /// <summary>Whether <see cref="MaxSortValues"/> was set on this options instance.</summary>
+    public bool SortLimitConfigured { get; private set; }
+    /// <summary>
+    /// Whether query behavior was explicitly configured on this options instance. Across multiple
+    /// <c>UseEntities()</c> calls each setting keeps the last value a call set (<see cref="ArchivedFilterConfigured"/>,
+    /// <see cref="SortLimitConfigured"/>): a call changes only what it sets, and an untouched call changes nothing.
+    /// </summary>
+    public bool QueryBehaviorConfigured => ArchivedFilterConfigured || SortLimitConfigured;
 
     private RefetchAfterSave _refetchAfterSave;
 

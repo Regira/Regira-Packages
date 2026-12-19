@@ -7,7 +7,8 @@
         "src/Common.Entities/Common.Entities.csproj",
         "src/Entities.EFcore/Entities.EFcore.csproj",
         "src/Entities.DependencyInjection/Entities.DependencyInjection.csproj",
-        "src/Entities.Web/Entities.Web.csproj"
+        "src/Entities.Web/Entities.Web.csproj",
+        "src/Entities.Mapping.Mapster/Entities.Mapping.Mapster.csproj"
       ],
       "guideFiles": [ "docs/quickstart.md" ],
       "usings": [
@@ -372,7 +373,7 @@
         "Regira.Security.Authentication.OpenIdConnect.Extensions"
       ],
       "frameworkReferences": ["Microsoft.AspNetCore.App"],
-      "packages": { "Microsoft.AspNetCore.OpenApi": "10.0.16" }
+      "packages": { "Microsoft.AspNetCore.OpenApi": "10.0.16", "Microsoft.EntityFrameworkCore": "10.0.11" }
     },
     {
       "name": "storage",

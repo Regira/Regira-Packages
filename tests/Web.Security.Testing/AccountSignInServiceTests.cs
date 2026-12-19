@@ -92,6 +92,21 @@ public class AccountSignInServiceTests : IClassFixture<TestingWebApplicationFact
         twoSchemes.IsAllowedAudience("mobile").ShouldBeFalse();
     }
 
+    // an empty Audiences list names no audience: the single Audience stays the one a sign-in may name
+    [Fact]
+    public void IsAllowedAudience_AnEmptyAudiencesList_KeepsTheAudience()
+    {
+        var service = WithJwtSchemes(o =>
+        {
+            o.Audience = "spa";
+            o.Audiences = [];
+        });
+
+        service.IsAllowedAudience("spa").ShouldBeTrue();
+        service.IsAllowedAudience("admin").ShouldBeFalse("an empty list does not mean any audience");
+        service.IsAllowedAudience(null).ShouldBeTrue("the token then carries the configured audience");
+    }
+
     // a whitespace audience names none, for every caller of the token helper: the token carries the configured one
     [Theory]
     [InlineData(null)]
@@ -105,6 +120,131 @@ public class AccountSignInServiceTests : IClassFixture<TestingWebApplicationFact
     }
 
     // The service over a host that registered these JWT schemes; the audience check reads nothing else.
+    // The service owns the lockout: it counts a wrong password and answers a blocked account
+    [Fact]
+    public async Task AccessFailed_CountsTowardLockout()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var (service, userManager) = Resolve(scope);
+        var user = await Seed(userManager, "signin-access-failed@test.local", emailConfirmed: true);
+
+        await service.AccessFailed(user);
+        await service.AccessFailed(user);
+
+        (await userManager.GetAccessFailedCountAsync(user)).ShouldBe(2);
+    }
+
+    [Fact]
+    public void CreateBlockedResponse_HidesTheLockout_UnlessTheServiceRevealsIt()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var (service, _) = Resolve(scope);
+        var end = DateTimeOffset.UtcNow.AddMinutes(5);
+
+        var hidden = service.CreateBlockedResponse(end);
+        service.RevealsLockout = true;
+        var revealed = service.CreateBlockedResponse(end);
+
+        hidden.ShouldBe(AccountSignInService<TestUser>.CreateFailedResponse(false));
+        revealed.IsLockedOut.ShouldBe(true);
+        revealed.LockedOutEnd.ShouldNotBeNull();
+    }
+
+    // A cookie host has no ITokenHelper: the lockout members work without one, and DI picks that constructor
+    [Fact]
+    public async Task WithoutATokenHelper_TheLockoutMembersWork()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<TestUser>>();
+        var services = new ServiceCollection();
+        services.AddSingleton(userManager);
+        services.AddScoped<AccountSignInService<TestUser>>();
+        using var provider = services.BuildServiceProvider();
+        var service = provider.GetRequiredService<AccountSignInService<TestUser>>();
+        var user = await Seed(userManager, "signin-cookie@test.local", emailConfirmed: true);
+
+        (await service.VerifyWithoutAccount("anything")).ShouldBeFalse();
+        await service.AccessFailed(user);
+
+        (await userManager.GetAccessFailedCountAsync(user)).ShouldBe(1);
+        Should.Throw<InvalidOperationException>(() => service.CreateSuccessResponse([], null, user.Id));
+    }
+
+    // For an unknown name and a blocked account: one password check, as a wrong password costs, and never a match
+    [Fact]
+    public async Task VerifyWithoutAccount_ChecksOnePasswordAndRefusesIt()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var (service, _) = Resolve(scope);
+
+        (await service.VerifyWithoutAccount("anything")).ShouldBeFalse();
+        (await service.VerifyWithoutAccount(null)).ShouldBeFalse();
+    }
+
+    // a hasher salted with the user name, as a legacy-migration hasher may be; it records the users it is given
+    private sealed class NameSaltedHasher : IPasswordHasher<TestUser>
+    {
+        public List<string> UserNames { get; } = [];
+        public string HashPassword(TestUser user, string password)
+        {
+            UserNames.Add(user.UserName!);
+            return user.UserName!.ToLowerInvariant() + ":" + password;
+        }
+        public PasswordVerificationResult VerifyHashedPassword(TestUser user, string hashedPassword, string providedPassword)
+            => HashPassword(user, providedPassword) == hashedPassword ? PasswordVerificationResult.Success : PasswordVerificationResult.Failed;
+    }
+
+    private sealed class FailingHasher : IPasswordHasher<TestUser>
+    {
+        public string HashPassword(TestUser user, string password) => throw new InvalidOperationException("broken hasher");
+        public PasswordVerificationResult VerifyHashedPassword(TestUser user, string hashedPassword, string providedPassword) => throw new InvalidOperationException("broken hasher");
+    }
+
+    // a hasher that reads the user gets one with a name, the account's own for a blocked account; one that throws refuses
+    [Fact]
+    public async Task VerifyWithoutAccount_GivesTheHasherAUserAndRefusesWhenItThrows()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var (service, userManager) = Resolve(scope);
+        var user = await Seed(userManager, "signin-salted@test.local", emailConfirmed: true);
+        var hasher = new NameSaltedHasher();
+        userManager.PasswordHasher = hasher;
+
+        (await service.VerifyWithoutAccount("anything")).ShouldBeFalse();
+        (await service.VerifyWithoutAccount("anything", user)).ShouldBeFalse();
+        hasher.UserNames.ShouldContain(user.UserName!);
+        hasher.UserNames.ShouldAllBe(name => !string.IsNullOrEmpty(name));
+
+        userManager.PasswordHasher = new FailingHasher();
+        (await service.VerifyWithoutAccount("anything")).ShouldBeFalse();
+        (await service.VerifyWithoutAccount("anything", user)).ShouldBeFalse();
+    }
+
+    // a host hasher that throws for the stand-in still costs one password check: Identity's own, with the host's options
+    [Fact]
+    public async Task VerifyWithoutAccount_FallsBackToIdentitysHasherWhenTheHostsThrows()
+    {
+        const int iterations = 200_000;
+        using var scope = _factory.Services.CreateScope();
+        var (_, userManager) = Resolve(scope);
+        userManager.PasswordHasher = new FailingHasher();
+        var options = new ServiceCollection().Configure<PasswordHasherOptions>(o => o.IterationCount = iterations).BuildServiceProvider();
+        var service = new AccountSignInService<TestUser>(null!, userManager, options);
+        await service.VerifyWithoutAccount("warm-up");
+
+        var identity = new PasswordHasher<TestUser>(Options.Create(new PasswordHasherOptions { IterationCount = iterations }));
+        var someone = new TestUser { UserName = "someone" };
+        var hash = identity.HashPassword(someone, "secret");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        identity.VerifyHashedPassword(someone, hash, "wrong");
+        var wrongPassword = watch.Elapsed;
+        watch.Restart();
+        (await service.VerifyWithoutAccount("anything")).ShouldBeFalse();
+        var unknownName = watch.Elapsed;
+
+        unknownName.ShouldBeGreaterThan(wrongPassword / 3, $"a wrong password took {wrongPassword.TotalMilliseconds:N1} ms");
+    }
+
     private static AccountSignInService<TestUser> WithJwtSchemes(params Action<JwtTokenOptions>[] schemes)
     {
         var services = new ServiceCollection();

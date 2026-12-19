@@ -1,6 +1,7 @@
 using Aspose.Words;
 using Aspose.Words.Drawing;
 using Regira.IO.Extensions;
+using Regira.Office.Word.Aspose.Internal;
 using AsposeDocumentBuilder = Aspose.Words.DocumentBuilder;
 using AsposeParagraph = Aspose.Words.Paragraph;
 using RegiraHorizontalAlignment = Regira.Office.Word.Models.HorizontalAlignment;
@@ -12,14 +13,18 @@ namespace Regira.Office.Word.Aspose.Extensions;
 internal static class ParagraphExtensions
 {
     /// <summary>
-    /// Replaces the paragraph's content with the rendered <paramref name="html"/>.
+    /// Replaces the paragraph's content with the rendered <paramref name="html"/>. The guard stays on the document:
+    /// what the HTML names outside itself is read only as it allows, now and when the document is saved, and a link
+    /// it refuses is removed.
     /// </summary>
-    public static void InjectHtml(this AsposeParagraph paragraph, string html)
+    public static void InjectHtml(this AsposeParagraph paragraph, string html, ResourceGuard resources)
     {
         paragraph.RemoveAllChildren();
-        var builder = new AsposeDocumentBuilder((Document)paragraph.Document);
+        var doc = resources.Attach((Document)paragraph.Document);
+        var builder = new AsposeDocumentBuilder(doc);
         builder.MoveTo(paragraph);
         builder.InsertHtml(html);
+        resources.RemoveRefusedLinks(doc);
     }
 
     /// <summary>

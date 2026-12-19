@@ -19,13 +19,13 @@ public class PartyManager(IHttpClientFactory clientFactory) : IPartyManager
     public async Task<IList<PartyDto>> List(PartySearchObject? so = null)
     {
         so ??= new PartySearchObject();
-        var url = $"{Path}?fullTextSearch={so.Q}";
+        var url = $"{Path}?fullTextSearch={Uri.EscapeDataString(so.Q ?? string.Empty)}";
         var response = await _client.GetFromJsonAsync<PartyListResponse>(url);
         return response!.Items;
     }
     public async Task<PartyDto?> Get(string id)
     {
-        var url = $"{Path}/{id}";
+        var url = $"{Path}/{BillitUrl.Segment(id)}";
         return await _client.GetFromJsonAsync<PartyDto>(url);
     }
 }

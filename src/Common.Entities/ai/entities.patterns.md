@@ -636,6 +636,24 @@ One knob drives the read side: `ISearchObject.Archived` (`ArchivedFilter?`), bou
 
 On `net10.0` the two opt-ins suspend the archived filter **by name** and nothing else: a `HasQueryFilter(...)` of your own keeps applying, as does every `IGlobalFilteredQueryBuilder`. Row security is never widened by `?archived=`.
 
+**Who may ask for archived rows.** Without more, any caller who may list an entity may add `?archived=only` and read
+its recycle bin. Register an `IArchivedReadPolicy` to reserve that: it is asked whenever a list, search (count
+included) or details request names `Included` or `Only`, and a refusal answers **403** before anything is read. A
+request that names no filter gets the configured default without asking, and the application's own service calls are
+never asked.
+
+```csharp
+using Microsoft.AspNetCore.Http;               // IHttpContextAccessor
+using Regira.Entities.Services.Abstractions;   // IArchivedReadPolicy, ArchivedReadPolicy
+
+services.AddHttpContextAccessor();
+services.AddSingleton<IArchivedReadPolicy>(sp =>
+{
+    var http = sp.GetRequiredService<IHttpContextAccessor>();
+    return new ArchivedReadPolicy((entityType, archived) => http.HttpContext?.User.IsInRole("Admin") == true);
+});
+```
+
 `?archived=` binds **case-insensitively** (standard ASP.NET Core enum binding), so `?archived=included`, `included`, `Included` and `INCLUDED` all resolve — the lowercase spelling used throughout these guides matches the front-end enum member, and the C# member is PascalCase.
 
 > ⚠️ **On `net8.0` (EF Core 9) no archived query filter is installed at all** — neither route does anything there. EF Core 9 has no named query filters, and honouring the opt-ins would take the untargeted `IgnoreQueryFilters()`, which suspends *your* query filters too (and the write path resolves its row archived-inclusive on every update, so that would be a cross-tenant write). Archived rows are excluded by `FilterArchivablesQueryBuilder` at the root of the query instead: soft delete works, nothing is ever suspended — but archived rows are **not** filtered out of an `Include(...)`d collection.
@@ -646,7 +664,7 @@ On `net10.0` the two opt-ins suspend the archived filter **by name** and nothing
 
 ⚠️ Restore is the reason `IsArchived` must stay on `TInputDto`. Excluding it as "server-owned" (it reads like an auto-generated flag) still leaves the row writable — the write path is archived-inclusive — but **no payload can clear the flag**, while lists hide the row and `GET /{id}` 404s.
 
-⚠️ Preserving the persisted flag is DTO-only: on an entity-typed write surface (`EntityControllerBase<TEntity>`, or auto-endpoints without `UseMapping<TDto, TInputDto>()`) a `PUT` that omits `isArchived` deserializes it to `false` and un-archives the row — the entity always declares the property, so omitted and explicit `false` are indistinguishable.
+⚠️ Preserving the persisted flag is DTO-only: on an entity-typed write surface (`EntityControllerBase<TEntity>`, or mapped endpoints with `UseDtos<TEntity, TEntity>()`) a `PUT` that omits `isArchived` deserializes it to `false` and un-archives the row — the entity always declares the property, so omitted and explicit `false` are indistinguishable.
 
 ## Single-field PATCH / state toggle
 
@@ -895,12 +913,11 @@ public class CreditRequestWorkflowController(IEntityService<CreditRequest, int> 
   through the collections. **Clearing** a relation takes the navigation too
   (`item.AssigneeId = null; item.Assignee = null;`): an empty key beside a loaded navigation is what a body
   sending only the nested object looks like, so the navigation keeps deciding it.
-- ⚠️ **That holds within one graph.** Two entities read by separate `Details` calls each carry their own instance of
-  a principal they share — two allocations of the same employee — so modifying both in one save tracks that principal
-  twice and throws *"…cannot be tracked because another instance with the same key value…"*, a 500. Clear the shared
-  reference navigation on each and keep its key (`source.Employee = null; next.Employee = null;`), so only the key
-  decides. Rows read by one `List()` call share one instance of each principal, so `Modify` each and save once
-  without clearing it.
+- **Across graphs too.** Two entities read by separate `Details` calls each carry their own instance of a principal
+  they share — two allocations of the same employee. The write reduces a reference it does not declare as written
+  with the entity to its key, so modifying both in one save works. A navigation marked `[WriteNested]` is tracked as
+  an object: there, the second instance throws *"…cannot be tracked because another instance with the same key
+  value…"*, a 500, so clear it on each and keep its key (`source.Address = null; next.Address = null;`).
 - **Answer with a re-read, exactly as `GET /{id}` would.** `this.Details<TEntity, TDto>(id)`
   (`Regira.Entities.Web.Controllers`) reads the row back through the service, maps it to the read DTO and
   wraps it as `{ "item": … }`, so a client reads `data.item` on every route and the SPA service needs no
@@ -1826,6 +1843,9 @@ app.MapEntityEndpoints().RequireAuthorization();   // GET/POST products, PUT/PAT
   write authorization filter; the downloads an `<img>` loads, §Public (anonymous) attachment downloads), `o.Disable()` leaves the entity out, and
   `app.MapEntityEndpoints(o => o.ConfigureGroup<Product>(g => g.RequireAuthorization("Editors")))` adds a policy for one
   entity. It adds to the policy on the returned group rather than replacing it: a caller must pass both.
+  `o.RequireAuthorization(EntityEndpoint.Modify, "Editors")` adds one for a single endpoint. `POST` is an upsert by
+  default — a body with a stored `Id` updates that row — so a role that may create may update; `o.CreateOnly = true`
+  answers any body that carries an id, stored or not, with a 400 on `Id`, and `POST /save` stays an upsert to secure like `PUT`.
 - **Controllers and mapped endpoints mix.** An entity whose `EntityControllerBase` subclass MVC discovers is left to its
   controller (logged), and so is an attachment link with an attachment controller, so an app moves one entity at a time.
   A second `app.MapEntityEndpoints(o => o.Prefix = "v2")` maps the same set again under its own prefix, as a second API
@@ -1833,10 +1853,11 @@ app.MapEntityEndpoints().RequireAuthorization();   // GET/POST products, PUT/PAT
 - **What differs from a controller.** The input DTO's DataAnnotations are checked by the request, with the 400 of a
   validator's refusal (`errorDetails` included) rather than MVC's automatic one. A missing row answers a `ProblemDetails`
   404. JSON is `System.Text.Json` only — a host on `AddNewtonsoftJson` keeps its controllers. The upload routes skip
-  antiforgery validation, since an API client sends no token. A multipart form post needs no CORS preflight, so a
-  **cookie-authenticated** app excludes them (`o.Exclude(EntityEndpoint.Upload, EntityEndpoint.ReplaceFile)`) and
-  serves uploads from an attachment controller under `[AutoValidateAntiforgeryToken]`, or maps its own with
-  antiforgery; a bearer-token app is unaffected.
+  antiforgery validation unless `o.UploadAntiforgery = true`, since an API client sends no token. A multipart form post
+  needs no CORS preflight, so a **cookie-authenticated** app sets it and calls `builder.Services.AddAntiforgery()`; a
+  bearer-token app leaves it off. `o.MaxUploadSize` (bytes) refuses a larger request, and
+  `o.AcceptFile = (fileName, contentType) => …` refuses a file with a 400 on `file`: both values are the client's word,
+  so the host still checks the content where it matters and serves files a browser must not run as downloads.
 - **The query string** binds the search object's scalar and collection properties — `ids=1&ids=2` or `ids[0]=1`,
   invariant culture, enums by name in any case — and `includes` / `sortBy` on a complex entity. A property of a complex
   type does not bind, and MVC's binding attributes are not read: a property marked `[BindNever]` binds here, and one

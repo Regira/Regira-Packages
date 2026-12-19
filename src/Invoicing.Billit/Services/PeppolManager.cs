@@ -1,6 +1,9 @@
 ﻿using Regira.Invoicing.Billit.Config;
 using Regira.Invoicing.Billit.Models.Peppol;
+using Regira.Invoicing.Billit.Models.Files;
 using Regira.Serializing.Abstractions;
+using System.Text.Json;
+using System.Xml;
 
 namespace Regira.Invoicing.Billit.Services;
 
@@ -19,7 +22,7 @@ public class PeppolManager(IHttpClientFactory clientFactory, IPartyManager party
         var url = $"{Path}/inbox";
         if (!string.IsNullOrWhiteSpace(company))
         {
-            url = $"{url}?ReceiverCompanyID={company}";
+            url = $"{url}?ReceiverCompanyID={Uri.EscapeDataString(company)}";
         }
 
         var response = await _client.GetAsync(url);
@@ -41,7 +44,20 @@ public class PeppolManager(IHttpClientFactory clientFactory, IPartyManager party
                 parties.TryAdd(item.SenderPeppolID, sender);
             }
 
-            var file = await fileManager.GetFileAsync(item.PeppolFileID);
+            // one document that cannot be read (its content, or an answer that names this file: 404, 410, 422) is reported
+            // on its own item and the listing goes on; a failure of every document (no connection, 401, 403, 429, 5xx)
+            // or a cancellation ends it
+            FileDto? file = null;
+            string? fileError = null;
+            try
+            {
+                file = await fileManager.GetFileAsync(item.PeppolFileID);
+            }
+            catch (Exception ex) when (ex is XmlException or JsonException or FormatException or ArgumentException or NotSupportedException
+                or HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone or System.Net.HttpStatusCode.UnprocessableEntity })
+            {
+                fileError = $"The file {item.PeppolFileID} could not be read: {ex.Message}";
+            }
 
             yield return new PeppolItem
             {
@@ -61,7 +77,8 @@ public class PeppolManager(IHttpClientFactory clientFactory, IPartyManager party
                         ContentType = file.MimeType,
                         HasDocuments = file.HasDocuments
                     }
-                    : null
+                    : null,
+                FileError = fileError
             };
         }
     }

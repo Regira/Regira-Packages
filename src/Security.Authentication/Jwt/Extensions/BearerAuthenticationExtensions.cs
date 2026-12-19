@@ -20,7 +20,10 @@ public static class BearerAuthenticationExtensions
     /// from <c>{Authority}/.well-known/openid-configuration</c>.
     /// <para>
     /// Use this for Entra ID, Auth0, Keycloak, Duende or Okta — any OpenID Connect provider needs nothing but an
-    /// <see cref="BearerValidationOptions.Authority"/> and an audience. Use
+    /// <see cref="BearerValidationOptions.Authority"/> and an audience. The audience is required: registration throws
+    /// <see cref="InvalidOperationException"/> without <see cref="BearerValidationOptions.Audience"/> or
+    /// <see cref="BearerValidationOptions.Audiences"/>, unless <see cref="BearerValidationOptions.AcceptAnyAudience"/>
+    /// is set. Use
     /// <see cref="JwtAuthenticationServiceCollectionExtensions.AddJwtAuthentication"/> instead when this
     /// application is the one issuing the tokens.
     /// </para>
@@ -47,6 +50,8 @@ public static class BearerAuthenticationExtensions
             JwtSigningKeyRules.EnsureAsciiSecret(options.Secret, $"{nameof(BearerValidationOptions)}.{nameof(options.Secret)}");
         }
 
+        EnsureAudience(options);
+
         builder.Services.AddSingleton<ISecuritySchemeDescriptor>(
             SecuritySchemeDescriptor.Bearer(options.AuthenticationScheme));
 
@@ -70,8 +75,8 @@ public static class BearerAuthenticationExtensions
                     : "Neither is set."));
         }
 
-        var audiences = options.Audiences?.ToArray()
-                        ?? (!string.IsNullOrWhiteSpace(options.Audience) ? [options.Audience] : null);
+        EnsureAudience(options);
+        var audiences = JwtAudiences.Resolve(options.Audiences, options.Audience);
 
         bearer.Authority = options.Authority;
         bearer.MetadataAddress = options.MetadataAddress!;
@@ -86,8 +91,8 @@ public static class BearerAuthenticationExtensions
         {
             NameClaimType = options.NameClaimType,
             RoleClaimType = options.RoleClaimType,
-            ValidAudiences = audiences,
-            ValidateAudience = audiences?.Length > 0,
+            ValidAudiences = audiences.Length > 0 ? audiences : null,
+            ValidateAudience = !options.AcceptAnyAudience,
             ValidIssuers = options.ValidIssuers,
             // With no explicit list the issuer from the discovery document is used, which the handler wires up.
             ValidateIssuer = true,
@@ -98,7 +103,8 @@ public static class BearerAuthenticationExtensions
         };
 
         // Consumer first, so it can set anything here — including Events — before the normalization hook is
-        // chained onto whatever it left behind.
+        // chained onto whatever it left behind. TokenValidationParameters replaced wholesale keep the framework's
+        // defaults, which validate the audience: without a ValidAudience(s) of its own every token is refused.
         options.Configure?.Invoke(bearer);
 
         var configured = bearer.Events?.OnTokenValidated;
@@ -112,6 +118,27 @@ public static class BearerAuthenticationExtensions
 
             Normalize(context, options.Claims);
         };
+    }
+
+    /// <summary>
+    /// Requires an audience, or the explicit <see cref="BearerValidationOptions.AcceptAnyAudience"/>, but not both: an
+    /// issuer signs tokens for every application it serves, and the audience is what tells this API's tokens apart.
+    /// The rule holds for a shared-secret issuer too, which may sign for several applications with the same key.
+    /// </summary>
+    private static void EnsureAudience(BearerValidationOptions options)
+    {
+        var hasAudience = JwtAudiences.Resolve(options.Audiences, options.Audience).Length > 0;
+        if (hasAudience == options.AcceptAnyAudience)
+        {
+            throw new InvalidOperationException(hasAudience
+                ? $"{nameof(BearerValidationOptions)} sets an audience and {nameof(options.AcceptAnyAudience)}: remove the one that does not apply."
+                : $"{nameof(BearerValidationOptions)} needs an audience" +
+                  (JwtAudiences.IsBlankOnly(options.Audiences, options.Audience) ? $" ({nameof(options.Audiences)} lists only blank entries)" : "") +
+                  $": set {nameof(options.Audience)} (Authentication:Bearer:Audience, or {nameof(options.Audiences)}) " +
+                  "to the value this API's tokens carry in their aud claim, such as the client id or App ID URI the issuer " +
+                  $"knows the API by. Set {nameof(options.AcceptAnyAudience)} only for an API meant to accept a token issued " +
+                  "for any application.");
+        }
     }
 
     /// <summary>

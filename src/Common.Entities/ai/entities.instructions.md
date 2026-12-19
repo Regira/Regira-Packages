@@ -296,6 +296,7 @@ public record SearchObject<TKey> : ISearchObject<TKey>
 
 - `SortBy` is a plain (non-`[Flags]`) enum
 - A request may carry several sort values (`List(...)` accepts `IList<TSortBy>`, applied left to right). The framework calls your `SortBy(...)` builder lambda once per value, each time passing the query already ordered by the previous values — so the lambda receives a single `TSortBy?` and continues the order. See the Product example.
+- A request takes at most **16** sort values unless the app sets another limit. Each one adds an `OrderBy`/`ThenBy` call, and a long chain overflows the stack that translates the query, which ends the process. Over the limit the list and search endpoints, the controller bases, the mediator's list and search requests and the query builder throw `EntityInputException` (error key `sortBy`, the limit as `max`), so a list or search answers 400 and a direct caller of the entity service or the mediator gets the exception; the query builder refuses before it calls your lambda. Set another limit for the app with `UseEntities<AppDbContext>(o => o.MaxSortValues = 6)`; `0` takes no sort value from a request while the default order still applies, and a value below 0 throws `ArgumentOutOfRangeException`. Each `UseEntities` call changes only the settings it sets, so a sort limit set in one call and a `DefaultArchivedFilter` set in another both hold. The default is sized for a default thread stack: every value costs stack while the query is translated, so a host that lowers the thread stack size lowers the limit with it, and an app that raises it keeps it small. A builder deriving from `QueryBuilder` reads the limit when it is registered with `e.UseQueryBuilder<T>()` or its factory overload (the container builds `T` and `ValidateOnBuild` checks its constructor); one registered directly with `AddTransient` keeps the default 16, and an override of `SortByList` owns the limit.
 - The lambda sees the sort value, not the search object. To order by a value the request carries (relevance to a `relatedToId`), derive the entity's query builder from `QueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes>` (`Regira.Entities.EFcore.QueryBuilders`; drop `TKey` for an `int` key), override `SortBy(query, so, sortBy, includes)` (it receives the search objects; call `base.SortBy` for the other values) and register it with `e.UseQueryBuilder<T>()`.
 
 > **⚠️ Order via `query.OrderOrThenBy(...)` / `OrderOrThenByDescending(...)`** (`Regira.Entities.EFcore.Extensions`) — they start the ordering or continue it with `ThenBy` as appropriate. Never branch on `query is IOrderedQueryable<T>` yourself: EF Core queries satisfy that check *before* any ordering is applied, so the intuitive guard compiles, passes DI validation, and throws `Expression of type 'IQueryable<T>' cannot be used for parameter of type 'IOrderedQueryable<T>' of method 'ThenBy'` on the first sorted request.
@@ -365,6 +366,7 @@ public record SearchObject<TKey> : ISearchObject<TKey>
 - When using Attachments, exclude full File paths, since the FileService accepts relative paths (identifiers)
 - Try to facilitate mapping by keeping DTO structure similar to the entity (e.g. nested related entities instead of flattening)
 - Use navigation properties in DTOs instead of flattening related entity data: this preserves structure and enables richer client-side handling (e.g. avoid `CategoryTitle`, but use `Category`=>`Title`)
+- ⚠️ **On `InputDto`, a nested reference only names an existing row.** Prefer the foreign key (`CategoryId`). A nested `Category` with an `Id` sets `CategoryId` and leaves the category row unchanged, whatever else it carries (preppers and validators see `item.Category` as an object holding only that `Id`, and a prepper may point it elsewhere); one without an `Id` would be a new row of another type, so the write is refused (400, keyed `Category`). Rows of another type are written through their own endpoint, or with their owner only when declared: `Related()` for a child collection, `[WriteNested]` (`Regira.Entities.Attributes`) on a navigation whose rows live only with this entity (an address with no endpoint of its own). A declaration opens that one navigation: what its objects nest is checked again, so a collection below a `Related()` collection takes a nested `Related()` (`lines => lines.Related(x => x.Notes)`), and a one-to-one detail created with its owner (`Person.Detail`, the detail holding `PersonId`) takes `[WriteNested]`. Through an undeclared collection, a row with an `Id` is left out of the write and one without is refused (keyed `Lines[0]`)
 - Only include child collections in `InputDto` when they are configured with `e.Related(...)` — declare them
   **nullable and uninitialized** (`ICollection<LineInputDto>? Lines { get; set; }`), never `= []`. An omitted
   collection then maps as `null` (untouched); an initialized/non-nullable property defaults to `[]` = **delete-all**
@@ -1054,14 +1056,20 @@ IEntityService<Order, int, OrderSearchObject, OrderSortBy, OrderIncludes>       
 | `POST` | `/list` | List (body, batch) | **Complex only** ¹ |
 | `POST` | `/search` | Search (body, batch) | **Complex only** ¹ |
 | `POST` | `/save` | Save (upsert) | All |
-| `POST` | `/` | Create — the same upsert as `/save`: a body carrying a stored `Id` updates that row | All |
+| `POST` | `/` | Create — by default the same upsert as `/save`: a body carrying a stored `Id` updates that row ³ | All |
 | `PUT` | `/{id}` | Modify — full update, all fields required | All |
 | `PATCH` | `/{id}` | Patch — partial update (JSON Merge Patch, RFC 7386) | All |
 | `DELETE` | `/{id}` | Delete — ⚠️ **soft-delete on `IArchivable`** ² | All |
 
 ² An `IArchivable` entity has no hard-delete endpoint: `DELETE /{id}` sets `IsArchived = true` and the row survives, with the same 200 and the same affected count. Archived rows then disappear from `GET /` and `GET /search`, and `GET /{id}` 404s — so **restore depends on keeping `IsArchived` on `TInputDto`** (Step 5). Full route contract: [`entities.patterns.md`](./entities.patterns.md) → Soft Delete.
 
-¹ The **body/batch** overloads (accept a `TSearchObject[]`) plus typed `?includes=`/`?sortBy=` exist only on *complex* bases (`EntityControllerBase` with `TSortBy` + `TIncludes`). `GET /search` — single search object, returns `count` — is on **every** base, so a simple entity can page too. The body's search objects are united (a row matching any of them); an empty array `[]` lists as `GET` does, through the same global filters, and more than 32 search objects answer 400.
+³ So a caller allowed to `POST` can update any row it can name, whatever secures `PUT`. Where creating and updating are
+different rights, make `POST` create-only — `e.Endpoints(o => o.CreateOnly = true)`, or `protected override bool
+CreateOnly => true;` on the controller — which answers any body that carries an id (stored or not) with a 400 on `Id`, so only server-assigned keys are created, and give `PUT`,
+`PATCH` and `POST /save` (still an upsert) their own policy: `o.RequireAuthorization(EntityEndpoint.Modify, "Editors")`,
+or an `[Authorize(Policy = …)]` on the overridden controller action.
+
+¹ The **body/batch** overloads (accept a `TSearchObject[]`) plus typed `?includes=`/`?sortBy=` exist only on *complex* bases (`EntityControllerBase` with `TSortBy` + `TIncludes`). `GET /search` — single search object, returns `count` — is on **every** base, so a simple entity can page too. The body's search objects are united (a row matching any of them); an empty array `[]` lists as `GET` does, through the same global filters, and more than 32 search objects answer 400. A `q` over the keyword limits (§Filtering with Normalized Content and IQKeywordHelper) answers 400 as well.
 
 > **Response envelope.** Responses are wrapped, not bare DTOs: Details → `{ "item": {…} }`; List → `{ "items": [...] }`; Search → `{ "items": [...], "count": N }` (each also carries `duration` in ms). Unwrap `item`/`items` client-side.
 
@@ -1133,8 +1141,8 @@ Rows scoped to a user/tenant, or endpoints gated by role? One more check applies
 - It does **not** auto-persist — call `await service.SaveChanges()` yourself.
 - Bulk: loop `await service.Add(item)` (⚠️ **preppers run per item**, so a DB-touching prepper makes the loop N+1 — batch its lookups), then `SaveChanges()` **once** — see [`entities.patterns.md`](./entities.patterns.md) → Bulk insert / update. Standard EF auto-increment rules apply, so flush a parent batch before assigning `child.ParentId = parent.Id`.
 - This `SaveChanges()` **clears the change tracker** (unlike stock EF Core) — saved entities detach. To touch an earlier wave again, re-`Modify()` it first.
-- ⚠️ **Re-read that earlier wave detached and without navigations** — `db.Invoices.AsNoTracking().ToListAsync()`, then `Modify` each. **`Details(id)` is the wrong reader here:** it applies every registered `Includes(...)`, so each row arrives carrying its own copy of a shared principal, and attaching the second one throws *"The instance of entity type 'X' cannot be tracked because another instance with the same key value is already being tracked."* This is the natural last wave of any seed that has a derived aggregate to settle (§ Aggregates over a non-owned child collection), so it is where the crash lands.
-- **Reference earlier waves by foreign key, not by navigation object.** Those rows are detached once the tracker clears, so `item.Shopper = shopper` re-adds that instance as a *new* graph member and the wave dies on `UNIQUE constraint failed: Shoppers.Id`. Read the keys you need (`.AsNoTracking()`, select the id) and assign `item.ShopperId = id`. Reserve navigation objects for children genuinely created in the same wave.
+- ⚠️ **Re-read that earlier wave detached and without navigations** — `db.Invoices.AsNoTracking().ToListAsync()`, then `Modify` each. **`Details(id)` is the wrong reader here:** it applies every registered `Includes(...)`, so each row arrives carrying its own copy of a shared principal. The write reduces an undeclared reference to its key, but a copy reached through a `[WriteNested]` navigation is attached, and the second one throws *"The instance of entity type 'X' cannot be tracked because another instance with the same key value is already being tracked."* This is the natural last wave of any seed that has a derived aggregate to settle (§ Aggregates over a non-owned child collection), so it is where the crash lands.
+- **Reference earlier waves by foreign key, not by navigation object.** Those rows are detached once the tracker clears: the write reduces `item.Shopper = shopper` to its key, but through a `[WriteNested]` navigation it re-adds that instance as a *new* graph member and the wave dies on `UNIQUE constraint failed: Shoppers.Id`. Read the keys you need (`.AsNoTracking()`, select the id) and assign `item.ShopperId = id`. Reserve navigation objects for children genuinely created in the same wave.
 - **Owned/join rows have no service of their own** — a collection managed by `e.Related()` (m2m join, hierarchy join) can't be seeded through the service loop. Seed it through the owning parent's navigation, or via the `DbContext` for a standalone join — see [`entities.patterns.md`](./entities.patterns.md) → *Seeding owned / join rows*.
 - **Uniqueness checks within one wave must be in-memory.** Rows still queued in the change tracker are invisible to a database query — an `AnyAsync(...)` dedupe check passes and the wave then dies on a `UNIQUE` constraint at `SaveChanges()`. Dedupe a wave with a `HashSet` of keys instead.
 - **Counts within one wave too** (capacity caps, quota fills): a service `Count()` cannot see queued rows either, and `DbSet.Local` with an `Id == 0` filter miscounts once earlier flushes assigned ids. Count pending rows with `dbContext.ChangeTracker.Entries<T>().Count(e => e.State == EntityState.Added)` plus the persisted count. ⚠️ `Entries<T>()` runs `DetectChanges()` over the whole tracker on every call, so a validator or prepper that counts this way per row is quadratic in the wave (minutes for ten thousand rows): keep the count in the seeding loop, or turn `ChangeTracker.AutoDetectChangesEnabled` off around the read.
@@ -1455,6 +1463,8 @@ one, closed over `SearchObject<TKey>`.
 - **Automatic DbContext wiring** (`AddDefaultInterceptors()`) — `UseEntities<TContext>()` contributes the primer/normalizer/auto-truncate/reactor interceptors, the UTC date convention, the archived query filter and the concurrency-token convention to the context's options itself, so `AddDbContext` only needs the provider and the `DbContext` needs no Regira call. Matches by assignability: an abstract-base registration (`UseEntities<AppContextBase>()`) also wires derived provider-specific contexts, in any registration order. Fine-grained control via `e.WireDbContext(DbContextWiring …)`: `None` opts out; without `UseDefaults()` use `e.AddDefaultInterceptors()` for the full set or pick pieces à la carte (e.g. `DbContextWiring.PrimerInterceptors`).
 - **Default global query filters** — `FilterIdsQueryBuilder`, `FilterArchivablesQueryBuilder`, `FilterHasCreatedQueryBuilder`, `FilterHasLastModifiedQueryBuilder`. These are int-keyed; for full key-typed filtering of a non-int entity also call `AddDefaultGlobalQueryFilters<TKey>()`. The query builder runs one variant per filter family and prefers the key-matching one, so a non-int entity's key-agnostic defaults (the archived opt-ins, timestamp/`Q` filtering) still apply when only the int variant is registered.
 
+  `FilterIdsQueryBuilder` is what a lookup by id rests on: the routes by id (`GET`, `PUT`, `PATCH`, `DELETE {id}`, `POST save` with an id, the attachment routes) read their row through a list by `Id` (`EntityRowLookup.FetchRow`, `Regira.Entities.Services`, for an app's own handlers), which answers the row asked for or fails. Without the filter that list answers any row in scope, so those routes fail with an `InvalidOperationException` naming the missing registration whenever more than the requested row is in scope, rather than act on another row; one exception: a `string` key matches ignoring case and trailing spaces, so when the only row in scope differs from the requested key in no more than that, it is taken for the requested row; a database with one row looks fine, so the startup warning is what catches it. An entity whose own query builder, service or repository applies `SearchObject.Id` needs no global filter for it. A `string` key matches ignoring case and trailing spaces (`EntityRowLookup.SameKey`), as a case-insensitive collation that ignores trailing spaces compares it: a route by `ABC` answers and writes the stored row `abc`, under its stored `Id`. A match an accent-insensitive collation makes (`cafe` for a stored `café`) is not taken: the lookup fails. A query that answers a row twice (a filter that joins without `Distinct()`) fails a lookup by id with a message of its own.
+
 > **Hiding archived rows is part of `UseDefaults()`** (`DbContextWiring.ArchivedQueryFilter`): the `e => !e.IsArchived` EF query filter is wired into the context's options, so archived rows are hidden on every list/count *and* inside included collections without a line in the `DbContext`. The registered query builder translates the opt-ins on top of it — a caller opts in per request with `?archived=included` (both) or `?archived=only` (the recycle bin); flip the app-wide default with `DefaultArchivedFilter = ArchivedFilter.Included` on `UseEntities()`. ⚠️ The wiring reaches contexts resolved from DI only: a hand-constructed `new AppDbContext(options)` takes `.AddArchivedQueryFilter()` on its options builder. Startup validation errors out naming the entity when a model ends up without the filter. Full round-trip: [`entities.patterns.md`](./entities.patterns.md) → Soft Delete.
 - **Default entity normalizer** — `DefaultEntityNormalizer` (processes `[Normalized]`).
 - **The normalized-content `Q` filter** — `FilterHasNormalizedContentQueryBuilder`, with or without a normalizing configure callback: `UseDefaults(d => d.ConfigureNormalizing(…))` only changes the normalizer's options, for the stored and the query side alike.
@@ -1498,6 +1508,23 @@ in the Development environment by default. It catches, with actionable messages:
   controller nor its mapped endpoints send, so the default handler answers in its place
   ([`entities.patterns.md`](./entities.patterns.md) → Replacing one operation for one entity). An attachment request's
   handler is not checked.
+- **Entity as its own DTO** (warning) — an `EntityControllerBase<TEntity>` / `EntityControllerBase<TEntity, TKey>`
+  subclass, a controller whose `TDto` or `TInputDto` is the entity or derives from it, or mapped endpoints with
+  `UseDtos<TEntity, TEntity>()`. Such a surface returns every column of the entity and of every related entity it
+  includes, and a `POST`, `PUT`, `PATCH` or `POST save` sets every column of the entity the client sends; `[ServerOwned]`
+  guards updates only (`e.ServerOwned(x => x.Code, mintOnCreate)` guards create too). Through an undeclared navigation a nested object
+  only sets a foreign key or is refused (Step 5). Declare an output and an input DTO; a prototype or an internal tool that means it silences
+  the warning with `UseEntities(o => o.ConfigureValidation(v => v.AllowEntityAsDto = true))`. Production never shows it,
+  so check an existing app's controllers.
+- **No id filter** (warning) — entities that no `FilterIdsQueryBuilder` applies to (no `UseDefaults()` or
+  `AddDefaultGlobalQueryFilters()`; `AddDefaultGlobalQueryFilters<TKey>()` for another key type), so a route by id
+  fails for them whenever more than the requested row is in scope, and takes the only row in scope for a `string` key
+  that differs from it only in case or trailing spaces (§UseDefaults() — What It Registers). It reads the
+  registrations, not the query: an entity whose own query builder, service or repository applies `SearchObject.Id`
+  is not affected and can ignore it.
+- **Shared attachment routes without a rule** (warning) — an `AttachmentControllerBase` subclass that does not
+  override `CanAccess`, so its routes refuse every request (§Attachments, step 4). Override `CanAccess` with the app's
+  rule, or serve files through the owner-scoped routes and remove the controller.
 - **Attachment owner not mapped to `ObjectId`** (warning) — an `IHasAttachments` owner whose attachment
   collection reaches the link through any key but `ObjectId`, typically a shadow key EF invented because the
   owner side was left to conventions. Every link row is saved orphaned: the owner's `Attachments` loads empty and
@@ -1558,11 +1585,15 @@ on every save) and the explicit normalizer path (`EntityNormalizerContainer`, `A
 | Requested `pageSize` | Effective page size |
 |---|---|
 | omitted (`null`) | `DefaultPageSize` (or the max when no default is configured) |
-| `0` or negative | `MaxPageSize` — opts out of paging, capped at the max |
-| positive `n` | `n`, clamped to `MaxPageSize` |
+| `0` or negative | the max — opts out of paging, capped at the max |
+| positive `n` | `n`, clamped to the max |
+
+The max is `MaxPageSize`, or `EntityListOptions.DefaultMaxPageSize` (1,000) when none is configured, so a request never
+gets an unbounded list; `MaxPageSize = int.MaxValue` lets a request ask for every row, and a `MaxPageSize` of 0 or below
+throws `ArgumentOutOfRangeException` where it is set.
 
 - **Enforced by the requests, not the service** — the `ListQuery` and `SearchQuery` handlers apply one shared rule (`EntityListOptionsExtensions.ApplyPagingDefaults`), so the controllers, the mapped endpoints and any other sender page alike and `MaxPageSize` cannot be escaped through them. Direct `IEntityService` calls are unaffected — they apply the `PagingInfo` you pass as-is (`PageSize` null or `<= 0` → everything, uncapped), so the service layer keeps full control.
-- `MaxPageSize` is always the ceiling; `null` for either option turns that aspect off.
+- The max is always the ceiling; a `null` `DefaultPageSize` means no default, a `null` `MaxPageSize` means 1,000.
 
 **Global — inside `UseEntities()`:**
 <!-- no-compile -->
@@ -1578,7 +1609,7 @@ services.UseEntities<AppDbContext>(options =>
 <!-- no-compile -->
 ```csharp
 .For<Product>(e => e.SetPageSize(defaultPageSize: 25, maxPageSize: 100))
-.For<LogEntry>(e => e.SetPageSize());   // opt out entirely: omitted / pageSize <= 0 returns every row
+.For<LogEntry>(e => e.SetPageSize());   // no default: omitted / pageSize <= 0 returns up to 1,000 rows
 ```
 
 ---
@@ -1658,7 +1689,9 @@ falls off is silently unsearchable. Widen `[MaxLength]` if you genuinely need mo
 
 ### Filtering with Normalized Content and IQKeywordHelper
 
-Use `IQKeywordHelper.Parse(q)` to parse `Q` into keywords with wildcard support (e.g. `"blue*"` → `"blue%"`). For normalized columns, use `keyword.QW` with `EF.Functions.Like` (for raw columns, use `keyword.TrimmedQW`). Use `Like` in a hand-written text filter too (matching a related entity's content, say): EF translates `string.Contains` to SQLite's case-sensitive `instr()`, so `?q=emma` finds nothing while `?q=Emma` works — inconsistent with every built-in filter, and silent.
+Use `IQKeywordHelper.Parse(q)` to parse `Q` into keywords with wildcard support (e.g. `"blue*"` → `"blue%"`). For normalized columns, use `keyword.QW` with `EF.Functions.Like` (for raw columns, use `keyword.TrimmedQW`), and pass `QKeyword.LikeEscape` as the escape character: `EF.Functions.Like(x.NormalizedContent, keyword.QW, QKeyword.LikeEscape)`. Use `Like` in a hand-written text filter too (matching a related entity's content, say): EF translates `string.Contains` to SQLite's case-sensitive `instr()`, so `?q=emma` finds nothing while `?q=Emma` works — inconsistent with every built-in filter, and silent.
+
+**`Parse` bounds the search text:** at most 32 keywords and 1,000 characters. Over either limit it throws `EntityInputException` (key `Q` for any text it parses, a `Title` search field included; args `max`), which the list and search endpoints and the controller bases answer with a 400, as they answer more than 32 search objects; the entity service throws it to a caller that uses it directly. Each keyword adds a predicate to the query, and the limits keep that query bounded. Raise the limits for the app on the registered helper, after `o.UseDefaults()`: `o.AddDefaultQKeywordHelper(new QKeywordHelperOptions { MaxKeywords = 64 })`. A value of zero or below refuses every search, and `int.MaxValue` lifts a limit. Stay within what the database's SQL parser takes: SQLite refuses an expression nested deeper than 1,000. The `FilterQ`, `FilterTitle` and `FilterNormalizedTitle` extensions require every keyword in one predicate whose depth grows with log2 of the keyword count. Filter keywords through one of them, not with a `Where` per keyword: each `Where` deepens the query, and a `POST list` of 32 search objects with 32 keywords each is a valid request.
 
 > **⚠️ Match the keyword family to the column.** Every `QKeyword` carries the term twice: the `Trimmed*`
 > members (`Trimmed`, `TrimmedStartsWith`, `TrimmedEndsWith`, `TrimmedQ`, `TrimmedQW`) hold the **raw**
@@ -1669,17 +1702,13 @@ Use `IQKeywordHelper.Parse(q)` to parse `Q` into keywords with wildcard support 
 > error: the default normalizer drops `.` and turns `-` into a space, and **preserves case** — `Transform`
 > defaults to `NoChanges` — so `my-report.pdf` is looked up as `my reportpdf`.
 >
-> ⚠️ **The `Trimmed*` members hold the raw input, so a `%` or `_` the client typed keeps its SQL `LIKE`
-> meaning.** On the attachments endpoint — the `Trimmed*` caller — `?fileName=my_report*` also matches
-> `my-report.pdf`, and `?fileName=50%*` matches every name starting `50`. That over-matches, never
-> under-matches, and is not injection — the term still travels as a parameter — but escape `%` and `_`
-> before building the pattern if exact punctuation has to match.
->
-> `?q=` is narrower, not exempt. On the `IHasNormalizedContent` path the term reaches `QW` through the
-> normalizer, whose allow-list (`[^a-z0-9\s\-_,!;&']`) deletes a typed `%` — but `_` is **in** that set
-> and survives, so `?q=my_report` still searches `%my_report%` and the underscore keeps its
-> single-character `LIKE` meaning. On the explicit-fields `FilterQ` path nothing is deleted: it matches
-> `TrimmedQW`, so both `%` and `_` arrive intact, exactly as on the attachments endpoint.
+> **A typed `%`, `_`, `[` or `\` matches as text.** The patterns escape the keyword's own `LIKE` wildcards with
+> `QKeyword.LikeEscape` (`\`), and the built-in filters pass it as the escape character on every provider, so
+> `?fileName=my_report*` matches `my_report.pdf` and not `my-report.pdf`, and `?fileName=50%*` matches names
+> starting `50%`. Only a `*` at a keyword's start or end is a wildcard. A filter of your own built on these patterns
+> passes `QKeyword.LikeEscape` to `EF.Functions.Like` too; without it, SQLite and SQL Server read the `\` as text and
+> such a keyword matches nothing. `QKeywordHelperOptions.EscapeLikeWildcards = false` leaves the client's wildcards
+> in the pattern.
 
 **Searching a few explicit columns** — for an entity that is *not* `IHasNormalizedContent`, `FilterQ` takes the field selectors and builds the predicate (each keyword must match at least one field, so `"acme 2024"` matches a row whose code carries one term and whose related shopper carries the other). Without this or a custom filter, `?q=` is silently ignored — startup says so.
 
@@ -1767,6 +1796,7 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
 3. **Owner with its own input DTO (on the controller, or through `UseMapping` for mapped endpoints — a controller app needs no `UseMapping`, and a mediator send names its DTO types itself)? Declare the collection on it:** `public ICollection<EntityAttachmentInputDto>? Attachments { get; set; }` (or your derived attachment input DTO). Without it the convention map drops the incoming collection on every save and the sync reads that as "attachments not sent" — adds, removes and reorders through the parent are silently ignored (200 OK, no error; the `/{objectId}/attachments` sub-routes still work, which masks it). Startup validation warns. It still warns about an owner whose attachments are written only through its attachment routes (`/{objectId}/files`, `/{objectId}/attachments`); when its input DTO leaves `Attachments` out on purpose, the warning can be ignored. Mirror on the read DTO with `ICollection<EntityAttachmentDto>?`.
 4. *(skip when the owner's endpoints are mapped — `MapEntityEndpoints()` serves these routes under the owner for the
    `int`-keyed link: [`entities.patterns.md`](./entities.patterns.md) § Mapped entity endpoints)* Create a controller inheriting `EntityAttachmentControllerBase<TAttachment>` — **name it after the attachment type** (`ProductAttachmentController` or `ProductAttachmentsController` for a `ProductAttachment`; any other name makes `Uri` unresolvable, see 7) and set the class route to the **owner base path** — the same route as the owner's controller, e.g. `[Route("products")]` (resource-relative — see the route-prefix note in §Step 13). The base controller appends the sub-routes `{objectId}/attachments`, `attachments/{id}`, `{objectId}/files`, ….
+   ⚠️ Serve files through these owner-scoped routes. `AttachmentControllerBase` is not an alternative to them: its shared routes (`GET`/`PUT attachments/{id}`, `POST attachments`) reach a file by its sequential **attachment** id, whichever owner links it, past every owner and link scope. Every request goes through its `protected virtual Task<bool> CanAccess(Attachment attachment, AttachmentAccess access)` (`Read`, `Replace`, `Create`), asked with the row before any content is read; it refuses every request unless overridden (the first refusal logs a warning naming it), and `false` answers `404` (`403` on `POST`), as for a missing id. Supply the app's rule in an override that checks the file's owners: `FindLinks(attachment.Id)` lists the links naming the file (needs `ConfigureTypedAttachmentService(db => [db.ProductAttachments.ToDescriptor<Product>()])` after `WithAttachments`), read past every filter, so check each `ObjectId` through the owner's own entity service, and refuse on an empty list (a new file, an unlinked file, an unlisted link type). `Replace` changes the file for every link that names it and runs no link or owner validator: allow it only when the caller may write to every owner, else answer `Read` alone. An app that serves every file to every caller overrides it to answer `true`. Startup validation warns for a subclass without the override. (Docs: Entity Attachments → The shared attachment routes, with the example rule.)
 5. Add `DbSet<Attachment>` and `DbSet<TAttachment>` to the DbContext and map **both** relationships in
    `OnModelCreating`. ⚠️ The owner side is the one EF cannot infer — `ObjectId` is not a conventional FK name, so
    left out it gets a shadow `ProductId`, every link row is saved orphaned, the owner's `Attachments` loads empty
@@ -1784,7 +1814,7 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
    - Removing a link, or giving it a new attachment, deletes the attachment it leaves, with its file, unless another link of the same type still names it (a new link may name an attachment its owner links already; a link of another owner type does not count, so an attachment several owner types link is deleted all the same). `e.HasAttachments<…>(x => x.Attachments, a => a.HasStrictRelation = false)` keeps the attachments the owner's links leave on the owner's save; the link's own `DELETE` and a file replace still delete an attachment no other link names.
    - **Deleting the owner leaves its attachments, by design.** Its links go with it, but the `Attachment` rows and their files stay: an attachment can be linked from more than one entity, so the library does not decide that it is no longer needed. To delete them with the owner, mark them in its write service: *Deleting an owner's attachments with it* below.
    - A rule about the file (allowed types, a size cap) is a link validator: `e.HasAttachments<AppDbContext, Product, ProductAttachment>(x => x.Attachments, a => a.AddValidator<ProductAttachmentValidator>())`; the upload route runs only that one. Repeat it in the owner's validator (*A link rule belongs in the owner's validator too* below).
-7. *(web apps)* Call `options.UseAttachmentUris()` (before registering entities, on the **same** `UseEntities` options instance) and register `AddHttpContextAccessor()` so attachment DTOs resolve a `Uri`: a link to the owner's mapped download when `MapEntityEndpoints()` serves it, else to the attachment controller's `GetFile` action. The `Uri` takes the request's host, so behind a proxy (the SPA's dev server) add `app.UseForwardedHeaders(...)` with `XForwardedHost | XForwardedProto`, or it names the API's own origin (`entities.setup` → P3).
+7. *(web apps)* Call `options.UseAttachmentUris()` (before registering entities, on the **same** `UseEntities` options instance) and register `AddHttpContextAccessor()` so attachment DTOs resolve a `Uri`: a link to the owner's mapped download when `MapEntityEndpoints()` serves it, else to the attachment controller's `GetFile` action. The `Uri` takes the request's scheme and host, so behind a proxy (the SPA's dev server) add `app.UseForwardedHeaders(...)` with `XForwardedHost | XForwardedProto`, trusting only that proxy, or it names the API's own origin (`entities.setup` → P3). The host is the request's `Host` header, which the client writes: set `AllowedHosts` to the app's own host names, or give the links a fixed base with `options.UseAttachmentUris(new Uri("https://api.example.com"))` (scheme, host and base path), which no request changes.
 
 > **Deleting an owner's attachments with it.** Not in a reactor: it runs after the commit, when the links are
 > gone, and its change carries no navigations. Override `RemoveItem` on the owner's write service — it runs once the
@@ -2179,7 +2209,7 @@ Registered by `options.UseDefaults()`; can also be registered manually.
 
 | Class | Applies to | Filters on |
 |---|---|---|
-| `FilterIdsQueryBuilder` | All entities | `Id`, `Ids`, `Exclude` |
+| `FilterIdsQueryBuilder` | All entities | `Id`, `Ids`, `Exclude` — the lookup by id of every route by id rests on it |
 | `FilterArchivablesQueryBuilder` | `IArchivable` | `Archived` — `null` falls back to `EntityQueryOptions.DefaultArchivedFilter` (`Excluded`). Translates the **opt-ins** only; hiding archived rows is the archived query filter (auto-wired by `UseDefaults()`) |
 | `FilterHasCreatedQueryBuilder` | `IHasCreated` | `MinCreated`, `MaxCreated` (interpreted as UTC) |
 | `FilterHasLastModifiedQueryBuilder` | `IHasLastModified` | `MinLastModified`, `MaxLastModified` (interpreted as UTC) |

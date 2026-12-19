@@ -57,14 +57,7 @@ SET GLOBAL log_bin_trust_function_creators = 0;
             {
                 await createTmpDbConnection.ExecuteAsync($"CREATE SCHEMA {tmpDatabaseName};");
             }
-            var queryDbSettings = dbSettings.Clone<MySqlSettings>();
-            queryDbSettings.DatabaseName = tmpDatabaseName;
-            var connectionString = queryDbSettings.BuildConnectionString(
-                new("SslMode", "None"),
-                new("Allow User Variables", "true"),
-                new("Convert Zero Datetime", "True")
-            );
-            await using var dbConnection = new MySqlConnection(connectionString);
+            await using var dbConnection = new MySqlConnection(QueryConnectionString(dbSettings, tmpDatabaseName));
             await dbConnection.OpenAsync();
 
             await dbConnection.ExecuteAsync(PrefixSQL);
@@ -131,6 +124,23 @@ delimiter;";
         }
 
         return new Result(output.ToString(), failed.ToString());
+    }
+
+    /// <summary>
+    /// The connection the queries run on: the configured one, its TLS settings included, on the temporary database. A
+    /// dump's statements run on it, so it never lets them read files of this machine (<c>LOAD DATA LOCAL INFILE</c>),
+    /// whatever the configured connection allows: <c>Allow Load Local Infile</c> is false. The other two options it
+    /// adds change how values are read, not what a statement may reach.
+    /// </summary>
+    internal static string QueryConnectionString(MySqlSettings dbSettings, string databaseName)
+    {
+        var queryDbSettings = dbSettings.Clone<MySqlSettings>();
+        queryDbSettings.DatabaseName = databaseName;
+        return queryDbSettings.BuildConnectionString(
+            new("Allow User Variables", "true"),
+            new("Convert Zero Datetime", "True"),
+            new("Allow Load Local Infile", "false")
+        );
     }
 
     public string Cleanup(string sqlContent)

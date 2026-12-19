@@ -15,7 +15,10 @@
   `PasswordControllerBase<AppUser>(UserManager<AppUser>)`; `UserControllerBase<AppUser>(UserManager<AppUser>)`.
   **No `ISerializer`** — payloads use `System.Text.Json` internally.
 - **Minimal APIs:** no endpoint mapper. `AccountSignInService<TUser>` (`…Web.Services`, register it scoped) holds
-  what `AccountControllerBase` decides: `CanSignIn`, `CreateSuccessResponse`, `TokenClaims`, `CreateFailedResponse`.
+  what `AccountControllerBase` decides: `CanSignIn`, `CreateSuccessResponse` (after a checked credential only: it
+  begins a refresh-token family), `CreateRenewalResponse(User, claimsResolver)` (a renewal from a still-valid
+  bearer; null → `401`),
+  `TokenClaims`, `CreateFailedResponse`.
 - **Required services:** `AddIdentityCore<AppUser>().AddEntityFrameworkStores<TCtx>().AddSignInManager().AddDefaultTokenProviders()`,
   `AddJwtAuthentication(…)` (for `ITokenHelper`), and an `IEmailSender` (recover/confirm email).
   **`IEmailSender` is `Microsoft.AspNetCore.Identity.UI.Services.IEmailSender`** (a Microsoft type, not
@@ -24,7 +27,8 @@
   `Regira.Office` → `office.mail.instructions` → *ASP.NET Identity Integration*.
 - **Mailed links go only to allowed origins:** bind `AccountEmailOptions`
   (`Regira.Security.Authentication.Web.Models`) from `Authentication:AccountEmails`, validated on start, with
-  `AllowedOrigins` = the SPA's origin and the app's `SiteName`. A `siteUrl` / `confirmEmailUrl` on another origin
+  `AllowedOrigins` = the SPA's origin, `AllowedPages` = its reset and confirm pages (with any listed, a link opens
+  only those), and the app's `SiteName`. A `siteUrl` / `confirmEmailUrl` on another origin
   answers `400`; **with none listed, `recover` throws** (500). An override, or a minimal-API endpoint, that mails a link of
   its own checks the page with `AccountLinks.FindAllowedPage` — `security.instructions` → *Pre-built Auth
   Controllers* (*An endpoint of your own that mails a token link*).
@@ -41,17 +45,26 @@
   that is not a configured audience is refused before the user is looked up. A sign-in action of your own checks it with
   `IsAllowedAudience(clientApp)` (also on `AccountSignInService<TUser>`).
 - **Guarded only if you enforce it:** the bases carry no `[Authorize]` — `MapControllers().RequireAuthorization()`.
-  Without it `POST users` creates an account for any caller; the signed-in routes answer `401` themselves.
+  Without it an action a subclass adds is open to anyone; `POST users` still refuses a caller without a user unless
+  an override of `Create` is marked `[AllowAnonymous]` (open sign-up), and admits any signed-in user until
+  `CanCreateUser()` is overridden (a role check, `403`). The signed-in routes answer `401` themselves.
   `[AllowAnonymous]`: `POST auth`, **`POST auth/refresh-token`**, `auth/password/recover`, `auth/password/reset`,
   `users/confirm-email`.
-- **`POST auth/password` guards the current password like a sign-in:** a wrong one counts toward lockout, and a
+- **A locked-out account answers `POST auth` as a wrong password does** (`isLockedOut: false`); override
+  `RevealsLockout => true` to tell the client, at the cost of telling any caller the name exists. `reset` and
+  `confirm-email` answer a token for an unknown name as a wrong token (`InvalidToken`).
+- **`POST auth/password` acts on the token's user id (`sub`), not its name, and guards the current password like a sign-in:** a wrong one counts toward lockout, and a
   locked-out account answers `400` with the error `UserLockedOut`. `PasswordControllerBase` has the same
   `IsBlocked` / `OnPasswordRejected` virtuals as `AccountControllerBase`. A change or reset revokes refresh tokens;
   issued access tokens stay valid until they expire.
 - **Input limits:** user name 256, password 1024, URL 2048, token 4096 characters (`400`); a body over 16 KB
   answers `413`.
 - **⚠️ `auth/refresh` ≠ `auth/refresh-token`.** `auth/refresh` needs a **still-valid** bearer token, so it cannot
-  renew an expired one — it is for picking up role changes mid-session. `auth/refresh-token` is anonymous (the
+  renew an expired one — it is for picking up role changes mid-session. With refresh tokens registered it renews
+  only while the family's newest refresh token is active (no refresh token, `expiresAt` no later than that token,
+  `401` once the family is revoked or the token expired; a client that never rotates is signed out after `LifeSpan`).
+  An override of `Refresh` calls the protected `CreateRenewalResponse()`, never `CreateSuccessResponse` (a new family
+  each call). `auth/refresh-token` is anonymous (the
   refresh token **is** the credential, so **rate-limit it**) and answers `404` unless `.AddRefreshTokens()` was
   called. With refresh tokens registered, `POST auth` also returns `refreshToken` + `expiresAt`; without them the
   response body is unchanged.

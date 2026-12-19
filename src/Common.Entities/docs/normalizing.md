@@ -78,25 +78,33 @@ it's clearer and easier to test.
 
 - Use `IQKeywordHelper` to normalize search keywords
 - Use same `INormalizer` for saving and filtering (by default)
+- Every keyword has to match: `FilterHasNormalizedContentQueryBuilder` parses `Q` with `IQKeywordHelper.Parse` and
+  filters with `FilterQ`, which requires a `LIKE` on `NormalizedContent` per keyword in one predicate
 
-Sample from `FilterHasNormalizedContentQueryBuilder`
+### Keyword limits
+
+A search text takes at most **32 keywords** and **1,000 characters**. `IQKeywordHelper.Parse` refuses a longer one with
+`EntityInputException`, which the list and search endpoints and the controller bases answer with a 400 whose error is
+keyed `Q`, for any text the helper parses, and carries the limit as `max`. Each keyword adds a predicate to the query,
+and the limits keep that query bounded. A value of zero or below refuses every search, and `int.MaxValue` lifts a
+limit.
+
+Raise the limits on the registered helper, after `UseDefaults()`:
 
 <!-- no-compile -->
 ```csharp
-    public IQueryable<IHasNormalizedContent> Build(IQueryable<IHasNormalizedContent> query, ISearchObject<TKey>? so)
-    {
-        if (!string.IsNullOrWhiteSpace(so?.Q))
-        {
-            var keywords = qHelper.Parse(so.Q);
-            foreach (var q in keywords)
-            {
-                query = query.Where(x => EF.Functions.Like(x.NormalizedContent, q.QW));
-            }
-        }
-
-        return query;
-    }
+services.UseEntities<AppDbContext>(o =>
+{
+    o.UseDefaults();
+    o.AddDefaultQKeywordHelper(new QKeywordHelperOptions { MaxKeywords = 64, MaxLength = 2000 });
+});
 ```
+
+`FilterQ`, `FilterTitle` and `FilterNormalizedTitle` combine the keywords into one predicate whose depth grows with
+log2 of their count. The database's SQL parser has a limit of its own (SQLite refuses an expression nested deeper than
+1,000), so a raised limit stays well below it. Filter keywords through one of these extensions in a filter of your own,
+not with a `Where` per keyword: each `Where` deepens the query, and a request may carry 32 search objects with 32
+keywords each.
 
 ## Architecture
 

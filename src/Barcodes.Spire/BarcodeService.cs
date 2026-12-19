@@ -14,6 +14,8 @@ public class BarcodeService : IBarcodeService
 {
     public Task<BarcodeReadResult?> Read(IImageFile imageBytes, BarcodeFormat? format = null, CancellationToken cancellationToken = default)
     {
+        // Spire decodes the whole image: its header's size is held to ImageLimits.MaxPixels first
+        Regira.Media.Drawing.Utilities.ImageHeaderUtility.EnsureWithinLimit(imageBytes.GetBytes(), nameof(imageBytes));
         using var imgStream = imageBytes.GetStream();
         if (!format.HasValue)
         {
@@ -36,6 +38,8 @@ public class BarcodeService : IBarcodeService
 
     public Task<IImageFile> Create(BarcodeInput input, CancellationToken cancellationToken = default)
     {
+        // the library sizes its bitmap from the input: held to ImageLimits.MaxPixels before it allocates
+        Regira.Media.Drawing.Utilities.ImageLimits.EnsureWithinLimit(input.Size, nameof(input));
         var settings = new BarcodeSettings
         {
             Data = input.Content,

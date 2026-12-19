@@ -15,7 +15,9 @@ public static class EntityControllerValidationExtensions
     /// controllers' DTOs to the checks that judge DTOs (<see cref="ControllerDtoShapeSource"/>) — and the same for the
     /// mapped entity endpoints (<c>MapEntityEndpoints()</c>): what they mapped, their DTOs and attachment downloads without
     /// <c>UseAttachmentUris()</c>. It also warns for a handler override registered for a type list neither surface sends
-    /// (<see cref="EntityRequestHandlerValidator"/>). Also registered automatically by <c>UseEntities()</c>.
+    /// (<see cref="EntityRequestHandlerValidator"/>), for an entity served as its own DTO (<see cref="EntityAsDtoValidator"/>),
+    /// and for an <c>AttachmentControllerBase</c> subclass that supplies no access rule, so it refuses every request (<see cref="AttachmentAccessValidator"/>).
+    /// Also registered automatically by <c>UseEntities()</c>.
     /// Runs in Development by default.
     /// </summary>
     public static EntityServiceCollectionOptions ValidateEntityControllers(this EntityServiceCollectionOptions options)
@@ -34,6 +36,8 @@ public static class EntityControllerValidationExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, EntityEndpointValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityDtoShapeSource, EntityEndpointDtoShapeSource>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, EntityRequestHandlerValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, EntityAsDtoValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, AttachmentAccessValidator>());
         return services;
     }
 }

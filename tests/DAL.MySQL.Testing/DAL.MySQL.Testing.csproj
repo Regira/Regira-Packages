@@ -14,6 +14,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageReference Include="NUnit" Version="5.0.0" />
     <PackageReference Include="NUnit3TestAdapter" Version="6.4.0" />
+    <PackageReference Include="Testcontainers.MySql" Version="4.17.0" />
     <PackageReference Include="NUnit.Analyzers" Version="4.15.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -25,5 +26,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\DAL.MySQL\DAL.MySQL.csproj" />
+    <!-- the keyword patterns of Regira.Entities, checked against MySQL's LIKE in MySqlLikeEscapeTests -->
+    <ProjectReference Include="..\..\src\Common.Entities\Common.Entities.csproj" />
+    <ProjectReference Include="..\..\src\DAL.MySQL.MySqlBackup\DAL.MySQL.MySqlBackup.csproj" />
   </ItemGroup>
 </Project>

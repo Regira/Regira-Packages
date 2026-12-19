@@ -17,7 +17,8 @@ most common source of a missing `using`.
 | `Regira.IO.Storage.Abstractions` | `IFileService`, `ITextFileService`, `IFileProcessor`, `FileEntryTypes` |
 | `Regira.IO.Storage` | `FileSearchObject`, `StoredFileInfo`, `DefaultTextFileService` |
 | `Regira.IO.Abstractions` | `IMemoryFile`, `IBinaryFile`, `IMemoryBytesFile`, `IMemoryStreamFile` — assembly **`Regira.Common`** |
-| `Regira.IO.Models` | `BinaryFileItem` (the concrete `IBinaryFile`) — assembly **`Regira.Common`** |
+| `Regira.IO.Models` | `BinaryFileItem` (the concrete `IBinaryFile`; its `Path`, and the interfaces', is left out of System.Text.Json only: form and query binding, Newtonsoft.Json and `XmlSerializer` still fill it, so bind a DTO of your own from those) — assembly **`Regira.Common`** |
+| `Regira.IO.Utilities` | `SafeFileNames` (`ToRelativePath`, `ToFileName`), `ContentTypeUtility`, `FileUtility` — assembly **`Regira.Common`** |
 | `Regira.IO.Extensions` | `MemoryFileExtensions`, `BinaryFileExtensions` — `GetBytes()`, `GetStream()`, `HasPath()`; assembly **`Regira.Common`** |
 | `Regira.IO.Storage.Utilities` | `FileDataSource`, `BinaryFileCollectionExtensions` |
 | `Regira.IO.Storage.Helpers` | `FileProcessor`, `FileNameHelper` (and its nested `FileNameHelper.Options`), `ExportHelper`, `IExportHelper`, `OnExistsAction` |

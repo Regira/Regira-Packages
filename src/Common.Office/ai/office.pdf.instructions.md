@@ -58,7 +58,7 @@ dotnet add package Regira.Office.PDF.PockyBum522
 | `PDF.Puppeteer` | PuppeteerSharp | ✓ full | — | — | — | **Downloads Chromium on first use** (`BrowserFetcher().DownloadAsync()`) — needs network + disk at runtime, or a pre-seeded cache |
 | `PDF.MsPlaywright` | Microsoft.Playwright | ✓ full | — | — | — | **Installs its browser on first use** — same constraint; the install is guarded by a process-wide lock, so the first request pays for it |
 | `PDF.Gotenberg` | Gotenberg server (Chromium) | ✓ full | — | — | — | **Needs a running Gotenberg server** (`gotenberg/gotenberg:8`); no browser in the application and nothing downloaded at run time |
-| `PDF.PdfPig` | PdfPig + PDFtoImage | — | — | merge, split, img↔pdf, text | — | PdfPig is fully managed; page images render through PDFtoImage over PDFium, which ships native binaries for Windows, Linux and macOS (x64 and arm64). On Linux it carries SkiaSharp's dependency-free native library; an application that adds `SkiaSharp.NativeAssets.Linux` itself gets that one instead, which needs `libfontconfig1` |
+| `PDF.PdfPig` | PdfPig + PDFtoImage | — | — | merge, split, img↔pdf, text | — | PdfPig is fully managed; page images render through PDFtoImage over PDFium, which ships native binaries for Windows, Linux and macOS (x64 and arm64). On Linux it carries SkiaSharp's dependency-free native library; an application that adds `SkiaSharp.NativeAssets.Linux` itself gets that one instead, which needs `libfontconfig1`. PDFium is not thread-safe: PdfPig and DocNET call it under one lock, `PdfiumLock.Sync` (`Regira.Office.PDF.Utilities`), which the host's own PDFtoImage or Docnet.Core calls take too |
 | `PDF.DocNET` | Docnet.Core | — | — | merge, split, img↔pdf, text | — | **Deprecated.** Docnet.Core has had no release since 2.6.0 (2023) and bundles a PDFium build from 2022, which parses every PDF it is given — a risk for uploaded files. Takes fixes for crashes, data loss and security holes only. Managed wrapper over a native library — the RID must be one `Docnet.Core` ships binaries for |
 | `PDF.MiniPdf` | MiniPdf | — | ✓ docx, xlsx, pptx | — | — | Managed and in-process: no Office, server or browser. MiniPdf lays documents out itself, so a complex layout comes out less faithful than through LibreOffice or Word. Reported to render reliably: tables (cell shading included) and paragraphs of one run; paragraph shading, paragraph borders and paragraphs mixing runs can land off — build bands and columns as tables. Text renders in the host's system fonts — on a host with few (a container), register TrueType fonts once at startup with `MiniSoftware.MiniPdf.RegisterFont`, a registration for the whole process |
 | `PDF.Spire` | FreeSpire.PDF | — | — | merge, split, img, text | ✓ | The **free** edition: loading or creating a PDF of more than **ten pages** throws (a merge whose result passes ten included), and `ToImages` renders only the first **three** pages, returning blank images for the rest |
@@ -94,9 +94,20 @@ dotnet add package Regira.Office.PDF.PockyBum522
   `<!DOCTYPE>`, `<html>`, `<head>` and `<body>` do not belong in it; a fragment works on every backend.
 - CSS background colours and images are left out, as a printer would, and no `HtmlInput` setting turns them on:
   draw a coloured band with a border, inline SVG or an `<img>`.
-- Chromium fetches every URL the HTML names (images, frames, stylesheets, scripts) from the host it runs on, internal
-  addresses and cloud metadata (`169.254.169.254`) included. Convert HTML built from user input only once its URLs are
-  removed or allow-listed, or on a host whose outbound network is restricted.
+- Playwright and Puppeteer run no script and the browser connects nowhere by default: only `data:` URLs load, so
+  give the HTML inline styles and `data:` images; a render over 30 seconds, the browser's start included, throws
+  `TimeoutException`; a page that navigates itself to an address not allowed throws `InvalidOperationException`.
+  `PlaywrightPdfConfig` / `PuppeteerPdfConfig` (`EnableJavaScript`, `AllowRequest`, `Timeout`) open it up for HTML
+  the application trusts; allow by scheme and host, never every URL. Every connection the browser makes goes
+  through a proxy on 127.0.0.1 that asks `AllowRequest`: `http:` by full URL, each redirect hop again; `https:` and
+  `wss:` by host and port, asked as `https://host:port/`. An allowed name is trusted with what it resolves to (no
+  address is refused after the lookup: allow only names the application controls), and Playwright fetches an
+  allowed page request itself, outside the proxy. With script on, fetches, WebSockets, opened windows, posted
+  forms and WebRTC are held to the same rule. `PlaywrightPdfConfig.ChromiumSandbox` (off, as Playwright has it)
+  turns Chromium's sandbox on: recommended wherever the system supports it (Windows; Linux as non-root with user
+  namespaces; containers as non-root with a seccomp profile that allows them). SelectPdf runs no
+  script and reads no file by default but fetches every web URL, and Gotenberg is restricted by its server's flags:
+  for those, remove or allow-list the URLs of HTML built from user input, or restrict the host's outbound network.
 - Playwright and Puppeteer start a browser for each `Create`: one to three seconds per PDF. Gotenberg keeps Chromium
   running in its container: a one-page PDF takes about a tenth of a second once the server is warm.
 
@@ -110,7 +121,8 @@ dotnet add package Regira.Office.PDF.PockyBum522
   `file:` rule. HTML that needs nothing from the network takes `--chromium-deny-list=^(https?://|file:(?!//\/tmp/)).*`.
   For HTML built from user input, also start the server with `--chromium-deny-private-ips`, which refuses every URL
   whose host resolves to a loopback, private or link-local address, cloud metadata included; a `--chromium-allow-list`
-  match bypasses that check. Then restrict the container's outbound network. A refused page answers `403`; a refused
+  match bypasses that check (in the current `gotenberg/gotenberg:8` image, 8.40; an older image does not start with
+  it). Then restrict the container's outbound network. A refused page answers `403`; a refused
   image, frame or stylesheet is left out of the PDF. A pattern such as `^(?!data:).*` also refuses the page Gotenberg
   loads itself, so every conversion answers `403`.
 - A refused request throws `HttpRequestException` carrying the status code and Gotenberg's message: `400` for
@@ -236,7 +248,8 @@ Task<IMemoryFile?>       ImagesToPdf(ImagesInput input, CancellationToken cancel
 
 `ToImages` returns an image per page (for one page, split it off first: `office.pdf.examples` → *Preview the first page*), fitted to `PdfToImagesOptions.Size` either way round — the page's shorter side
 to the smaller dimension, its longer side to the larger — keeping the page's aspect ratio; without options it takes
-`PdfDefaults.ImageSize` (1080 × 1920) and `PdfDefaults.ImageFormat` (JPEG). `ImagesToPdf` without images returns
+`PdfDefaults.ImageSize` (1080 × 1920) and `PdfDefaults.ImageFormat` (JPEG). A `Size` past `ImageLimits.MaxPixels` (`Regira.Media.Drawing.Utilities`, 256 megapixels by default) throws `ArgumentException` before a page is rendered; the
+limit bounds one page, so cap the page count of a PDF from outside too. `ImagesToPdf` without images returns
 `null`. `PdfClient` (`Regira.Office.Clients`) posts the images only, so the Office API lays them out on its defaults: an
 `ImagesInput` with another `Format`, `Orientation` or `Margins` throws `NotSupportedException`.
 
@@ -318,9 +331,10 @@ the package's parts, not from the file name or content type. Every visible sheet
 *Scale to Fit*, width 1 page), columns past the page width print on further pages, and the sheet name is not printed.
 For a wide sheet, use `Orientation = PageOrientation.Landscape`, fewer or narrower columns, or a `.docx` table.
 
-MiniPdf sets no size limit: each part is read whole into memory, so a small file whose compressed parts expand to
-gigabytes exhausts the process's memory. For uploads, cap the file's size and the summed `Length` and count of its zip
-entries before converting.
+A document is a zip package: before converting, `PdfService` reads it through once, held to `ArchiveLimits`
+(`Regira.IO.Compression`, `ArchiveLimits.InMemory` unless given: 10,000 entries, 1 GiB a part, 512 MiB in all, at
+most 100 times the compressed size for a part past 1 MiB and for the package as a whole, no parts sharing bytes), and throws `InvalidDataException` naming the limit past one. `new PdfService(limits)` takes others.
+MiniPdf then reads each part whole into memory, so cap the file's size for uploads too.
 
 ### `PdfSplitRange`
 

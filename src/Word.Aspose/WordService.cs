@@ -43,10 +43,13 @@ public class WordService : IWordService
 {
     private static readonly Regex ParamRegex = new("{{ *[a-zA-Z0-9._]+ *}}");
 
+    private readonly ResourceGuard _resources;
+
     public WordService(AsposeWordConfig? config = null)
     {
         // Must run before any other Aspose.Words type is used, or the output is evaluation output.
         AsposeLicense.Register(config);
+        _resources = new ResourceGuard(config?.AllowHtmlResource);
     }
 
 
@@ -126,7 +129,10 @@ public class WordService : IWordService
 
 
     protected internal IMemoryFile ToMemoryFile(Document doc, SaveFormat format = SaveFormat.Docx)
-        => doc.ToStream(format).ToMemoryFile(format == SaveFormat.Doc ? ContentTypes.DOC : ContentTypes.DOCX);
+    {
+        _resources.RemoveRefusedLinks(doc);
+        return doc.ToStream(format).ToMemoryFile(format == SaveFormat.Doc ? ContentTypes.DOC : ContentTypes.DOCX);
+    }
 
     protected internal Task<Document> MergeDocuments(IEnumerable<WordTemplateInput> inputs)
     {
@@ -162,6 +168,10 @@ public class WordService : IWordService
             previousIsPadded = input.Options?.EnforceEvenAmountOfPages == true;
         }
 
+        if (doc != null)
+        {
+            _resources.RemoveRefusedLinks(doc);
+        }
         return Task.FromResult(doc ?? NewDocument());
     }
 
@@ -220,7 +230,9 @@ public class WordService : IWordService
                 !hadEvenPages && pageSetup.OddAndEvenPagesHeaderFooter);
         }
 
-        return ProcessInputOptions(doc, input.Options, fontReference ?? reference);
+        doc = ProcessInputOptions(doc, input.Options, fontReference ?? reference);
+        _resources.RemoveRefusedLinks(doc);
+        return doc;
     }
 
     /// <summary>
@@ -254,12 +266,14 @@ public class WordService : IWordService
             return NewDocument();
         }
 
-        // the format, ODT included, is detected from the content
-        return new Document(stream);
+        // the format, ODT and HTML included, is detected from the content; what the document names outside itself
+        // is read only as the guard allows, at this load and every later one
+        return _resources.Attach(new Document(stream, _resources.LoadOptions()));
     }
 
     protected internal Stream ConvertDocument(Document doc, ConversionOptions options)
     {
+        _resources.RemoveRefusedLinks(doc);
         if (options.Settings != null)
         {
             ApplyDocumentSettings(doc, options);
@@ -451,7 +465,7 @@ public class WordService : IWordService
             var keyPattern = new Regex($"{{{{ *{Regex.Escape(parameterKey)} *}}}}", RegexOptions.IgnoreCase);
             if (parameterKey.StartsWith("html_", StringComparison.InvariantCultureIgnoreCase))
             {
-                doc.FindParagraphs(keyPattern).FirstOrDefault()?.InjectHtml(parameterValue);
+                doc.FindParagraphs(keyPattern).FirstOrDefault()?.InjectHtml(parameterValue, _resources);
             }
             else
             {
@@ -639,7 +653,7 @@ public class WordService : IWordService
     /// </summary>
     protected internal Document NewDocument()
     {
-        var doc = new Document();
+        var doc = _resources.Attach(new Document());
         SetPageSetup(doc.FirstSection.PageSetup, RegiraPageSize.A4, RegiraPageOrientation.Portrait);
         return doc;
     }

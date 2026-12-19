@@ -10,6 +10,7 @@ using Regira.Entities.DependencyInjection.Extensions;
 using Regira.Entities.DependencyInjection.Preppers;
 using Regira.Entities.DependencyInjection.ServiceCollections;
 using Regira.Entities.DependencyInjection.ServiceCollections.Abstractions;
+using Regira.Entities.EFcore.Extensions;
 using Regira.Entities.EFcore.Primers.Abstractions;
 using Regira.Entities.Normalizing.Abstractions;
 using Regira.Entities.Preppers.Abstractions;
@@ -307,14 +308,9 @@ public class ProjectFilteredQueryBuilder(IQKeywordHelper qHelper) : IFilteredQue
                 query = query.Where(x => so.IsRoot.Value == !x.ParentEntities!.Any());
             if (!string.IsNullOrEmpty(so.Code))
                 query = query.Where(x => x.Code != null && x.Code.Contains(so.Code));
+            // every keyword in one predicate: a word of the title, or a LIKE pattern when it carries a wildcard
             if (!string.IsNullOrWhiteSpace(so.Title))
-                query = qHelper.Parse(so.Title)
-                    .Aggregate(
-                        query,
-                        (current, keyword) => keyword.HasWildcard
-                            ? current.Where(x => EF.Functions.Like(x.NormalizedTitle, keyword.Q))
-                            : current.Where(x => x.NormalizedTitle == keyword.Normalized)
-                    );
+                query = query.FilterNormalizedTitle(qHelper.Parse(so.Title));
             if (so.MinEndDate.HasValue)
                 query = query.Where(x => x.EndDate >= so.MinEndDate.Value);
             if (so.MaxEndDate.HasValue)

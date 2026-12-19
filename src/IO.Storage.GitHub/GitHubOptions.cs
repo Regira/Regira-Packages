@@ -4,7 +4,6 @@ public class GitHubOptions
 {
     /// <summary>
     /// The URI of the GitHub repository where content will be stored, in the format "https://api.github.com/repos/{owner}/{repo}". This is required and must be a valid GitHub API endpoint for repository contents.
-    /// Owner and repo are cased as GitHub spells them: another casing turns the identifiers <c>List</c> returns into full URLs that <c>Contained</c> refuses.
     /// </summary>
     public string Uri { get; set; } = null!;
     /// <summary>
@@ -16,7 +15,8 @@ public class GitHubOptions
     /// </summary>
     public string? UserAgent { get; set; }
     /// <summary>
-    /// Optional branch name to use when saving content. If not specified, the default branch (usually "main") will be used.
+    /// The branch <c>Save</c>, <c>Move</c> and <c>Delete</c> commit to ("main" by default). Reads take the repository's
+    /// default branch; <c>GitHubService.WithRef</c> reads and writes another ref.
     /// </summary>
     public string Branch { get; set; } = "main";
     /// <summary>
@@ -32,4 +32,12 @@ public class GitHubOptions
     /// Without the check a request follows the identifier's dot segments, out of the content path and up to the API's root.
     /// </summary>
     public bool Contained { get; set; } = true;
+    /// <summary>
+    /// Lets a read name the branch, tag or commit it reads from at the end of its identifier, as <c>?ref={ref}</c>
+    /// (default <c>false</c>): <c>Exists</c>, <c>GetBytes</c>, <c>GetStream</c>, <c>GetInfo</c> and a <c>List</c> folder,
+    /// whose file and folder identifiers then carry the same <c>?ref=</c>, the ref escaped (<c>?ref=feature%2Fx</c>). Any ref the token can read is then open to whoever chooses the
+    /// identifier, history included. Writes never take a ref from an identifier.
+    /// Off, an identifier holding a <c>?</c> is refused with <see cref="UnauthorizedAccessException"/> before any request.
+    /// </summary>
+    public bool AllowRefInIdentifier { get; set; }
 }

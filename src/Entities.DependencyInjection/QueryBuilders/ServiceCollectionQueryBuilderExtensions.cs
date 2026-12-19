@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Regira.Entities.EFcore.QueryBuilders;
 using Regira.Entities.QueryBuilders.Abstractions;
 using Regira.Entities.Models;
@@ -81,12 +82,25 @@ public static class ServiceCollectionQueryBuilderExtensions
         where TSortBy : struct, Enum
         where TIncludes : struct, Enum
         where TImplementation : class, IQueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes>
-        => services.AddTransient<IQueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes>, TImplementation>();
+    {
+        // the implementation stays a type registration: the container picks its constructor and ValidateOnBuild checks it
+        services.TryAddTransient<TImplementation>();
+        return services.UseQueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes, TImplementation>(p => p.GetRequiredService<TImplementation>());
+    }
     public static IServiceCollection UseQueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes, TImplementation>(this IServiceCollection services, Func<IServiceProvider, TImplementation> factory)
         where TEntity : IEntity<TKey>
         where TSearchObject : ISearchObject<TKey>
         where TSortBy : struct, Enum
         where TIncludes : struct, Enum
         where TImplementation : class, IQueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes>
-        => services.AddTransient<IQueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes>>(factory);
+        => services.AddTransient<IQueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes>>(p =>
+        {
+            var queryBuilder = factory(p);
+            // a builder deriving from QueryBuilder reads the configured sort limit; one the factory gave options keeps them
+            if (queryBuilder is QueryBuilder<TEntity, TKey, TSearchObject, TSortBy, TIncludes> { QueryOptions: null } derived)
+            {
+                derived.QueryOptions = p.GetService<EntityQueryOptions>();
+            }
+            return queryBuilder;
+        });
 }

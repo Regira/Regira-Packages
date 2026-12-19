@@ -18,6 +18,12 @@ namespace Regira.Security.Authentication.Jwt.Services;
 /// </summary>
 public class RefreshTokenService(ITokenHelper tokenHelper, IRefreshTokenStore store, JwtTokenOptions jwtOptions, RefreshTokenOptions options) : IRefreshTokenService
 {
+    /// <summary>
+    /// The claim that ties an access token to the refresh-token family it was issued with (<c>sid</c>, the session id),
+    /// so <see cref="Renew"/> can renew it only while that family is live.
+    /// </summary>
+    public const string FamilyClaimType = "sid";
+
     public async Task<TokenPair> Issue(string userId, IEnumerable<Claim> claims, string? audience = null, CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
@@ -67,8 +73,9 @@ public class RefreshTokenService(ITokenHelper tokenHelper, IRefreshTokenStore st
 
         if (!options.Rotate)
         {
-            var accessToken = tokenHelper.Create(claims, record.Audience);
-            return new TokenPair(accessToken, now.AddSeconds(jwtOptions.LifeSpan), refreshToken, record.ExpiresAt);
+            // the one refresh token ends the session, so no access token it renews outlives it
+            var (accessToken, accessTokenExpiresAt) = CreateAccessToken(claims, record.Audience, record.FamilyId, Min(record.ExpiresAt, record.FamilyExpiresAt), now);
+            return new TokenPair(accessToken, accessTokenExpiresAt, refreshToken, record.ExpiresAt);
         }
 
         // Store the successor first, then claim the rotation with the test-and-set: of two concurrent refreshes exactly
@@ -97,6 +104,38 @@ public class RefreshTokenService(ITokenHelper tokenHelper, IRefreshTokenStore st
         return pair;
     }
 
+    public async Task<TokenPair?> Renew(string familyId, string userId, Func<string, Task<IEnumerable<Claim>?>> claimsResolver, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(familyId))
+        {
+            return null;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        // the newest token decides: an abandoned session ends when its refresh token does, on this route too
+        var record = await store.FindNewestUnrevokedInFamily(familyId, cancellationToken);
+        if (record == null || record.UserId != userId || !record.IsActive(now))
+        {
+            return null;
+        }
+
+        var claims = await claimsResolver(record.UserId);
+        if (claims == null)
+        {
+            // as a refresh does: the user is gone, locked out or disabled, and the session ends with it
+            await store.RevokeFamily(record.FamilyId, now, cancellationToken);
+            return null;
+        }
+        // read again: a family revoked while the claims were resolved renews nothing (a rotation meanwhile leaves a successor)
+        if (await store.FindNewestUnrevokedInFamily(familyId, cancellationToken) == null)
+        {
+            return null;
+        }
+
+        var (accessToken, accessTokenExpiresAt) = CreateAccessToken(claims, record.Audience, record.FamilyId, Min(record.ExpiresAt, record.FamilyExpiresAt), now);
+        return new TokenPair(accessToken, accessTokenExpiresAt);
+    }
+
     public async Task Revoke(string refreshToken, CancellationToken cancellationToken = default)
     {
         var record = await store.Find(ToKey(refreshToken), cancellationToken);
@@ -111,11 +150,10 @@ public class RefreshTokenService(ITokenHelper tokenHelper, IRefreshTokenStore st
 
     private async Task<TokenPair> IssuePair(string userId, IEnumerable<Claim> claims, string? audience, string familyId, DateTimeOffset familyExpiresAt, DateTimeOffset now, string refreshToken, CancellationToken cancellationToken)
     {
-        var claimList = claims.ToArray();
-        var accessToken = tokenHelper.Create(claimList, audience);
-
         // Never past the family's ceiling, or rotation would extend a chain indefinitely.
         var expiresAt = Min(now.AddSeconds(options.LifeSpan), familyExpiresAt);
+        // nor the access token past the refresh token it comes with, which is what auth/refresh renews it against
+        var (accessToken, accessTokenExpiresAt) = CreateAccessToken(claims, audience, familyId, expiresAt, now);
 
         await store.Store(new RefreshTokenRecord
         {
@@ -128,7 +166,21 @@ public class RefreshTokenService(ITokenHelper tokenHelper, IRefreshTokenStore st
             FamilyExpiresAt = familyExpiresAt
         }, cancellationToken);
 
-        return new TokenPair(accessToken, now.AddSeconds(jwtOptions.LifeSpan), refreshToken, expiresAt);
+        return new TokenPair(accessToken, accessTokenExpiresAt, refreshToken, expiresAt);
+    }
+
+    /// <summary>
+    /// An access token tied to its family by <see cref="FamilyClaimType"/> (which replaces a claim of that type the
+    /// claims carry), whose <c>exp</c> is no later than <paramref name="notAfter"/>: the family's absolute expiry, or
+    /// the refresh token's on a renewal. The remaining time is rounded down, with a minimum of one second; the token
+    /// lives for <see cref="JwtTokenOptions.LifeSpan"/> or that remaining time, whichever is shorter.
+    /// </summary>
+    private (string Token, DateTimeOffset ExpiresAt) CreateAccessToken(IEnumerable<Claim> claims, string? audience, string familyId, DateTimeOffset notAfter, DateTimeOffset now)
+    {
+        var claimList = claims.Where(claim => claim.Type != FamilyClaimType).Append(new Claim(FamilyClaimType, familyId)).ToArray();
+        var remaining = (int)Math.Clamp(Math.Floor((notAfter - now).TotalSeconds), 1, int.MaxValue);
+        var lifeSpan = jwtOptions.LifeSpan > 0 ? Math.Min(jwtOptions.LifeSpan, remaining) : remaining;
+        return (tokenHelper.Create(claimList, audience, lifeSpan), now.AddSeconds(lifeSpan));
     }
 
     private string CreateToken() => Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(options.TokenByteLength));

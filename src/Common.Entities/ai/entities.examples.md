@@ -987,12 +987,9 @@ public class ProductQueryBuilder(IQKeywordHelper qHelper) : FilteredQueryBuilder
 {
     public override IQueryable<Product> Build(IQueryable<Product> query, ProductSearchObject? so)
     {
+        // FilterQ requires every keyword in one predicate; a Where per keyword deepens the query with each one
         if (!string.IsNullOrWhiteSpace(so?.Q))
-        {
-            var keywords = qHelper.Parse(so.Q);
-            foreach (var keyword in keywords)
-                query = query.Where(x => EF.Functions.Like(x.NormalizedContent, keyword.QW));
-        }
+            query = query.FilterQ(qHelper.Parse(so.Q));
         return query;
     }
 }
@@ -1049,7 +1046,8 @@ services.UseEntities<WebshopDbContext>(options =>
 })
     // Per-entity override — fully replaces the global values for this entity:
     .For<Product>(e => e.SetPageSize(defaultPageSize: 25, maxPageSize: 100))
-    // Opt out entirely — this entity is never force-paged (omitted / pageSize <= 0 returns every row):
+    // No default — omitted / pageSize <= 0 returns up to EntityListOptions.DefaultMaxPageSize (1,000) rows;
+    // SetPageSize(maxPageSize: int.MaxValue) lets a request ask for every row:
     .For<Category>(e => e.SetPageSize());
 
 // Note: enforced by the ListQuery / SearchQuery the endpoints send, not by the service. A direct

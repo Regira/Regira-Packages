@@ -18,7 +18,7 @@ IFileService storage = config["Storage:Backend"] switch
                    Host               = config["Storage:SSH:Host"]!,
                    UserName           = config["Storage:SSH:Username"]!,
                    Password           = config["Storage:SSH:Password"],
-                   HostKeyFingerprint = config["Storage:SSH:HostKeyFingerprint"]   // SHA256:…, or any host key is accepted
+                   HostKeyFingerprint = config["Storage:SSH:HostKeyFingerprint"]   // SHA256:…; without it the communicator does not connect
                })),
     "share" => new NetworkFileService(new NetworkShareCommunicator(new NetworkFileSystemOptions
                {
@@ -117,7 +117,10 @@ public async Task<IMemoryFile> CreateZipExport(IFileService storage, string fold
 
 ## Example 5: Safe upload with a unique filename
 
-Avoid overwriting existing files by finding the next available name before saving.
+Avoid overwriting existing files by finding the next available name before saving. The client's file name is
+reduced to a file name first (`SafeFileNames.ToFileName`, `Regira.IO.Utilities`): its last segment, without control
+characters, marks that turn the text direction around, or characters a file name cannot hold, and with a `_` before a
+Windows device name (`CON`, `NUL`, `COM1`), so `../../web.config` is saved as `web.config` inside `folder`.
 
 <!-- no-compile -->
 ```csharp
@@ -125,7 +128,7 @@ public async Task<string> SafeUpload(
     IFileService storage, string folder, string filename, byte[] bytes)
 {
     var helper = new FileNameHelper(storage);
-    var path   = FileNameUtility.Combine(folder, filename);
+    var path   = FileNameUtility.Combine(folder, SafeFileNames.ToFileName(filename, "upload"));
     var safe   = await helper.NextAvailableFileName(path);
     return await storage.Save(safe, bytes);
 }

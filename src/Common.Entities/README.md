@@ -98,7 +98,11 @@ basic sample setup which whill register a `IEntityService` for Category, Product
 ```csharp
 builder.Services
     .UseRegira(LICENSE) // optional; see the licensing note below
-    .UseEntities<MyDbContext>(options => options.UseDefaults())
+    .UseEntities<MyDbContext>(options =>
+    {
+        options.UseDefaults();
+        options.UseMapsterMapping(); // the controllers map entities to DTOs (Regira.Entities.Mapping.Mapster)
+    })
     .For<Category>()
     .For<Product, int, ProductSearchObject>(item => {
         // inline configuration
@@ -120,18 +124,22 @@ builder.Services
         item.Related(c => c.OrderItems);
     });
 
-// controllers
+// controllers: an output and an input DTO per entity decide what a client reads and writes
 [ApiController, Route("categories")]
-public class CategoryController : EntityControllerBase<Category>;
+public class CategoryController : EntityControllerBase<Category, CategoryDto, CategoryInputDto>;
 [ApiController, Route("products")]
 public class ProductController : EntityControllerBase<Product, int, ProductSearchObject, ProductDto, ProductInputDto>;
 [ApiController, Route("orders")]
 public class OrderController : EntityControllerBase<Order, int, OrderSearchObject, OrderSortBy, OrderIncludes, OrderDto, OrderInputDto>;
 ```
 
+> **DTOs and authorization:** a controller base without DTOs (`EntityControllerBase<TEntity>`) returns every column of the entity and of what it includes, and its `POST`, `PUT`, `PATCH` and `save` set every column of the entity a client sends, and the generated endpoints are anonymous until the host requires authorization. See [Web Endpoints → Entity-typed controller bases](https://regira.github.io/Regira-Packages/src/Common.Entities/docs/web-endpoints.html#entity-typed-controller-bases) and [Notes](https://regira.github.io/Regira-Packages/src/Common.Entities/docs/web-endpoints.html#notes).
+
+> **Nested objects in a write:** a write saves its own entity and the navigations declared as written with it (`Related()`, the attachments, `[WriteNested]`). A nested object without a key elsewhere answers 400, and one with a key only sets the foreign key. See [Services → Write Operations](https://regira.github.io/Regira-Packages/src/Common.Entities/docs/services.html#write-operations).
+
 > **Licensing:** this package (`Regira.Entities`) is Apache-2.0 — the abstractions are free to reference anywhere. The implementation packages (`Regira.Entities.EFcore`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Mediator`, `Regira.Entities.Web`, the mapping and FluentValidation packages) carry the Regira Commercial License: free under the Community terms for individuals, open-source projects, education, non-profits and small organizations, and a plan for other organizations. Nothing is limited at runtime. Without a key that covers the release, Production logs a warning at startup and other environments an information line. Register a key with `services.UseRegira(configuration)` (reads `Regira:LicenseKeys`) **before** calling `UseEntities()`; keys and plans are at [regira.com/licensing](https://regira.com/licensing), and the [licensing overview](https://regira.github.io/Regira-Packages/licensing.html) has the details.
 
-> **Paging defaults:** set `options.DefaultPageSize` / `options.MaxPageSize` in the `UseEntities()` callback (or per entity with `e.SetPageSize(...)`) so List/Search endpoints page automatically instead of returning the full set. See [Web Endpoints → Paging](https://regira.github.io/Regira-Packages/src/Common.Entities/docs/web-endpoints.html#paging).
+> **Paging defaults:** set `options.DefaultPageSize` / `options.MaxPageSize` in the `UseEntities()` callback (or per entity with `e.SetPageSize(...)`) so List/Search endpoints page automatically; without a maximum, a request gets at most 1,000 rows. See [Web Endpoints → Paging](https://regira.github.io/Regira-Packages/src/Common.Entities/docs/web-endpoints.html#paging).
 
 > **AI-assisted setup:** connect the hosted Regira MCP server (`https://mcp.regira.com/mcp`) and your coding agent can search these docs, fetch examples, and scaffold entities end-to-end — see the [setup guide](https://regira.github.io/Regira-Packages/#using-regira-in-your-project).
 

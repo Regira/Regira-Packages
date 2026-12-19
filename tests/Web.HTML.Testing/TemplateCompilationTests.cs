@@ -75,7 +75,7 @@ public class TemplateCompilationTests
     {
         var model = new { Name = "<b>Alice</b>" };
         var template = $"<p>Hello @Model.Name</p><!-- {Guid.NewGuid():N} -->";
-        var plain = new Regira.Web.HTML.RazorEngineCore.RazorTemplateParser();
+        var plain = new Regira.Web.HTML.RazorEngineCore.RazorTemplateParser(new() { HtmlEncode = false });
         var encoding = new Regira.Web.HTML.RazorEngineCore.RazorTemplateParser(new() { HtmlEncode = true });
         await plain.Parse(Template, model);
         await encoding.Parse(Template, model);

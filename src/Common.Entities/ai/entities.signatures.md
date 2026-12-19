@@ -182,6 +182,22 @@ public interface IEntityReadService<TEntity, in TKey>
     Task<long> Count(object? so, CancellationToken token = default);
 }
 
+// Regira.Entities.Services — one row by key, through the service's filters (an app's row scope applies), without
+// related data; the default key and a missing or out-of-scope row → null. A row with another id (no id filter:
+// UseDefaults() / AddDefaultGlobalQueryFilters(), or a query builder ignoring Id), or two rows with the id (a query that
+// repeats a row) → InvalidOperationException, each with its own message.
+// A string key matches ignoring case and trailing spaces (SameKey), the match a case-insensitive collation that
+// ignores trailing spaces makes; an accent-insensitive match is not taken. Without an id filter the only row in scope
+// is taken for a requested string key that differs from it only in case or trailing spaces.
+public static class EntityRowLookup
+{
+    public static Task<TEntity?> FetchRow<TEntity, TKey>(this IEntityReadService<TEntity, TKey> service, TKey id,
+        ArchivedFilter? archived = null, CancellationToken token = default) where TEntity : class, IEntity<TKey>;
+    public static TEntity? Requested<TEntity, TKey>(TKey id, IEnumerable<TEntity> rows) where TEntity : class, IEntity<TKey>;
+    public static bool SameKey<TKey>(TKey stored, TKey requested);
+    public static bool IsNone<TKey>(TKey? id);
+}
+
 public interface IEntityReadService<TEntity, in TKey, in TSearchObject>
     : IEntityReadService<TEntity, TKey>
     where TSearchObject : class, ISearchObject<TKey>, new()
@@ -243,7 +259,15 @@ public class EntityWriteService<TContext, TEntity, TKey>(
     public EntityWriteService(TContext dbContext, IEntityReadService<TEntity, TKey> readService,
         IEnumerable<IEntityPrepper> preppers, ILoggerFactory? loggerFactory = null);
 
-    // Add / Modify: PrepareItem, then ValidateItem, then the entity is tracked
+    // Add / Modify: GuardNestedWrites, then PrepareItem, then ValidateItem, then the entity is tracked
+    // refuses a nested row of another type the input would insert through an undeclared navigation (not Related(),
+    // not [WriteNested], not an INestedWriteDeclaration prepper's), at any depth, owned types included; an object with
+    // a key is reduced to its key: while the preppers and validators run, the entity's reference holds an untracked
+    // object with only that key (made without running a constructor), dropped before tracking unless a prepper replaced
+    // it. The key written is settled after the preppers, before the validators: a key a prepper set on that object, or
+    // the client's foreign key when a prepper cleared the reference. Checks the whole graph before it changes the input.
+    // Override, returning null, to let a whole graph through.
+    protected virtual GuardedGraph? GuardNestedWrites(TEntity item);
     public virtual Task PrepareItem(TEntity item, TEntity? original, CancellationToken token = default);
     // not virtual: validators are the one way to refuse a write; their queries on this context track nothing
     public Task ValidateItem(TEntity item, TEntity? original, EntityWriteOperation operation,
@@ -980,6 +1004,12 @@ public class EntityServiceCollection<TContext>
     EntityServiceCollection<TContext> WithAttachments(
         Func<IServiceProvider, IFileService> factory,
         Action<EntitySearchObjectServiceBuilder<TContext, Attachment, int, AttachmentSearchObject<int>>>? configure = null);
+
+    // The link sets ITypedAttachmentService reads (AttachmentControllerBase.FindLinks), one descriptor per link type:
+    // .ConfigureTypedAttachmentService(db => [db.ProductAttachments.ToDescriptor<Product>()]) after WithAttachments.
+    // A link type left out is not listed. ToDescriptor<TOwner>: Regira.Entities.EFcore.Attachments; ObjectType = typeof(TOwner).Name.
+    EntityServiceCollection<TContext> ConfigureTypedAttachmentService(Func<TContext, IList<IAttachmentQuerySetDescriptor>> queryFactory);
+    EntityServiceCollection<TContext> ConfigureTypedAttachmentService<TService>() where TService : class, ITypedAttachmentService;
 
     // Generic service helpers
     EntityServiceCollection<TContext> AddTransient<TService, TImplementation>()
@@ -1785,12 +1815,24 @@ using Regira.Entities.Keywords.Abstractions;
 
 public interface IQKeywordHelper
 {
-    ParsedKeywordCollection Parse(string? input);   // splits on spaces — one QKeyword per term
+    ParsedKeywordCollection Parse(string? input);   // splits on spaces — one QKeyword per term; throws
+                                                    // EntityInputException (a 400) over MaxKeywords or MaxLength
     QKeyword ParseKeyword(string? input);           // a single term
+}
+
+public class QKeywordHelperOptions               // AddDefaultQKeywordHelper(options) registers them
+{
+    public string WildcardInput { get; set; }       // "*"
+    public string WildcardOutput { get; set; }      // "%"
+    public bool ApplyNormalize { get; set; }        // true
+    public bool EscapeLikeWildcards { get; set; }   // true — the keyword's own %, _, [ and \ match as text
+    public int MaxKeywords { get; set; }            // 32 — keywords one search text may hold
+    public int MaxLength { get; set; }              // 1000 — characters, counted before the split
 }
 
 public class QKeyword
 {
+    public const string LikeEscape = "\\";          // EF.Functions.Like(column, kw.QW, QKeyword.LikeEscape)
     public string? Keyword { get; set; }            // unmodified input, wildcards included
     public bool HasWildcardAtStart { get; set; }
     public bool HasWildcardAtEnd { get; set; }
@@ -1819,10 +1861,10 @@ client's value verbatim (`FileName`, a reference code) with the `Trimmed*` ones.
 and silently matches nothing — `QKeywordHelper.ApplyNormalize` defaults to `true`, and the default
 normalizer drops `.` and turns `-` into a space (case is preserved: `Transform` defaults to
 `NoChanges`), so no real file name survives it — `my-report.pdf` normalizes to `my reportpdf`.
-Note the flip side: because the `Trimmed*` members are raw, a `%` or `_` the client typed keeps its
-SQL `LIKE` meaning and over-matches. The normalized family is narrower here, not exempt: the default
-normalizer's allow-list (`[^a-z0-9\s\-_,!;&']`) deletes `%` but keeps `_`, so `_` reaches `Q`/`QW`
-as a single-character wildcard too. Escape them if exact punctuation has to match.
+In both families the LIKE patterns escape the keyword's own `%`, `_`, `[` and `\` with
+`QKeyword.LikeEscape`, so a typed `%` or `_` matches as text: pass `QKeyword.LikeEscape` as the third
+argument of `EF.Functions.Like`, as the built-in filters do. `Trimmed`, `Normalized` and `Keyword` are not
+escaped.
 
 ---
 
@@ -1884,7 +1926,10 @@ public sealed record SearchQuery<TEntity, TKey, TSearchObject, TSortBy, TInclude
     IList<TSearchObject?> SearchObjects, PagingInfo? Paging = null, TIncludes[]? Includes = null, TSortBy[]? SortBy = null)
     : IEntityRequest<SearchResult<TDto>>;
 public sealed record SaveCommand<TEntity, TKey, TDto, TInputDto>(TInputDto Input, TKey? Id = default, bool ValidateInput = true)
-    : IEntityRequest<SaveResult<TDto>>;
+    : IEntityRequest<SaveResult<TDto>>
+{
+    public bool CreateOnly { get; init; }   // an input carrying an id, stored or not → EntityInputException on Id (400)
+}
 // SerializerOptions null: JsonSerializerDefaults.Web, cycles ignored, enums by name or number
 public sealed record PatchCommand<TEntity, TKey, TDto, TInputDto>(TKey Id, JsonElement Patch, JsonSerializerOptions? SerializerOptions = null)
     : IEntityRequest<SaveResult<TDto>>;
@@ -1946,6 +1991,11 @@ public class EntityEndpointOptions
     public EntityEndpointOptions Disable();
     public EntityEndpointOptions Exclude(params EntityEndpoint[] endpoints);
     public EntityEndpointOptions AllowAnonymous(params EntityEndpoint[] endpoints);
+    public EntityEndpointOptions RequireAuthorization(EntityEndpoint endpoint, params string[] policyNames); // besides the group's; no name = the default policy; AllowAnonymous on it wins
+    public bool CreateOnly { get; set; }                                // false = POST is an upsert; true = 400 on any Id
+    public bool UploadAntiforgery { get; set; }                         // false = uploads skip antiforgery; true for cookie auth
+    public long? MaxUploadSize { get; set; }                            // bytes; null = the server's limits
+    public Func<string, string?, bool>? AcceptFile { get; set; }        // (fileName, contentType) → false = 400 on file
     public EntityEndpointOptions UseDtos<TDto, TInputDto>();            // else the UseMapping pair; neither = mapping throws
 }
 
@@ -2051,6 +2101,43 @@ A write a validator refuses answers 400 with a `ValidationProblemDetails`, and s
 another owner, keyed `objectId`. Validators scoped to the link entity run for these routes only: a `PUT` of the owner
 that syncs its `Attachments` runs the owner's validators alone.
 
+⚠️ The shared routes by **attachment** id reach a file past every owner and link scope; serve files through the routes
+above. Use this base only with a `CanAccess` override that checks the file's owners:
+
+<!-- no-compile -->
+```csharp
+using Regira.Entities.Web.Attachments.Abstractions;
+
+public enum AttachmentAccess { Read, Replace, Create }
+
+// [Route("attachments")]: GET {id} (download), PUT {id} (replace content and name), POST (a file no owner links)
+public abstract class AttachmentControllerBase(IEntityService<Attachment, int> service, IEntityMapper mapper) : ControllerBase
+{
+    // called by every route before it reads or writes, with the row without its content (Read, Replace) or the new
+    // attachment (Create); false → 404 (GET, PUT), 403 (POST); not overridden: false, and one warning at the first refusal.
+    // Replace changes the file for every link naming it, past link and owner validators: allow it only for every owner.
+    protected virtual Task<bool> CanAccess(Attachment attachment, AttachmentAccess access);
+    // the links naming the file (ObjectType, ObjectId), past every filter; empty → refuse (new file, unlinked, unlisted
+    // link type). No ConfigureTypedAttachmentService: InvalidOperationException; custom service without
+    // ListByAttachment: NotSupportedException
+    protected Task<IList<IEntityAttachment<int, int, int, Attachment>>> FindLinks(int attachmentId);
+    // the stored row without its content, the one the rule is asked about and the one served or written; null for a
+    // missing id; another row's id (the id filter not registered) → InvalidOperationException
+    protected Task<Attachment?> FetchRow(int id);
+}
+
+// Regira.Entities.EFcore.Attachments — every link of the registered link types, unfiltered. Link ids are per link
+// type: a list by Id or Ids can answer one link per link type, and Details(id) throws InvalidOperationException when
+// several link types hold the id (Details(id, objectType) names one)
+public interface ITypedAttachmentService : IEntityReadService<IEntityAttachment<int, int, int, Attachment>, int>
+{
+    // the links naming one attachment; default member throws NotSupportedException
+    Task<IList<IEntityAttachment<int, int, int, Attachment>>> ListByAttachment(int attachmentId, CancellationToken token = default);
+    // the link id of one link type (ObjectType, nameof(Product)); null when that type holds none
+    Task<IEntityAttachment<int, int, int, Attachment>?> Details(int id, string objectType, CancellationToken token = default);
+}
+```
+
 ---
 
 ## Exceptions
@@ -2103,6 +2190,17 @@ public class EntityForbiddenException(string message = EntityForbiddenException.
     : Exception(message, innerException)
 {
     public const string ClientMessage = "You may not change this record.";
+}
+
+// Regira.Entities.Services.Abstractions — registered in the container, asked when a list, search or details request
+// names ArchivedFilter.Included or Only; false → EntityForbiddenException (403). Not registered = every caller may.
+public interface IArchivedReadPolicy
+{
+    bool Allows(Type entityType, ArchivedFilter archived);
+}
+public sealed class ArchivedReadPolicy(Func<Type, ArchivedFilter, bool> allows) : IArchivedReadPolicy
+{
+    public bool Allows(Type entityType, ArchivedFilter archived) => allows(entityType, archived);
 }
 
 // HTTP 404, ProblemDetails title "Not Found", detail = the message: a row the write needs does not exist for the
@@ -2165,13 +2263,16 @@ public class EntityServiceCollectionOptions(IServiceCollection services)
 {
     public IServiceCollection Services { get; }
 
-    // Global list/paging defaults, applied by the list and search requests the endpoints send (null = off).
-    public int? DefaultPageSize { get; set; } // forced page size when the request omits paging
-    public int? MaxPageSize { get; set; }     // upper limit a requested page size is clamped to
+    // Global list/paging defaults, applied by the list and search requests the endpoints send.
+    public int? DefaultPageSize { get; set; } // forced page size when the request omits paging (null = none)
+    public int? MaxPageSize { get; set; }     // upper limit a requested page size is clamped to (null = 1,000; 0 or below throws)
 
     // Query-pipeline behavior (see EntityQueryOptions below): the archived scope applied
     // when a search object leaves Archived null. Default Excluded.
     public ArchivedFilter DefaultArchivedFilter { get; set; }
+    // The most sortBy values one list or search takes; more answer 400 (key "sortBy", args max). Default 16.
+    // 0 takes no sort value from a request; below 0 throws ArgumentOutOfRangeException.
+    public int MaxSortValues { get; set; }
 
     // UTC handling of entity DateTime values — one policy per process (Regira.Utilities.DateTimeDefaults.UseUtc,
     // on by default): primers write UtcNow, filters normalize input dates, and the UTC convention's converter
@@ -2239,12 +2340,15 @@ using Regira.Entities.Models;
 // Runtime carrier for the list/paging defaults; resolved by the controller List/Search endpoints.
 public class EntityListOptions
 {
+    public const int DefaultMaxPageSize = 1000; // the max when MaxPageSize is null; bounds requests only
     public int? DefaultPageSize { get; set; }
-    public int? MaxPageSize { get; set; }
+    public int? MaxPageSize { get; set; }        // null = DefaultMaxPageSize; 0 or below throws ArgumentOutOfRangeException
+    // public static int? CheckMaxPageSize(int? value): the setter's check, returns value, throws for 0 or below
 }
 
 // Per-entity override, registered via e.SetPageSize(...). When present it fully replaces the
-// global EntityListOptions for that entity (each null aspect is off).
+// global EntityListOptions for that entity, with no fallback to them: a null DefaultPageSize gives a request
+// that names no page size the maximum, a null MaxPageSize is DefaultMaxPageSize (1,000).
 public class EntityListOptions<TEntity> : EntityListOptions where TEntity : class;
 
 // Which archived rows a read returns. ISearchObject.Archived binds this from ?archived=.
@@ -2258,8 +2362,15 @@ public enum ArchivedFilter
 // Runtime carrier for query-pipeline behavior; registered as a singleton by UseEntities().
 public class EntityQueryOptions
 {
+    public const int DefaultMaxSortValues = 16;
+    public const string SortByKey = "sortBy";
+
     // Applied when ISearchObject.Archived is null.
     public ArchivedFilter DefaultArchivedFilter { get; set; }
+    // The most sort values one list or search takes. Default DefaultMaxSortValues; below 0 throws.
+    public int MaxSortValues { get; set; }
+    // ThrowIfTooManySortValues<TEntity>(int? count): throws EntityInputException<TEntity>
+    // (one error keyed sortBy, args max) when count > MaxSortValues.
 }
 
 // Read-path behavior. Global via UseEntities(o => { o.RefetchAfterSave = ...; }), or per-entity via

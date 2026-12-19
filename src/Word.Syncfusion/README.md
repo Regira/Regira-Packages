@@ -9,6 +9,7 @@ Word backend for [Regira Office](https://regira.github.io/Regira-Packages/src/Co
 ```
 
 - A Syncfusion licence key is required: pass it to the constructor in a `SyncfusionWordConfig`, or set the `SYNCFUSION_LICENSE_KEY` environment variable. Without a valid key DocIO adds trial text to every document it produces.
+- The HTML of an `html_*` parameter requests no web URL, but DocIO reads a local file an `<img>` names: remove such paths from HTML built from user input, or use Word.Aspose — see [Word.Syncfusion notes](https://regira.github.io/Regira-Packages/src/Common.Office/docs/word/#wordsyncfusion).
 - PDF conversion and page images render through SkiaSharp and HarfBuzzSharp; on Linux, add `SkiaSharp.NativeAssets.Linux` and `HarfBuzzSharp.NativeAssets.Linux` at the versions of `SkiaSharp` and `HarfBuzzSharp` the application resolves.
 
 ## Documentation

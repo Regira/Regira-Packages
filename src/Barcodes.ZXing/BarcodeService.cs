@@ -28,7 +28,8 @@ public class BarcodeService : IBarcodeService
             }
         };// equivalent to new BarcodeReader<SKBitmap>(null, (image) => new SKBitmapLuminanceSource(image), null);
 
-        using var barCodeImage = SKBitmap.Decode(barcode.GetBytes());
+        // the header's size held to ImageLimits.MaxPixels before the pixels are decoded
+        using var barCodeImage = SkiaUtility.Decode(barcode.GetBytes()!);
         var luminence = new SKBitmapLuminanceSource(barCodeImage);
 
         var result = reader.Decode(barCodeImage);
@@ -70,6 +71,8 @@ public class BarcodeService : IBarcodeService
     }
     public Task<IImageFile> Create(BarcodeInput input, CancellationToken cancellationToken = default)
     {
+        // the library sizes its bitmap from the input: held to ImageLimits.MaxPixels before it allocates
+        Regira.Media.Drawing.Utilities.ImageLimits.EnsureWithinLimit(input.Size, nameof(input));
         var options = new EncodingOptions
         {
             Width = input.Size.Width,

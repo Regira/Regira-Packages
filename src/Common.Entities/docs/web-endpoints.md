@@ -18,7 +18,7 @@ Controllers provide a more traditional, attribute-based approach using `EntityCo
 
 <!-- no-compile -->
 ```csharp
-// basic (not recommended)
+// the entity as its own DTO: a prototype or an internal tool, never an API (see below)
 EntityControllerBase<TEntity>
 EntityControllerBase<TEntity, TKey>
 // basic (using DTOs, recommended)
@@ -28,6 +28,29 @@ EntityControllerBase<TEntity, TKey, TSearchObject, TDto, TInputDto>
 // complex (advanced operations)
 EntityControllerBase<TEntity, TSearchObject, TSortBy, TIncludes, TDto, TInputDto>
 EntityControllerBase<TEntity, TKey, TSearchObject, TSortBy, TIncludes, TDto, TInputDto>
+```
+
+### Entity-typed controller bases
+
+`EntityControllerBase<TEntity>` and `EntityControllerBase<TEntity, TKey>` use the entity as its own DTO and input DTO.
+`GET` then returns every column of the entity and of every related entity it includes, whatever they hold, and a
+`POST`, `PUT`, `PATCH /{id}` or `POST save` writes every column of the entity the client sends. A nested object in the
+body is not written to its own table: one with a key only sets the foreign key, and one without a key is refused unless
+the navigation is declared as written with the entity ([Services → Write Operations](services.md#write-operations)).
+`[ServerOwned]` does not close the gap on the entity's own columns: it restores a column on update only, and only with
+the default preppers (`UseDefaults()`), so on create the client still sets it; `e.ServerOwned(x => x.Code, mintOnCreate)`
+also sets it on create. Declare an output DTO with the columns a client may read and an input DTO with the ones it may
+write, and use a base that takes them, such as `EntityControllerBase<TEntity, TDto, TInputDto>`; mapped endpoints take
+them through `UseDtos<TDto, TInputDto>()` or `e.UseMapping<TDto, TInputDto>()`.
+
+Startup validation, in Development by default, warns for an entity served as its own DTO, or through a DTO that derives
+from it: on a controller, or on mapped endpoints configured with `UseDtos<TEntity, TEntity>()`. Production never shows
+the warning, so check an existing app's controllers yourself. An app that means it, such as a prototype or an internal
+tool, silences the warning:
+
+<!-- no-compile -->
+```csharp
+services.UseEntities<AppDbContext>(o => o.ConfigureValidation(v => v.AllowEntityAsDto = true));
 ```
 
 ### Route prefix
@@ -89,6 +112,10 @@ Search([FromBody] searchObject[], pagingInfo, includes[], sortBy[]) -> SearchRes
 
 *The SearchObject items return queries that are inclusive (using Union). An empty array lists as `GET` does, through the same global filters, and a body of more than 32 search objects answers 400.*
 
+*A search text `q` takes at most 32 keywords and 1,000 characters; over either limit a list or search answers 400. [Normalizing § Keyword limits](normalizing.md#keyword-limits) says why and how to raise them.*
+
+*A list or search takes at most 16 `sortBy` values; one more answers 400 under the key `sortBy`, with the limit as `max`. Each value adds an ordering step that the query translation recurses through, so a long list would overflow the stack. Set another limit with `UseEntities<AppDbContext>(o => o.MaxSortValues = 6)` (`0` takes no sort value from a request; below 0 throws). The default is sized for a default thread stack, so a host that lowers the thread stack size lowers the limit with it.*
+
 #### Paging
 
 List and Search endpoints accept optional `page` and `pageSize` query parameters. `UseDefaults()` sets a default page size of **10** and a maximum of **100**, so a request without `pageSize` gets the first 10 rows; without either setting, it gets the full set. Configure the default and the maximum per app or per entity:
@@ -107,11 +134,14 @@ services.UseEntities<AppDbContext>(options =>
 })
 // Per-entity override — fully replaces the global values for that entity
 .For<Product>(e => e.SetPageSize(defaultPageSize: 25, maxPageSize: 100))
-// Opt out — this entity is never force-paged, even when a global default is set
+// No default for this entity, even when a global default is set: up to 1,000 rows per request
 .For<AuditLog>(e => e.SetPageSize());
 ```
 
-- Both values are optional; `null` means that aspect is off.
+- Both values are optional. A `null` `DefaultPageSize` means no default; a `null` `MaxPageSize` means
+  `EntityListOptions.DefaultMaxPageSize` (1,000), so a request never gets an unbounded list. `MaxPageSize = int.MaxValue`
+  lets a request ask for every row; 0 or below throws `ArgumentOutOfRangeException` where it is set. The maximum bounds what a request asks, not what the application's own service
+  calls return.
 - The default fills in when the request sends no `pageSize`; a `pageSize` of 0 or less takes `MaxPageSize`; an explicit larger `pageSize` is honoured unless `MaxPageSize` clamps it; `page` is preserved.
 - **Enforced by the list and search requests, not the service** — the `ListQuery` and `SearchQuery` handlers apply the single shared clamp (`EntityListOptionsExtensions.ApplyPagingDefaults`), so the controllers, the mapped endpoints and any other sender of those requests page alike and `MaxPageSize` cannot be escaped through them. Calling `IEntityService.List(...)` directly (without `PagingInfo`) still returns the full set — the service layer keeps full control.
 
@@ -119,7 +149,7 @@ services.UseEntities<AppDbContext>(options =>
 
 <!-- no-compile -->
 ```csharp
-// POST /{entities} - Create
+// POST /{entities} - Create; an upsert unless CreateOnly (then a body with any Id answers 400)
 Create(inputDto) -> SaveResult
 
 // PUT /{entities}/{id} - Full update
@@ -137,7 +167,7 @@ Save(inputDto) -> SaveResult
 > - Setting a field to `null` clears it (RFC 7386 semantics).
 > - The merge is one level deep: a nested object replaces the stored one whole, so a field it leaves out is cleared —
 >   send the whole object.
-> - The merge base is the current entity serialized to JSON and then deserialized as `TInputDto`, so only properties declared on the input model can be modified — audit/computed fields on `TEntity` are automatically excluded.
+> - The merge base is the current entity serialized to JSON and then deserialized as `TInputDto`, so only properties declared on the input model can be modified — audit/computed fields on `TEntity` are automatically excluded when `TInputDto` is not the entity.
 > - Related collections not included in the patch body are left intact while the merge base leaves them out. The entity is read with no includes flag, so a collection that `Includes()` loads only behind a flag (`includes?.HasFlag(…) == true`) reads `null`, "absent", not "remove all". This holds while the entity declares it without an initializer (`ICollection<OrderLine>? Lines { get; set; }`, no `= []`): an initialized one reads `[]`, and the save deletes its rows.
 > - A collection that `Includes()` loads on every read is part of the merge base, so a PATCH saves it again through the child input DTO: a child column that DTO leaves out, and not `[ServerOwned]`, is cleared. Gate that include behind a flag, or keep every child column on the child input DTO or `[ServerOwned]`.
 > - Assumes `TInputDto` property names match the corresponding `TEntity` property names.
@@ -218,9 +248,16 @@ app.MapEntityEndpoints(o => o.Prefix = "api").RequireAuthorization();
   `Category` → `categories`, `TicketStatus` → `ticket-statuses`); an irregular noun comes out regular (`Person` →
   `persons`), so it sets its own.
   `e.Endpoints(o => …)` on its registration sets another (`o.Route = "people"`), leaves endpoints out (`o.Exclude(…)`),
-  opens some anonymously (`o.AllowAnonymous(EntityEndpoint.Download)`) or keeps the entity off the surface
+  opens some anonymously (`o.AllowAnonymous(EntityEndpoint.Download)`), requires a policy on one endpoint
+  (`o.RequireAuthorization(EntityEndpoint.Modify, "Editors")`, besides the group's; with no policy name, the default
+  policy, an authenticated caller unless the host sets another; `AllowAnonymous` on the same endpoint lets every caller
+  in, its policies included) or keeps the entity off the surface
   (`o.Disable()`). `MapEntityEndpoints(o => o.ConfigureGroup<Product>(g => …))` configures one entity's route group; a
   policy added there applies besides the one on the returned group.
+- **`POST` is an upsert by default.** A body carrying the `Id` of a stored row updates that row, so a caller allowed to
+  create can update whatever it can name. Where creating and updating are different rights, set `o.CreateOnly = true`
+  (on a controller, `protected override bool CreateOnly => true;`): a body that carries an id, stored or not, then answers 400 on `Id`
+  and nothing is saved. `POST /save` stays an upsert, so exclude it or give it the policy `PUT` and `PATCH` have.
 - **Controllers alongside.** An entity whose controller MVC discovers stays on its controller, and an attachment link
   with an attachment controller does too, so an application can move one entity at a time. A second
   `app.MapEntityEndpoints(o => o.Prefix = "v2")` maps the same set again under its own prefix, as a second API version
@@ -230,10 +267,19 @@ app.MapEntityEndpoints(o => o.Prefix = "api").RequireAuthorization();
   ([Attachments → Controllers](attachments.md#controllers)).
 - **Behaviour.** Every endpoint sends the same request as the matching controller action (see *Entity Operations*
   below). A request body's DataAnnotations are checked by that request — the attachment upload's and update's too — so
-  an invalid body answers the 400 of a validator's refusal, `errorDetails` included. A missing row answers a `ProblemDetails` 404, and the uploads skip
-  antiforgery validation. A multipart form post needs no CORS preflight, so a cookie-authenticated application excludes
-  `EntityEndpoint.Upload` and `EntityEndpoint.ReplaceFile` and serves uploads from an attachment controller under
-  `[AutoValidateAntiforgeryToken]`, or maps its own with antiforgery; a bearer-token application is unaffected. JSON is
+  an invalid body answers the 400 of a validator's refusal, `errorDetails` included. A missing row answers a `ProblemDetails` 404.
+- **Uploads.** `EntityEndpoint.Upload` and `EntityEndpoint.ReplaceFile` take what the owner's `Endpoints(o => …)` sets:
+  - `UploadAntiforgery` (`false` by default, for API clients, which send no token). A multipart form post needs no CORS
+    preflight, so a page on another site can post one with the user's cookie: a **cookie-authenticated** application sets
+    it, calls `AddAntiforgery()` (a web application then adds the middleware itself; `app.UseAntiforgery()` otherwise), and
+    refuses a cross-site upload with a 400. On ASP.NET Core 11 the middleware judges the browser's `Sec-Fetch-Site` and
+    `Origin` headers, so a same-origin page and a client that is no browser need nothing more; on earlier versions the
+    client sends the antiforgery token. A bearer-token application leaves it off.
+  - `MaxUploadSize`, in bytes: a larger request is refused before the handler runs. Unset, the server's own limits apply
+    (Kestrel 30,000,000 bytes per request; a form's multipart body 128 MiB).
+  - `AcceptFile = (fileName, contentType) => …`: a refused file answers 400 on `file` and nothing is stored. Both values are
+    the client's word: the host still checks the content where it matters, scans what it does not trust, and serves
+    stored files as downloads (`?inline=false`) or from another origin when a browser must not run them. JSON is
   `System.Text.Json`; an application on `AddNewtonsoftJson` keeps its controllers.
 - **Query strings** bind the search object's simple and collection properties as MVC does — repeated keys
   (`ids=1&ids=2`) or indexed ones (`ids[0]=1`), enums by name in any case — plus `includes` and `sortBy` on a complex

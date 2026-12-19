@@ -8,6 +8,8 @@ Word backend for [Regira Office](https://regira.github.io/Regira-Packages/src/Co
 <PackageReference Include="Regira.Office.Word.Spire" Version="6.*" />
 ```
 
+The HTML of an `html_*` parameter is loaded by Spire.Doc, which requests every web URL it names, redirects included, with no setting to stop it: remove the URLs from HTML built from user input, or use Word.Aspose — see [HTML parameters](https://regira.github.io/Regira-Packages/src/Common.Office/docs/word/#wordspire-recommended).
+
 The FreeSpire.Doc free edition supports documents up to 500 paragraphs or 25 tables, and throws `SpireDocFreeException` past either. It writes at most three pages of PDF, without raising an error; the other output formats and page images carry every page. With a Spire.Doc licence, the same package runs on the commercial [Spire.Doc](https://www.nuget.org/packages/Spire.Doc) instead — see [Commercial Spire.Doc](https://regira.github.io/Regira-Packages/src/Common.Office/docs/word/#commercial-spiredoc).
 
 ## Documentation

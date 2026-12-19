@@ -99,7 +99,7 @@ builder.Services
         o.UseDefaults();
         // resolve attachment Uris using ASP.NET Core LinkGenerator + IHttpContextAccessor
         o.UseAttachmentUris();
-        // opt out of paging entirely (no cap) — full set unless the caller pages
+        // no default page size: the full set unless the caller pages, up to the built-in maximum of 1,000
         o.SetPageSize();
         o.AddGlobalFilterQueryBuilder<FilterHasNormalizedContentQueryBuilder>();
         o.AddPrepper<IHasAggregateKey>(x => x.AggregateKey ??= Guid.NewGuid());

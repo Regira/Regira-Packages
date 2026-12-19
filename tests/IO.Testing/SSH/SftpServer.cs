@@ -107,5 +107,15 @@ public sealed class SftpServer : IAsyncDisposable
         return presented ?? throw new InvalidOperationException("The SFTP server presented no host key.");
     }
 
+    /// <summary>The SSH server's log so far: one line per password it was offered, accepted or not.</summary>
+    public async Task<string> LogAsync()
+    {
+        var (stdout, stderr) = await _container.GetLogsAsync();
+        return stdout + stderr;
+    }
+
+    /// <summary>Runs a shell command in the server's container and returns its output.</summary>
+    public async Task<string> ExecAsync(string command) => (await _container.ExecAsync(["sh", "-c", command])).Stdout;
+
     public ValueTask DisposeAsync() => _container.DisposeAsync();
 }

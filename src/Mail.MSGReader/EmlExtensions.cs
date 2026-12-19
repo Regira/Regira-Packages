@@ -1,4 +1,5 @@
 ﻿using MsgReader.Mime;
+using Regira.IO.Utilities;
 using MsgReader.Mime.Header;
 using Regira.IO.Models;
 using Regira.Office.Mail.Models;
@@ -18,7 +19,8 @@ public static class EmlExtensions
         {
             yield return new BinaryFileItem
             {
-                FileName = messagePart.FileName,
+                // a name the sender chose: a file name only, never a path
+                FileName = SafeFileNames.ToFileName(messagePart.FileName, "attachment"),
                 Length = messagePart.Body?.Length ?? 0,
                 ContentType = messagePart.ContentType?.ToString(),
                 Bytes = messagePart.Body

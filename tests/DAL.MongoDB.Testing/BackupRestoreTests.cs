@@ -1,4 +1,6 @@
-﻿using System.Text;
+﻿using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
 using System.Text.RegularExpressions;
 using Regira.DAL.MongoDB.Core;
 using Regira.DAL.MongoDB.Services;
@@ -55,6 +57,45 @@ public class BackupRestoreTests
             // the tool still gets them
             Assert.That(process.ConfigFileContents, Does.Contain("tlsCertificateKeyFilePassword=key-secret").And.Contain("token-secret").And.Contain("proxy-secret"));
         });
+    }
+
+    // the file holding the password is this account's alone while the tool reads it
+    [Test]
+    public void The_Config_File_Is_Readable_By_This_Account_Only()
+    {
+        var process = new ToolStandIn { DumpPayload = [1, 2, 3] };
+
+        new MongoBackupService(Options(Settings()), process).Backup().Wait();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Path.GetFileName(process.ConfigPath), Does.Match("^regira-mongo-[0-9a-f]{32}\\.yaml$"));
+            if (OperatingSystem.IsWindows())
+            {
+                var user = WindowsIdentity.GetCurrent().User!;
+                Assert.That(process.ConfigAclProtected, Is.True, "nothing inherited from the temporary folder");
+                Assert.That(process.ConfigAclIdentities, Is.EqualTo(new[] { user.Value }));
+            }
+            else
+            {
+                Assert.That(process.ConfigUnixMode, Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+            }
+            Assert.That(File.Exists(process.ConfigPath), Is.False, "deleted once the tool has run");
+        });
+    }
+
+    // the tools connect as protected as the connection string says: its TLS options reach them in the config file
+    [Test]
+    public void Backup_Passes_The_Connections_Tls_Settings_To_The_Tool()
+    {
+        var connectionString = "mongodb://app:pw@m1:27017,m2:27017/shop?authSource=admin&tls=true&tlsCAFile=/certs/ca.pem" +
+                               "&tlsCertificateKeyFile=/certs/client.pem&tlsAllowInvalidHostnames=false&replicaSet=rs0";
+        var process = new ToolStandIn { DumpPayload = [1, 2, 3] };
+
+        new MongoBackupService(new MongoOptions { ConnectionString = connectionString, ToolsDirectory = Path.GetTempPath() }, process).Backup().Wait();
+
+        Assert.That(process.ConfigFileContents, Does.StartWith("uri: 'mongodb://app@m1:27017,m2:27017/shop?authSource=admin&tls=true&tlsCAFile=%2Fcerts%2Fca.pem" +
+                                                             "&tlsCertificateKeyFile=%2Fcerts%2Fclient.pem&tlsAllowInvalidHostnames=false&replicaSet=rs0'"));
     }
 
     [Test]
@@ -236,6 +277,9 @@ public class BackupRestoreTests
         public string? Stderr { get; init; }
         public string? ConfigPath { get; private set; }
         public string? ConfigFileContents { get; private set; }
+        public bool? ConfigAclProtected { get; private set; }
+        public string[]? ConfigAclIdentities { get; private set; }
+        public UnixFileMode? ConfigUnixMode { get; private set; }
         public byte[]? ArchiveRead { get; private set; }
         public string? ArchivePath { get; private set; }
         public byte[]? DumpPayload { get; init; }
@@ -254,6 +298,17 @@ public class BackupRestoreTests
             if (ConfigPath != null)
             {
                 ConfigFileContents = File.ReadAllText(ConfigPath);
+                if (OperatingSystem.IsWindows())
+                {
+                    var acl = new FileInfo(ConfigPath).GetAccessControl();
+                    ConfigAclProtected = acl.AreAccessRulesProtected;
+                    ConfigAclIdentities = acl.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+                        .Select(r => r.IdentityReference.Value).Distinct().ToArray();
+                }
+                else
+                {
+                    ConfigUnixMode = File.GetUnixFileMode(ConfigPath);
+                }
             }
 
             var archivePath = ValueOf(arguments, "--archive");

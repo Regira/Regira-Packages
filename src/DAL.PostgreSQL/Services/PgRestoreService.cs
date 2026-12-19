@@ -40,9 +40,20 @@ public class PgRestoreService(PgOptions options, IProcessHelper processHelper, I
     }
 
     /// <summary>
-    /// Restores the backup at <paramref name="sourcePath"/> as <paramref name="targetDb"/>, creating it, or replacing
-    /// it with <paramref name="overwrite"/>, from a connection to the maintenance database; <c>pg_restore</c> gets the
-    /// password in its environment. <see cref="BackupRestoreManager"/> restores through it too.
+    /// Restores the backup at <paramref name="sourcePath"/> as <paramref name="targetDb"/>, from a connection to the
+    /// maintenance database; <c>pg_restore</c> gets the password in its environment. <see cref="BackupRestoreManager"/>
+    /// restores through it too.
+    /// <para>
+    /// The backup is restored into a new database of its own first, which takes the target's name only once
+    /// <c>pg_restore</c> succeeded: a restore that fails drops that database and leaves the target as it was. With
+    /// <paramref name="overwrite"/>, the existing target is then dropped and the restored database renamed to it, so
+    /// for that moment the target does not exist; and the server needs room for both databases while the restore runs.
+    /// </para>
+    /// <para>
+    /// With a host list, every step goes to the one server the maintenance connection reached by the connection
+    /// string's <c>Target Session Attributes</c> and <c>Load Balance Hosts</c>: <c>pg_restore</c> is given that host and
+    /// port alone.
+    /// </para>
     /// <para>
     /// Replacing needs PostgreSQL 13 or later and a role that may create databases and end the sessions on the target:
     /// it ends them (<c>DROP DATABASE … WITH (FORCE)</c>) and clears the Npgsql pools of connections opened from a
@@ -51,21 +62,25 @@ public class PgRestoreService(PgOptions options, IProcessHelper processHelper, I
     /// process) fails its next query once, unless its <c>Clear()</c> is called after the restore.
     /// </para>
     /// </summary>
-    /// <exception cref="Exception">The database exists without <paramref name="overwrite"/>, the role may not create it again, the backup cannot be read, or the tool fails</exception>
+    /// <exception cref="Exception">The database exists without <paramref name="overwrite"/>, the role may not create databases, may not drop the
+    /// target (not its owner) or end a session on it, the backup cannot be read, or the tool or the drop fails. A failure after the staging database was
+    /// created drops it; when that fails too, the message names it</exception>
     internal static async Task RestoreFrom(IProcessHelper processHelper, string restorePath, PgSettings settings, string targetDb, string sourcePath,
         string? maintenanceDatabase, bool overwrite, ILogger? logger)
     {
-        // creating or dropping a database cannot happen from a connection to that same database
-        var maintenanceSettings = new PgSettings(
-            settings.Host,
-            maintenanceDatabase ?? PgDefaults.MaintenanceDatabase,
-            settings.Username,
-            settings.Password,
-            settings.Port
-        );
+        // everything that can refuse the restore is decided before the server is touched: a setting the tool cannot
+        // take must not be found out after the target database has been dropped
+        var environment = PgTools.Environment(settings);
+
+        // creating or dropping a database cannot happen from a connection to that same database; the rest of the
+        // connection, its TLS settings included, is the configured one
+        var maintenanceSettings = PgSettings.FromConnectionString(settings.BuildConnectionString());
+        maintenanceSettings.DatabaseName = maintenanceDatabase ?? PgDefaults.MaintenanceDatabase;
 
         await using var cn = new NpgsqlConnection(PgTools.MaintenanceConnectionString(maintenanceSettings));
         await cn.OpenAsync();
+        // a host list lets each connection pick its own server: the tool goes where this connection went
+        var server = PgTools.IsMultiHost(settings) ? PgTools.PinTo(settings, cn) : settings;
 
         var exists = await cn.ExecuteScalarAsync<bool>(PgSql.DatabaseExists, new { databaseName = targetDb });
         if (exists && !overwrite)
@@ -73,35 +88,83 @@ public class PgRestoreService(PgOptions options, IProcessHelper processHelper, I
             throw new Exception($"Database {targetDb} already exists.");
         }
 
-        // read the archive before the target database is touched: dropping it for a backup that turns out to be
-        // unreadable would leave neither
+        // read the archive before anything is created or dropped
         ValidateArchive(processHelper, restorePath, sourcePath);
 
+        var role = settings.Username ?? "of the connection";
+        if (!await cn.ExecuteScalarAsync<bool>(PgSql.CanCreateDatabase))
+        {
+            throw new Exception($"Database {targetDb} is not restored: the role {role} may not create databases (CREATEDB).");
+        }
         if (exists)
         {
-            // an owner without CREATEDB may drop its database but not create it again, which would leave neither
-            if (!await cn.ExecuteScalarAsync<bool>(PgSql.CanCreateDatabase))
+            // what the drop of the target would refuse, as far as it is known before anything is created
+            if (!await cn.ExecuteScalarAsync<bool>(PgSql.CanDropDatabase, new { databaseName = targetDb }))
             {
-                throw new Exception($"Database {targetDb} is not replaced: the role {settings.Username} may not create databases (CREATEDB).");
+                throw new Exception($"Database {targetDb} is not restored: the role {role} is not its owner (nor a member of its owner), so it may not drop it.");
             }
-            // an app restoring its own database always has sessions on it, its own pool among them: end them, then
-            // drop the pooled connections of this process that the server has just closed
-            await cn.ExecuteAsync(PgSql.DropDatabase(targetDb, force: true));
-            NpgsqlConnection.ClearAllPools();
+            var others = (await cn.QueryAsync<string>(PgSql.SessionsNotToEnd, new { databaseName = targetDb })).ToList();
+            if (others.Count > 0)
+            {
+                throw new Exception($"Database {targetDb} is not restored: the role {role} may not end the sessions of {string.Join(", ", others)} on it.");
+            }
         }
-        await cn.ExecuteAsync(PgSql.CreateDatabase(targetDb));
 
-        var args = PgTools.RestoreArguments(settings, targetDb, sourcePath);
-
-        // holds no password
-        logger?.LogDebug("Restoring backup with {ProcessPath} {Arguments}", restorePath, args);
-
-        // capturing what pg_restore has to say: without it a failure reports an exit code and nothing else
-        var output = processHelper.ExecuteFile(restorePath, PgTools.Environment(settings), waitForOutput: true, arguments: args);
-
-        if (output.ExitCode != 0)
+        var stagingDb = PgSql.StagingDatabaseName();
+        await cn.ExecuteAsync(PgSql.CreateDatabase(stagingDb));
+        try
         {
-            throw new Exception($"Restore failed (ExitCode {output.ExitCode}): {PgTools.Tail(output.Error)}");
+            var args = PgTools.RestoreArguments(server, stagingDb, sourcePath);
+            // holds no password
+            logger?.LogDebug("Restoring backup with {ProcessPath} {Arguments}", restorePath, args);
+
+            // capturing what pg_restore has to say: without it a failure reports an exit code and nothing else
+            var output = processHelper.ExecuteFile(restorePath, environment, waitForOutput: true, arguments: args);
+            if (output.ExitCode != 0)
+            {
+                throw new Exception($"Restore failed (ExitCode {output.ExitCode}): {PgTools.Tail(output.Error)}");
+            }
+
+            if (exists)
+            {
+                // an app restoring its own database always has sessions on it, its own pool among them: end them, then
+                // drop the pooled connections of this process that the server has just closed. A drop the server still
+                // refuses (a session opened since the check) fails the restore like a failed pg_restore
+                await cn.ExecuteAsync(PgSql.DropDatabase(targetDb, force: true));
+                NpgsqlConnection.ClearAllPools();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!await DropStaging(cn, stagingDb, logger))
+            {
+                throw new Exception($"Database {targetDb} is not restored, and the database {stagingDb} it was restored into could not be dropped: drop it. {ex.Message}", ex);
+            }
+            throw;
+        }
+        try
+        {
+            await cn.ExecuteAsync(PgSql.RenameDatabase(stagingDb, targetDb));
+        }
+        catch (Exception ex)
+        {
+            // the restored data is in the staging database: it is kept, and named, rather than dropped
+            throw new Exception($"Database {targetDb} was restored as {stagingDb} but could not be renamed: {ex.Message}", ex);
+        }
+    }
+
+    /// <returns><c>false</c> when the staging database could not be dropped: the caller names it</returns>
+    private static async Task<bool> DropStaging(NpgsqlConnection cn, string stagingDb, ILogger? logger)
+    {
+        try
+        {
+            await cn.ExecuteAsync(PgSql.DropDatabase(stagingDb, force: true));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Could not drop the staging database {Database} of a failed restore", stagingDb);
+            return false;
         }
     }
 

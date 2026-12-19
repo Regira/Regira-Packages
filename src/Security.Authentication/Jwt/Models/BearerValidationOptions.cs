@@ -32,10 +32,28 @@ public class BearerValidationOptions
     /// </summary>
     public string? Secret { get; set; }
 
+    /// <summary>
+    /// The value this API's tokens carry in their <c>aud</c> claim, such as the client id or App ID URI the issuer
+    /// knows the API by. Registration requires an audience (this or <see cref="Audiences"/>) unless
+    /// <see cref="AcceptAnyAudience"/> is set.
+    /// </summary>
     public string? Audience { get; set; }
 
-    /// <summary>Takes precedence over <see cref="Audience"/> when set.</summary>
+    /// <summary>
+    /// Several accepted audiences. Takes precedence over <see cref="Audience"/> when it names at least one; an empty
+    /// list, or one holding only blank entries, leaves <see cref="Audience"/> in force.
+    /// </summary>
     public ICollection<string>? Audiences { get; set; }
+
+    /// <summary>
+    /// ⚠️ Accepts a token whatever audience it was issued for, so any token the issuer signed for another application
+    /// is accepted too. For the rare API that is meant to accept every token of its issuer; registration refuses it
+    /// beside an <see cref="Audience"/> or <see cref="Audiences"/>. Also for an issuer that writes no <c>aud</c> claim.
+    /// It sets <c>ValidateAudience</c> to <c>false</c> before <see cref="Configure"/> runs, so a <see cref="Configure"/> that
+    /// checks the audience itself (an <c>AudienceValidator</c>, audiences per tenant) sets
+    /// <c>TokenValidationParameters.ValidateAudience = true</c> again, or its check never runs. Default <c>false</c>.
+    /// </summary>
+    public bool AcceptAnyAudience { get; set; }
 
     /// <summary>
     /// Accepted issuers. Left null, the issuer advertised by the discovery document is used — correct for a
@@ -70,7 +88,8 @@ public class BearerValidationOptions
 
     /// <summary>
     /// Applied last, for anything not exposed here. Replacing <c>Events</c> wholesale is safe — the normalization
-    /// hook is chained after whatever this leaves behind, so it cannot be dropped by accident.
+    /// hook is chained after whatever this leaves behind, so it cannot be dropped by accident. The audience requirement is
+    /// checked before this runs, so an audience set only here does not count: set <see cref="Audience"/> or <see cref="Audiences"/>.
     /// </summary>
     public Action<JwtBearerOptions>? Configure { get; set; }
 }

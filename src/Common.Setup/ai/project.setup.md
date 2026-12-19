@@ -308,9 +308,13 @@ public static IHostBuilder AddConfiguration(this IHostBuilder builder)
 
 - `WindowsServiceHelpers.IsWindowsService()` guards `UseWindowsService()` so the app runs normally outside the service host.
 - `AddWindowsServiceInstaller` writes `install.bat` / `uninstall.bat` next to the entry assembly (the build or publish
-  folder) on the first start: start a published build once before you run `install.bat`. It writes nothing while
-  `install.bat` exists, and writes both files when it does not, over an existing `uninstall.bat`. Not with
-  `PublishSingleFile`: the entry assembly has no file path there, and the call throws at startup.
+  folder) when the app starts other than as a service: start a published build once, from a prompt that may write the
+  folder, before you run `install.bat` from an elevated Command Prompt. It writes nothing while `install.bat` exists,
+  unless that is the unchanged script an earlier version wrote, and writes both files when it does not, over an
+  existing `uninstall.bat`. A start as a service writes nothing, and a script it cannot write is logged as a warning,
+  never stopping the app. The service runs as `ServiceAccount`, LocalSystem when that is not set: name a lesser account
+  (`NT AUTHORITY\LocalService`) unless the app needs the machine. Not with `PublishSingleFile`: the entry assembly has
+  no file path there, so no script is written (a warning is logged).
 - `AddWindowsServiceInstaller` is provided by `Regira.System.Hosting` (`WindowsServiceHostExtensions`).
 
 ### Authentication conventions

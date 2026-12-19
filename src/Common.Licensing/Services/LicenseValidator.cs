@@ -1,9 +1,7 @@
 using Regira.Licensing.Models;
-using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 
-[assembly: InternalsVisibleTo("Licensing.Testing")]
-[assembly: InternalsVisibleTo("Entities.DependencyInjection.Testing")]
+// The test assemblies see the internals (TestPublicKey) through Common.Licensing.csproj, in builds without a release date only
 
 namespace Regira.Licensing.Services;
 

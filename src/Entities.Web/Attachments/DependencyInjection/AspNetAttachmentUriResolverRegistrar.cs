@@ -17,6 +17,13 @@ namespace Regira.Entities.Web.Attachments.DependencyInjection;
 /// </summary>
 public class AspNetAttachmentUriResolverRegistrar : IAttachmentUriResolverRegistrar
 {
+    /// <summary>The scheme, host and base path every link starts with; <c>null</c>: the current request's.</summary>
+    public Uri? PublicBaseUrl
+    {
+        get;
+        init => field = value == null ? null : AttachmentUriBase.Check(value);
+    }
+
     public void Register<TEntityAttachment, TEntityAttachmentKey, TObjectKey, TAttachmentKey, TAttachment>(IServiceCollection services)
         where TEntityAttachment : class, IEntity<TEntityAttachmentKey>, IEntityAttachment<TEntityAttachmentKey, TObjectKey, TAttachmentKey, TAttachment>
         where TAttachment : class, IAttachment<TAttachmentKey>, new()
@@ -25,7 +32,7 @@ public class AspNetAttachmentUriResolverRegistrar : IAttachmentUriResolverRegist
                 p.GetRequiredService<LinkGenerator>(),
                 p.GetRequiredService<IHttpContextAccessor>(),
                 p.GetService<ILoggerFactory>()?.CreateLogger<AttachmentUriResolver<TEntityAttachment, TEntityAttachmentKey, TObjectKey, TAttachmentKey, TAttachment>>()
-            ));
+            ) { PublicBaseUrl = PublicBaseUrl });
 }
 
 public static class AttachmentUriServiceCollectionExtensions
@@ -57,6 +64,19 @@ public static class AttachmentUriServiceCollectionExtensions
     public static EntityServiceCollectionOptions UseAttachmentUris(this EntityServiceCollectionOptions options)
     {
         options.AttachmentUriRegistrar = new AspNetAttachmentUriResolverRegistrar();
+        return options;
+    }
+
+    /// <summary>
+    /// <see cref="UseAttachmentUris(EntityServiceCollectionOptions)"/> with every link on <paramref name="publicBaseUrl"/>
+    /// (scheme, host and base path, e.g. <c>https://api.example.com</c>) instead of the current request's, whose host
+    /// comes from its <c>Host</c> header.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="publicBaseUrl"/> is not an absolute http or https URL, or has a
+    /// query, fragment or user info.</exception>
+    public static EntityServiceCollectionOptions UseAttachmentUris(this EntityServiceCollectionOptions options, Uri publicBaseUrl)
+    {
+        options.AttachmentUriRegistrar = new AspNetAttachmentUriResolverRegistrar { PublicBaseUrl = publicBaseUrl };
         return options;
     }
 }

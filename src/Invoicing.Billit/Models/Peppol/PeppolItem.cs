@@ -11,6 +11,11 @@ public class PeppolItem
     public string PeppolFileId { get; set; } = null!;
     public PeppolSender? Sender { get; set; }
     public PeppolFile? File { get; set; }
+    /// <summary>
+    /// Why <see cref="File"/> is missing when the item's file could not be read (a malformed document, a failed
+    /// request); <c>null</c> otherwise. The other items of the listing are read as usual.
+    /// </summary>
+    public string? FileError { get; set; }
 }
 
 

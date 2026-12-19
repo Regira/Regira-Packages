@@ -223,6 +223,98 @@ a manager seeing their reports' rows, grants writes and deletes on those rows to
 a validator, which runs on a delete as well. Repeat a link rule, such as the allowed file types or a file that
 must not be deleted, in the owner's validator, or keep `Attachments` off the owner's input DTO.
 
+### The shared attachment routes (`AttachmentControllerBase`)
+
+Serve files through the owner-scoped routes above: they reach a file through its owner's link, so an owner's scope and
+a link scope apply. `AttachmentControllerBase` is the other way, and an exception: three routes over the attachment
+rows themselves, by attachment id, whichever owner links the file.
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| `GET` | `attachments/{id}` | Download the file of attachment `{id}` |
+| `PUT` | `attachments/{id}` | Replace its content and name (multipart `IFormFile`), stored beside the old file and typed by the new name |
+| `POST` | `attachments` | Store a file no owner links |
+
+Here `{id}` is the attachment's id (`AttachmentId`), a sequential number, not a link's. An attachment row has no owner,
+so no owner's global filter and no link check of the owner-scoped routes reaches these routes, and a link scope does
+not either. What protects a file there is the app's own rule, the controller's `CanAccess(attachment, access)`, which
+every route calls before it reads or writes the file. The base refuses every request until the app supplies that rule:
+
+- `access` is `AttachmentAccess.Read` (`GET`), `Replace` (`PUT`) or `Create` (`POST`). `Read` and `Replace` get the
+  stored row without its content: nothing is read from storage before the rule allows it. `Create` gets the new
+  attachment before it is saved.
+- `false` answers `404` on `GET` and `PUT`, the same answer as an id that does not exist, and `403` on `POST`.
+- Not overridden, it answers `false` for every request. Startup validation (Development by default) names such a
+  subclass, and its first refusal logs a warning naming `CanAccess`. An app that serves every file to every caller the
+  route admits says so with an override that answers `true`. An override that falls back to `base.CanAccess` refuses
+  quietly.
+- `Replace` changes the file in place, for **every** link that names it, and runs neither a link's validators nor an
+  owner's (the owner-scoped replace gives its one link a new file instead). A rule for `Replace` therefore checks the
+  caller's write access to every owner that links the file, not to any one of them.
+- `FindLinks(attachmentId)` lists the links that name the file, each with its owner (`ObjectType`, `ObjectId`), across
+  the link types registered with `ConfigureTypedAttachmentService(db => [db.ProductAttachments.ToDescriptor<Product>()])`
+  after `WithAttachments(…)`. It reads past every global filter, so check each owner through the owner's own entity
+  service, where its scope applies.
+- An empty `FindLinks` list means refuse. It is empty for a new file (`Create`), for a file no link names, and for a
+  link type not given to `ConfigureTypedAttachmentService`, so a rule written as "every owner must be visible" would
+  allow all three.
+- `ITypedAttachmentService` reads every listed link type at once, and link ids are per link type: each link set
+  numbers its own links, so a list by `Id` or `Ids` can answer one link per link type. `Details(id)` answers the link
+  when one link type holds the id and throws `InvalidOperationException` when several do; `Details(id, objectType)`
+  (`nameof(Product)`) names one.
+- A misconfigured rule fails the request instead of serving a file: `FindLinks` without
+  `ConfigureTypedAttachmentService` throws `InvalidOperationException`, and a custom `ITypedAttachmentService` without
+  `ListByAttachment` throws `NotSupportedException`.
+
+A rule that serves a file to a caller who can see one of its owners, and writes nothing through these routes:
+
+```csharp
+using Microsoft.AspNetCore.Authorization;
+using Regira.Entities.Mapping.Abstractions;
+using Regira.Entities.Web.Attachments.Abstractions;
+
+[Authorize]
+public class FilesController(IEntityService<Attachment, int> service, IEntityMapper mapper, IEntityService<Product, int> products)
+    : AttachmentControllerBase(service, mapper)
+{
+    protected override async Task<bool> CanAccess(Attachment attachment, AttachmentAccess access)
+    {
+        if (access != AttachmentAccess.Read)
+        {
+            // Replace changes the file for every owner that links it, past their validators: allow it only where the
+            // app's write rule allows the caller every one of those owners. Create stores a file no owner links.
+            return false;
+        }
+        var links = await FindLinks(attachment.Id);
+        if (links.Count == 0)
+        {
+            // no link names the file, or its link type is not given to ConfigureTypedAttachmentService
+            return false;
+        }
+        foreach (var link in links)
+        {
+            // the owner's own service, so the owner's scope decides
+            if (link.ObjectType == nameof(Product) && await products.Count(new { id = link.ObjectId }) > 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+// the owner, declared with the app's entities
+public class Product : IEntityWithSerial
+{
+    public int Id { get; set; }
+}
+```
+
+The owner check reads through the owner's service, so the default archived filter applies there too: this rule refuses
+an archived owner's files on the shared routes, while the owner-scoped routes still serve them. Read scope is not write
+scope here either: where the owner's validators allow fewer writes than its scope allows reads, a rule for `Replace`
+checks what those validators check, for every owner.
+
 ### Dependency Injection
 
 Attachments need **two** registrations:
@@ -286,6 +378,7 @@ builder.Services
     {
         o.UseDefaults();
         o.UseAttachmentUris();                      // web apps: resolve attachment DTO Uri's (ASP.NET Core)
+                                                    // on the request's host; UseAttachmentUris(new Uri("https://api.example.com")) fixes it
         /* ... */
     })
     // 1. shared Attachment entity + file store + bytes→file primer + AttachmentFileReactor
@@ -298,6 +391,11 @@ builder.Services
     // 2. typed per-owner services + link prepper + DTO mapping
     .For<Product>(e => e.HasAttachments<MyDbContext, Product, ProductAttachment>(x => x.Attachments));
 ```
+
+The `Uri` takes the scheme and host of the request it is mapped in, and the host is the request's `Host` header, which
+the client writes. Set `AllowedHosts` to the app's own host names (not `*`); behind a proxy, take scheme and host from it
+with `app.UseForwardedHeaders(...)`, trusting only that proxy. Or give every link a fixed base:
+`o.UseAttachmentUris(new Uri("https://api.example.com"))` (scheme, host and base path), which no request changes.
 
 > **Owner with its own input DTO?** Declare the collection on the owner's input DTO —
 > `public ICollection<EntityAttachmentInputDto>? Attachments { get; set; }` — and mirror it on the read DTO

@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -28,11 +29,39 @@ public abstract class UserControllerBase<TUser>(UserManager<TUser> userManager) 
     /// required column that has no default calls the protected
     /// <see cref="Create(TUser, string, string?, IEmailSender)"/> overload with a user it filled itself.
     /// </para>
+    /// <para>
+    /// Asks <see cref="CanCreateUser"/> first: a caller it refuses gets the default scheme's challenge when no user is
+    /// signed in, as the host's other protected endpoints answer (<c>401</c> with <c>WWW-Authenticate: Bearer</c> on a
+    /// bearer host; a redirect to the login page, or a <c>401</c>, on a cookie host), else <c>403</c>, and nothing is
+    /// created or sent.
+    /// </para>
     /// </summary>
     [HttpPost]
     [RequestSizeLimit(AccountInputLimits.RequestBody)]
-    public virtual Task<IActionResult> Create(UserInput model, [FromServices] IEmailSender mailer)
-        => Create(new TUser { UserName = model.Username, Email = model.Username }, model.Password, model.ConfirmEmailUrl, mailer);
+    public virtual async Task<IActionResult> Create(UserInput model, [FromServices] IEmailSender mailer)
+    {
+        if (!await CanCreateUser())
+        {
+            return User.Identity?.IsAuthenticated == true ? Forbid() : Challenge();
+        }
+        return await Create(new TUser { UserName = model.Username, Email = model.Username }, model.Password, model.ConfirmEmailUrl, mailer);
+    }
+
+    /// <summary>
+    /// Whether the caller may create an account through <see cref="Create(UserInput, IEmailSender)"/>. By default a
+    /// signed-in caller may, and an anonymous one only when the action it reached allows anonymous callers
+    /// (<c>[AllowAnonymous]</c> on the action, such as an override of <c>Create</c> for open sign-up, or on its
+    /// controller). So a host that maps the controllers
+    /// without a global authorization requirement does not let a stranger create accounts.
+    /// <para>
+    /// Override it for a rule of the application's own, such as a role: <c>User.IsInRole("Administrator")</c>. The
+    /// protected <see cref="Create(TUser, string, string?, IEmailSender)"/> overload does not ask it: an action of the
+    /// application's own that calls it decides for itself.
+    /// </para>
+    /// </summary>
+    protected virtual Task<bool> CanCreateUser()
+        => Task.FromResult(User.Identity?.IsAuthenticated == true
+                           || HttpContext.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() != null);
 
     /// <summary>
     /// <see cref="Create(UserInput, IEmailSender)"/> for a user the caller built: a sign-up action that fills the user
@@ -96,14 +125,15 @@ Token: {token}
         }
 
         var user = await userManager.FindByNameAsync(tokenModel.Username);
-        if (user != null)
+        // a token for a name without an account answers as a wrong token for an account does, so the answer does not
+        // tell that the name exists
+        var emailResponse = user != null
+            ? await userManager.ConfirmEmailAsync(user, tokenModel.Token)
+            : IdentityResult.Failed(userManager.ErrorDescriber.InvalidToken());
+        if (!emailResponse.Succeeded)
         {
-            var emailResponse = await userManager.ConfirmEmailAsync(user, tokenModel.Token);
-            if (!emailResponse.Succeeded)
-            {
-                ModelState.AddIdentityErrors(emailResponse.Errors);
-                return BadRequest(ModelState);
-            }
+            ModelState.AddIdentityErrors(emailResponse.Errors);
+            return BadRequest(ModelState);
         }
 
         return Ok();

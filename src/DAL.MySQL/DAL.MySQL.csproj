@@ -11,7 +11,7 @@
     <AssemblyName>Regira.DAL.MySQL</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.0</Version>
+    <Version>6.7.1</Version>
     <Description>MySQL data access layer for Regira using Dapper and MySqlConnector. Not an EF Core provider.</Description>
     <PackageTags>regira;dal;mysql;dapper</PackageTags>
   </PropertyGroup>
@@ -21,5 +21,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common\Common.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DAL.MySQL.Testing" />
   </ItemGroup>
 </Project>

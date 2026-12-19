@@ -9,7 +9,7 @@ Video backend for [Regira Media](https://regira.github.io/Regira-Packages/src/Co
 ```
 
 - The FFMpeg binaries, `ffmpeg` and `ffprobe`, must be on `PATH`; the package does not ship them. Builds for each platform are listed at [ffmpeg.org](https://ffmpeg.org/download.html).
-- `SnapshotService` runs `ffmpeg` through an `IProcessHelper`. The default `ProcessHelper` from Regira.System runs it from a batch file, which is Windows only; on another platform, pass an `IProcessHelper` of your own.
+- `SnapshotService` starts `ffmpeg` directly with its arguments one by one, no shell, on any platform: from `SnapshotOptions.FFMpegPath` (on Windows it must name an `.exe`, so a `.cmd` or `.bat` wrapper, which `cmd` would run reading its arguments, is refused), or else the first on `PATH`'s full-path entries, never the working directory. `ffprobe` and `ffmpeg` both read the input as a local file only (`-protocol_whitelist file`). A run past `SnapshotOptions.Timeout` (two minutes by default), the `ffprobe` run of a snapshot without a size included, is stopped with every process it started.
 
 ## Documentation
 

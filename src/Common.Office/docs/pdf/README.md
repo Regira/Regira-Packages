@@ -135,7 +135,8 @@ Task<IMemoryFile?>       ImagesToPdf(ImagesInput input, CancellationToken cancel
 `ToImages` returns an image per page, fitted to `PdfToImagesOptions.Size` either way round — the page's shorter side
 to the smaller dimension, its longer side to the larger — keeping the page's aspect ratio, so the default
 `1080 × 1920` gives a portrait A4 page 1080 pixels wide and a landscape one 1080 pixels high. Without options it takes
-`PdfDefaults.ImageSize` and `PdfDefaults.ImageFormat` (JPEG). `ImagesToPdf` without images returns `null`. `PdfClient`
+`PdfDefaults.ImageSize` and `PdfDefaults.ImageFormat` (JPEG). A `Size` past `ImageLimits.MaxPixels` (`Regira.Media.Drawing.Utilities`, 256 megapixels by default) throws `ArgumentException` before a page is rendered; that bounds one page, so
+cap the page count of a PDF from outside too. `ImagesToPdf` without images returns `null`. `PdfClient`
 (`Regira.Office.Clients`) posts the images only, so the Office API lays them out on its defaults: an `ImagesInput` with
 another `Format`, `Orientation` or `Margins` throws `NotSupportedException`.
 
@@ -242,9 +243,41 @@ advance. Each conversion starts a browser of its own, which takes one to three s
   ```
 - **Backgrounds.** Chromium prints as a printer would: CSS background colours and images are left out, and no
   `HtmlInput` setting turns them on. Draw a coloured band with a border, inline SVG or an `<img>`.
-- **Untrusted HTML.** Chromium fetches every URL the HTML names — images, frames, stylesheets, scripts — from the host
-  it runs on, internal addresses and cloud metadata (`169.254.169.254`) included. Convert HTML built from user input
-  only once its URLs are removed or checked against an allow list, or on a host whose outbound network is restricted.
+- **What the page may run and load.** By default no script runs and the browser connects nowhere: images,
+  stylesheets, fonts, frames, objects, prefetch, preconnect and preload hints are refused, and only `data:` URLs
+  load, so give the page inline styles and images as `data:` URIs. A page that navigates itself away, by a
+  `<meta http-equiv="refresh">` or a script, to an address that is not allowed throws `InvalidOperationException`
+  rather than print a blank page. A render that takes longer than 30 seconds, the browser's start included, throws
+  `TimeoutException` and its browser is closed. `PlaywrightPdfConfig` and `PuppeteerPdfConfig` open this up, for HTML
+  the application trusts: `EnableJavaScript` runs the page's scripts, `AllowRequest` decides what the browser may
+  reach, and `Timeout` sets the limit.
+
+  Every connection the browser makes, for the page, a frame, a window the page opens, a hint, a WebSocket or its own
+  background traffic, goes through a proxy on 127.0.0.1 that lives for the render and asks `AllowRequest`: a plain
+  `http:` request by its full URL, each hop of a redirect again, one request per connection; a tunnel (`https:`,
+  `wss:`) by its host and port alone, asked as `https://host:port/`, as the proxy cannot see inside it. The page's own
+  requests are asked by their full URL too; with Playwright, an allowed one is fetched by Playwright from the
+  application's process, outside the proxy, each redirect hop asked again. With script on, a fetch, an `EventSource`, a WebSocket, a window it opens and a form it posts are held
+  to the same rule, and WebRTC sends no UDP. The browser resolves no host name itself: the proxy resolves an allowed
+  one (Playwright, for a page request it fetches), so allowing a name trusts what it resolves to, internal addresses
+  and cloud metadata (`169.254.169.254`) included: no address is refused after the lookup, so allow only names the
+  application controls. Allow by scheme and host, never every URL, for HTML built from user input. A `file:` URL is not read
+  either way: Chromium refuses it to a page set as content.
+
+  Playwright starts Chromium without its sandbox, as Playwright does by default; `PlaywrightPdfConfig.ChromiumSandbox`
+  turns it on. Turn it on wherever the system supports it, and always before `EnableJavaScript` for HTML a caller
+  sends: on Windows it works for an ordinary account; on Linux the process must not run as root and the kernel must
+  allow user namespaces; in a container, run as a non-root user with a seccomp profile that allows them. Where the
+  support is missing the browser does not start and the render fails. Puppeteer always starts Chromium with its
+  sandbox, so the same support is needed there.
+
+  ```csharp
+  var pdfService = new Regira.Office.PDF.MsPlaywright.PdfManager(new Regira.Office.PDF.MsPlaywright.PlaywrightPdfConfig
+  {
+      AllowRequest = uri => uri.Scheme == "https" && uri.Host == "cdn.example.com",
+      Timeout      = TimeSpan.FromSeconds(60)
+  });
+  ```
 
 ### Gotenberg — HTML→PDF without a browser in the application
 
@@ -264,7 +297,8 @@ run time, or a deployment that already runs Gotenberg for Word.Gotenberg.
   `file:` rule. HTML that needs nothing from the network takes `--chromium-deny-list=^(https?://|file:(?!//\/tmp/)).*`.
   For HTML built from user input, also start the server with `--chromium-deny-private-ips`, which refuses every URL
   whose host resolves to a loopback, private or link-local address, cloud metadata (`169.254.169.254`) included; a
-  `--chromium-allow-list` match bypasses that check. Then restrict the container's outbound network. A refused page
+  `--chromium-allow-list` match bypasses that check. The flag is in the current `gotenberg/gotenberg:8` image (8.40);
+  an older image that does not know it refuses to start, so pull the tag again. Then restrict the container's outbound network. A refused page
   answers `403`; a refused image, frame or stylesheet is left out of the PDF. A pattern such as `^(?!data:).*` also
   refuses the page Gotenberg loads itself, so every conversion answers `403`.
 - **Errors.** A refused request throws `HttpRequestException` carrying the status code and Gotenberg's message: `400`
@@ -361,9 +395,12 @@ the package's parts, not from the file name or content type. Every visible sheet
 *Scale to Fit*, width 1 page), columns past the page width print on further pages, and the sheet name is not printed.
 For a wide sheet, use `Orientation = PageOrientation.Landscape`, fewer or narrower columns, or a `.docx` table.
 
-Neither MiniPdf nor `PdfService` limits a document's size. Each part is read whole into memory, so a small `.xlsx`,
-`.docx` or `.pptx` whose compressed parts expand to gigabytes exhausts the process's memory. For uploads, cap the
-file's size and the summed `Length` and count of its zip entries before converting, or convert in a process of its own.
+A `.docx`, `.xlsx` or `.pptx` is a zip package. Before converting, `PdfService` reads it through once, held to
+`ArchiveLimits` (`Regira.IO.Compression`, `ArchiveLimits.InMemory` unless given): at most 10,000 entries, 1 GiB a
+part and 512 MiB in all, and at most 100 times the compressed size for a part past 1 MiB and for the package as a
+whole; parts that share their compressed bytes are refused. Past one it throws `InvalidDataException` naming the limit;
+`new PdfService(limits)` takes other limits. MiniPdf then reads each part whole into memory, so for uploads cap the
+file's size as well.
 
 Text renders in the host's system fonts. On a host with few — a container — register TrueType fonts once at
 startup; the registration holds for the whole process:
@@ -396,12 +433,16 @@ var pdf = new Regira.Office.PDF.PdfPig.PdfService(imageService);
   itself, as Regira.Drawing.SkiaSharp describes, gets that library instead, which needs `libfontconfig1` on the host.
 - **Text.** `GetText` and `GetTextPerPage` read the text in the order the PDF draws it. A scanned page holds images
   and no text, so `RemoveEmptyPages` removes it.
+- **Threads.** PDFium is not thread-safe, and a process loads one copy of it. PdfPig and DocNET render one page at a
+  time under one lock, `PdfiumLock.Sync` (`Regira.Office.PDF.Utilities`), so both may serve requests at once. Code of
+  your own that calls PDFtoImage, Docnet.Core or another PDFium wrapper in the same process takes that lock too, or
+  the process can end with an access violation.
 
 ### DocNET — deprecated
 
 Implements `IPdfService` on [Docnet.Core](https://www.nuget.org/packages/Docnet.Core), which has had no release since
 2.6.0 (2023) and bundles a PDFium build from 2022. PDFium parses every PDF it is given, so an outdated build is a risk
-for uploaded files; use PdfPig. It takes fixes for crashes, data loss and security holes only. `ImagesToPdf` makes each page the size of its image: the image is scaled down to fit
+for uploaded files; use PdfPig. Its calls into PDFium hold `PdfiumLock.Sync`, as PdfPig's do. It takes fixes for crashes, data loss and security holes only. `ImagesToPdf` makes each page the size of its image: the image is scaled down to fit
 the format's page less its margins, measured in units of `DPI`, and the page takes that many points. Requires
 `IImageService` in the constructor.
 

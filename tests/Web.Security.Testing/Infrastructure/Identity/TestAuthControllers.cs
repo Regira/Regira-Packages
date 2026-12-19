@@ -1,7 +1,11 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.UI.Services;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Regira.Security.Authentication.Jwt.Abstraction;
 using Regira.Security.Authentication.Web.Controllers;
+using Regira.Security.Authentication.Web.Models;
 
 namespace Web.Security.Testing.Infrastructure.Identity;
 
@@ -20,6 +24,31 @@ public class TestPasswordController(UserManager<TestUser> userManager)
 
 public class TestUsersController(UserManager<TestUser> userManager)
     : UserControllerBase<TestUser>(userManager);
+
+// Open sign-up, as the guide's self-registration recipe opens it: an override marked [AllowAnonymous].
+public class TestSignUpUsersController(UserManager<TestUser> userManager)
+    : UserControllerBase<TestUser>(userManager)
+{
+    [AllowAnonymous]
+    public override Task<IActionResult> Create(UserInput model, [FromServices] IEmailSender mailer) => base.Create(model, mailer);
+}
+
+// Accounts created by administrators only.
+public class TestAdminOnlyUsersController(UserManager<TestUser> userManager)
+    : UserControllerBase<TestUser>(userManager)
+{
+    protected override Task<bool> CanCreateUser() => Task.FromResult(User.IsInRole("Administrator"));
+}
+
+// A client that tells its user when to try again.
+public class TestRevealingAccountController(
+    ITokenHelper tokenHelper,
+    UserManager<TestUser> userManager,
+    IUserClaimsPrincipalFactory<TestUser> claimsFactory)
+    : AccountControllerBase<TestUser>(tokenHelper, userManager, claimsFactory)
+{
+    protected override bool RevealsLockout => true;
+}
 
 // The three bases take any user keyed by a string, not only IdentityUser. Abstract, so MVC never maps it; it only has
 // to compile.

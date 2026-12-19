@@ -99,8 +99,10 @@ public class AccountControllerHookTests : IClassFixture<TestingWebApplicationFac
 
         wrong.StatusCode.ShouldBe(StatusCodes.Status401Unauthorized);
         ((AuthenticateResponseDto)wrong.Value!).IsLockedOut.ShouldBe(false);
+        // the right password, refused: blocked, and answered as a wrong password is (RevealsLockout is false)
         blocked.StatusCode.ShouldBe(StatusCodes.Status401Unauthorized);
-        ((AuthenticateResponseDto)blocked.Value!).IsLockedOut.ShouldBe(true);
+        ((AuthenticateResponseDto)blocked.Value!).IsLockedOut.ShouldBe(false);
+        throttled.ShouldBe([username]);
     }
 
     [Fact]
@@ -116,7 +118,7 @@ public class AccountControllerHookTests : IClassFixture<TestingWebApplicationFac
         ThrottledPasswordController Controller()
         {
             var controller = WithContext(new ThrottledPasswordController(userManager, throttled), services);
-            controller.ControllerContext.HttpContext.User = SignedIn(new Claim("name", username));
+            controller.ControllerContext.HttpContext.User = SignedIn(new Claim("sub", user.Id), new Claim("name", username));
             return controller;
         }
 
@@ -174,7 +176,10 @@ public class AccountControllerHookTests : IClassFixture<TestingWebApplicationFac
         var controller = WithContext(new ThrottledAccountController(services.GetRequiredService<ITokenHelper>(), userManager,
             services.GetRequiredService<IUserClaimsPrincipalFactory<TestUser>>(), throttled), services);
         controller.ControllerContext.HttpContext.User = new System.Security.Claims.ClaimsPrincipal(
-            new System.Security.Claims.ClaimsIdentity(claims.Append(new System.Security.Claims.Claim("aud", "test")), "test"));
+            new System.Security.Claims.ClaimsIdentity(claims.Append(new System.Security.Claims.Claim("aud", "test"))
+                // the family the issued access token carries, as its bearer would present it
+                .Append(new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(pair.AccessToken).Claims
+                    .Single(c => c.Type == Regira.Security.Authentication.Jwt.Services.RefreshTokenService.FamilyClaimType)), "test"));
 
         var allowed = await controller.Refresh();
         throttled.Add(username);

@@ -40,9 +40,12 @@ public class OcrManager : IOcrService
 
     public Task<OcrResult> Read(IMemoryFile imgFile, string? lang = null, CancellationToken token = default)
     {
+        var bytes = imgFile.GetBytes();
+        // Leptonica allocates from the header's size: that size is held to ImageLimits.MaxPixels first
+        Regira.Media.Drawing.Utilities.ImageHeaderUtility.EnsureWithinLimit(bytes, nameof(imgFile));
         var ocrLang = ConvertLang(lang ?? _lang);
         using var engine = new TesseractEngine(_dataDirectory, ocrLang, EngineMode.Default);
-        using var img = Pix.LoadFromMemory(imgFile.GetBytes());
+        using var img = Pix.LoadFromMemory(bytes);
         var result = engine.Process(img);
         var text = result.GetText();
 

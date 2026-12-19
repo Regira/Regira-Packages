@@ -68,6 +68,7 @@ public sealed class RecordingHttpServer : IAsyncDisposable
                 .GroupBy(p => p[0].Trim(), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(p => p[1].Trim())), StringComparer.OrdinalIgnoreCase);
 
+            var body = new MemoryStream();
             if (headers.TryGetValue("Content-Length", out var length))
             {
                 var remaining = int.Parse(length);
@@ -76,11 +77,12 @@ public sealed class RecordingHttpServer : IAsyncDisposable
                 {
                     var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, remaining)));
                     if (read == 0) break;
+                    body.Write(buffer, 0, read);
                     remaining -= read;
                 }
             }
 
-            var request = new RecordedRequest(requestLine[0], requestLine[1], headers);
+            var request = new RecordedRequest(requestLine[0], requestLine[1], headers, Encoding.UTF8.GetString(body.ToArray()));
             Requests.Enqueue(request);
             var answer = _answer(request);
             var (status, content) = answer != null ? ("200 OK", answer.Value.Body) : ("404 Not Found", []);
@@ -116,7 +118,8 @@ public sealed class RecordingHttpServer : IAsyncDisposable
     }
 
     /// <param name="Target">The request target as sent: the path and query, percent-escaped.</param>
-    public record RecordedRequest(string Method, string Target, IReadOnlyDictionary<string, string> Headers)
+    /// <param name="Body">The request's body, read as UTF-8; empty when it has none.</param>
+    public record RecordedRequest(string Method, string Target, IReadOnlyDictionary<string, string> Headers, string Body = "")
     {
         public string? Authorization => Headers.GetValueOrDefault("Authorization");
     }

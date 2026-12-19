@@ -20,6 +20,17 @@ public class AccountEmailOptions
     /// </summary>
     public ICollection<string> AllowedOrigins { get; set; } = [];
 
+    /// <summary>
+    /// The pages a mailed link may open, as absolute URLs (<c>https://app.example.com/reset-password</c>, or a hash route
+    /// such as <c>https://app.example.com/#/reset-password</c>). With any listed, a request's <c>siteUrl</c> or
+    /// <c>confirmEmailUrl</c> must be one of them: the same origin, the same path (case-sensitive) and the same
+    /// fragment, a page without a fragment matching only a page without one; its query is ignored, as the link replaces
+    /// it. Each page's origin is one of <see cref="AllowedOrigins"/> too. With none listed, any page on an allowed origin
+    /// gets a link: list the reset and confirm pages so a caller cannot choose another page on the origin, one that
+    /// might pass the link's token on.
+    /// </summary>
+    public ICollection<string> AllowedPages { get; set; } = [];
+
     /// <summary>The application's name, which starts the password-reset mail's subject ("Example Password Reset").</summary>
     public string? SiteName { get; set; }
 }

@@ -16,6 +16,30 @@ public static class GdiUtility
     private static readonly Lazy<ImageCodecInfo[]> Encoders = new(ImageCodecInfo.GetImageEncoders);
     private const int EXIF_ORIENTATION_ID = 0x112;
 
+    /// <summary>
+    /// Loads an image file, refusing one whose header declares more than <see cref="ImageLimits.MaxPixels"/> before its
+    /// pixels are decoded: GDI+ opened without validation reads the header alone. A stream that cannot seek is copied
+    /// into memory first.
+    /// </summary>
+    /// <exception cref="ArgumentException">The data is not an image GDI+ reads, or it is larger than <see cref="ImageLimits.MaxPixels"/></exception>
+    public static Image Load(Stream stream)
+    {
+        if (!stream.CanSeek)
+        {
+            var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            copy.Position = 0;
+            stream = copy;
+        }
+        var start = stream.Position;
+        using (var header = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false))
+        {
+            ImageLimits.EnsureWithinLimit(header.Width, header.Height, "input");
+        }
+        stream.Position = start;
+        return Image.FromStream(stream);
+    }
+
     public static Image ChangeFormat(Image img, ImageFormat format, int quality = 100)
     {
         if (img.RawFormat.Equals(format))
@@ -42,6 +66,7 @@ public static class GdiUtility
 
     public static Image CropRectangle(Image img, Rectangle rect)
     {
+        ImageLimits.EnsureWithinLimit(rect.Width, rect.Height, nameof(rect));
         var target = new Bitmap(rect.Width, rect.Height);
 
         using Graphics g = Graphics.FromImage(target);
@@ -60,6 +85,7 @@ public static class GdiUtility
     }
     public static Image ResizeFixed(Image img, Size size, int quality = 80)
     {
+        ImageLimits.EnsureWithinLimit(size.Width, size.Height, nameof(size));
         var result = new Bitmap(img, size);
         // https://stackoverflow.com/questions/24979017/how-to-resize-an-image-with-system-drawing-and-lower-the-image-size
         //var pixelFormat = img.RawFormat.Equals(ImageFormat.Png)
@@ -119,6 +145,7 @@ public static class GdiUtility
         degrees = (degrees % 360 + 360) % 360;
         // the bounding box of the rotated image, as SkiaUtility.Rotate sizes it, the image turned around its centre
         var size = RotateUtility.CalculateSize(new[] { img.Width, img.Height }, degrees);
+        ImageLimits.EnsureWithinLimit((long)size.Width, (long)size.Height, nameof(degrees));
         var rotated = new Bitmap((int)size.Width, (int)size.Height, pf);
         try
         {
@@ -233,7 +260,8 @@ public static class GdiUtility
         format ??= ImageDefaults.Format.ToGdiImageFormat();
         var gdiBgColor = backgroundColor ?? ImageDefaults.BackgroundColor.ToGdiColor();
 
-        var backgroundBrush = new SolidBrush(gdiBgColor);
+        ImageLimits.EnsureWithinLimit(width, height, nameof(size));
+        using var backgroundBrush = new SolidBrush(gdiBgColor);
 
         var untypedImage = new Bitmap(width, height);
         using (var g = GetGraphics(untypedImage))

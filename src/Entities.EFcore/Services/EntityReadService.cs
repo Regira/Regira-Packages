@@ -57,13 +57,15 @@ public class EntityReadService<TContext, TEntity, TKey, TSearchObject, TSortBy, 
 
         // the synthesized search object still travels through the single global-filter loop — only the
         // archived filter reads Archived, so all other global filters keep applying
-        var item = await queryBuilder.Query(DbSet, [Convert(new { Id = id, Archived = archived })], [], effectiveIncludes, null)
+        // two rows: one more than a working id filter can answer; a row with another id (the id filter not registered,
+        // or a query builder that ignores Id) throws rather than standing in for the one asked for
+        var rows = await queryBuilder.Query(DbSet, [Convert(new { Id = id, Archived = archived })], [], effectiveIncludes, null)
             .AsNoTrackingWithIdentityResolution()
-            .SingleOrDefaultAsync(token);
-
-        if (item == null || item.Id?.Equals(id) != true)
+            .Take(2)
+            .ToListAsync(token);
+        var item = EntityRowLookup.Requested<TEntity, TKey>(id, rows);
+        if (item == null)
         {
-            // make sure IDs match
             return null;
         }
 

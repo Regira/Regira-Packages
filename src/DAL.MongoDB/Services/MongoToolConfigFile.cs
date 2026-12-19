@@ -1,4 +1,7 @@
-﻿using Regira.DAL.MongoDB.Core;
+﻿using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using Regira.DAL.MongoDB.Core;
 
 namespace Regira.DAL.MongoDB.Services;
 
@@ -13,6 +16,12 @@ namespace Regira.DAL.MongoDB.Services;
 /// else reaches them: unlike <c>pg_dump</c> they read no environment variable, and their interactive prompt reads the
 /// console directly, so a redirected stdin cannot answer it. That leaves a file only this process can read as the
 /// narrowest channel. <c>--config</c> needs MongoDB Database Tools 100.3.0 or later.
+/// <para>
+/// The file gets a random name in the temporary folder and is created new (an existing file, or a link, at that path
+/// fails the backup rather than being written through), readable by this account only from the moment it exists: on
+/// Linux and macOS with mode 0600 given to the call that creates it, on Windows with an access list that names this
+/// account alone and inherits nothing from the folder. Administrators, and root, can still read it.
+/// </para>
 /// </remarks>
 internal sealed class MongoToolConfigFile : IDisposable
 {
@@ -57,19 +66,18 @@ internal sealed class MongoToolConfigFile : IDisposable
             lines.Add($"password: {ToYamlScalar(settings.Password!, nameof(MongoSettings.Password))}");
         }
 
-        var filePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.yaml");
+        // a name no other process can guess: Guid.NewGuid draws its bits from the system's secure random generator
+        var filePath = Path.Combine(Path.GetTempPath(), $"regira-mongo-{Guid.NewGuid():N}.yaml");
+        var content = new UTF8Encoding(false).GetBytes(string.Join(Environment.NewLine, lines) + Environment.NewLine);
+        var stream = CreateOwnerOnly(filePath);
         var file = new MongoToolConfigFile(filePath);
         try
         {
-            using (new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (stream)
             {
-                // narrow the permissions while the file is still empty
-                if (!OperatingSystem.IsWindows())
-                {
-                    File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                }
+                stream.Write(content);
+                stream.Flush(true);
             }
-            File.WriteAllLines(filePath, lines);
             return file;
         }
         catch
@@ -77,6 +85,30 @@ internal sealed class MongoToolConfigFile : IDisposable
             file.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Creates the file new, readable and writable by this account only from the moment it exists, and opens it for
+    /// writing; nobody else can open it meanwhile.
+    /// </summary>
+    private static FileStream CreateOwnerOnly(string filePath)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var user = WindowsIdentity.GetCurrent().User!;
+            var security = new FileSecurity();
+            // protected: nothing is inherited from the folder
+            security.SetAccessRuleProtection(true, false);
+            security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
+            return new FileInfo(filePath).Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 4096, FileOptions.None, security);
+        }
+        return new FileStream(filePath, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+        });
     }
 
     public void Dispose()

@@ -12,7 +12,7 @@ public interface IEncrypter
     /// The plain text to be encrypted.
     /// </param>
     /// <param name="key">
-    /// An optional encryption key. If not provided, a default key will be used.
+    /// An optional encryption key. If not provided, the implementation's configured secret is used.
     /// </param>
     /// <returns>
     /// A base64-encoded string representing the encrypted data.
@@ -28,7 +28,7 @@ public interface IEncrypter
     /// The base64-encoded string representing the encrypted data to be decrypted.
     /// </param>
     /// <param name="key">
-    /// An optional decryption key. If not provided, a default key will be used.
+    /// An optional decryption key. If not provided, the implementation's configured secret is used.
     /// </param>
     /// <returns>
     /// The decrypted plain text.

@@ -35,10 +35,12 @@ public async Task<string> RenderInvoiceEmail(Invoice invoice)
 
 <!-- no-compile -->
 ```csharp
-var parser = new HtmlTemplateParser(_jsonSerializer) { HtmlEncode = true };
+var parser = new HtmlTemplateParser(_jsonSerializer);
 string html = await parser.Parse(
     "<p>Hello {name}, your order <strong>{orderNumber}</strong> is confirmed.</p>",
     new { Name = "Alice", OrderNumber = "ORD-0042" });
+// a value is never read for tokens; a format in a block over MaxFormatPrecision (50), or a render over
+// MaxOutputLength (10,000,000 characters) or MaxRenderedItems (10,000,000 tokens, blocks and rows), throws a FormatException
 ```
 
 ## Background export task (System.Hosting)
