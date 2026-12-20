@@ -7,6 +7,13 @@ and leaves that package's `<Version>` higher than its last published version. At
 Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
 and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
+## Unreleased
+
+- `Regira.Setup` 6.7.2 — the project setup says a `net10.0` app on a machine with only the .NET 11 runtime builds but does not start, and how to run it.
+- `Regira.Entities` 6.7.2 — the labels recipe says shared, filterable tags are a `Tag` entity with a join rather than the EntityLabels blueprint, and points to the many-to-many guide.
+- `Regira.Media` 6.7.2 — the image example lists the `using` lines it needs, `Regira.IO.Extensions` for `GetBytes()` included.
+- `Regira.Media` 6.7.2 — the heading of the registration section names `IImageService`, so a search for registering it finds the section.
+
 ## 6.7.1 — 2026-12-19
 
 Every package is aligned at 6.7.1. This is a security release: most changes below tighten a default or add a limit, so read the upgrade notes before upgrading. No package is new. Fifty-five have changes of their own below. Two ship only dependency moves: `Regira.Entities.Mapping.Mapster` and `Regira.Office.Mail.MailKit`. The other thirty-two are republished unchanged on the aligned number. Nothing is published outside the aligned number.

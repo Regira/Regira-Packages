@@ -348,7 +348,7 @@ Use `Color.Transparent` as background when compositing over another image.
 
 ---
 
-## Simple DI Registration
+## Dependency Injection: register the image service, IImageService (SkiaSharp or GDI)
 
 <!-- no-compile -->
 ```csharp

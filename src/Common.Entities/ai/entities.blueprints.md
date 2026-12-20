@@ -1378,7 +1378,9 @@ Copy the **EntityLabels blueprint**: an abstract `EntityLabelBase` (`Title`/`Val
 collection — `e.Related(x => x.Labels, x => x.Labels?.SetSortOrder())` — behind an includes flag ordered by
 `SortOrder`. Search works by folding label text into the owner's `NormalizedContent` via one global
 `options.AddNormalizer<IEntityLabel, EntityLabelNormalizer>()` + the owner's normalizer. Needs no
-registrations of its own.
+registrations of its own. Shared, filterable tags (one tag list, `?tagId=`, related-by-tag) are not this
+blueprint: model a `Tag` lookup entity plus an owned join with `e.Related(x => x.Tags)`
+(`entities.instructions` → *Many-to-Many Relations*; `entities.examples` → *Product entity*).
 
 **See:** `get_package(id: "Regira.Entities", section: "blueprints", heading: "EntityLabels")`.
 

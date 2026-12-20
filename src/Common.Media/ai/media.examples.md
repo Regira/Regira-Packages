@@ -21,6 +21,11 @@ services.AddSingleton<IImageCreator>(sp =>
 
 <!-- no-compile -->
 ```csharp
+using Regira.IO.Extensions;                        // GetBytes()
+using Regira.Media.Drawing.Dimensions;             // ImageSize
+using Regira.Media.Drawing.Enums;                  // ImageFormat
+using Regira.Media.Drawing.Services.Abstractions;  // IImageService
+
 public async Task<byte[]> ProcessProductImage(byte[] uploadedBytes)
 {
     using var original = (await _imageService.Parse(uploadedBytes))!;
