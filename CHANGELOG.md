@@ -12,6 +12,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Setup` 6.7.2 — the project setup says a `net10.0` app on a machine with only the .NET 11 runtime builds but does not start, and how to run it.
 - `Regira.Entities` 6.7.2 — the labels recipe says shared, filterable tags are a `Tag` entity with a join rather than the EntityLabels blueprint, and points to the many-to-many guide.
 - `Regira.Entities` 6.7.2 — the decimal precision convention says SQLite needs no value converter for decimals, and points to the report-endpoint pattern.
+- `Regira.Entities` 6.7.2 — the guide pauses reactors for one call with an `AsyncLocal` flag; the singleton flag it showed also silenced the reactions to other requests' saves.
 - `Regira.Entities.EFcore` 6.7.2 — `Modify` (and `Save`) on a row that is no longer stored runs no prepper and tracks nothing. Its child rows used to stay tracked, so the next `SaveChanges()` failed for every other row of the batch. It still answers `null`, and the check on nested writes still refuses first. An app that inserted a missing row through its own prepper calls `Add` instead.
 - `Regira.Media` 6.7.2 — the image example lists the `using` lines it needs, `Regira.IO.Extensions` for `GetBytes()` included.
 - `Regira.Media` 6.7.2 — the heading of the registration section names `IImageService`, so a search for registering it finds the section.
