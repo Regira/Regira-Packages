@@ -1052,6 +1052,51 @@ public class ValidatorTests
         });
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task A_Missing_Row_Prepares_Nothing_And_Leaves_The_Rest_Of_The_Batch_Alone(bool throughSave)
+    {
+        var prepared = new List<int>();
+        Build(s => s.For<Order>(e => e.Related(x => x.Lines).Prepare(order => prepared.Add(order.Id))));
+        var first = await SeedOrder();
+        var second = await SeedOrder();
+
+        using (var scope = _sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            var service = scope.ServiceProvider.GetRequiredService<IEntityService<Order>>();
+            foreach (var id in new[] { first, 404, second })
+            {
+                var order = NewOrder("ORD-9");
+                order.Id = id;
+                order.Lines = [new OrderLine { Product = "Pen", Quantity = 2 }];
+                var tracked = db.ChangeTracker.Entries().Count();
+                if (throughSave)
+                {
+                    await service.Save(order);
+                }
+                else
+                {
+                    Assert.That(await service.Modify(order), id == 404 ? Is.Null : Is.Not.Null);
+                }
+                if (id == 404)
+                {
+                    Assert.That(db.ChangeTracker.Entries().Count(), Is.EqualTo(tracked));
+                }
+            }
+            await service.SaveChanges();
+        }
+
+        using var read = _sp.CreateScope();
+        var stored = await read.ServiceProvider.GetRequiredService<ShopContext>().Orders.Include(x => x.Lines).OrderBy(x => x.Id).ToListAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(prepared, Is.EqualTo(new[] { first, second }));
+            Assert.That(stored.Select(x => x.Code), Is.EqualTo(new[] { "ORD-9", "ORD-9" }));
+            Assert.That(stored.Select(x => x.Lines!.Single().Product), Is.EqualTo(new[] { "Pen", "Pen" }));
+        });
+    }
+
     [Test]
     public async Task A_Class_Implementing_The_Typed_Interface_Directly_Runs_Its_Typed_Validate()
     {

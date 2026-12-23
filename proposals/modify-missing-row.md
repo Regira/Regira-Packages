@@ -2,7 +2,7 @@
 
 As of 2026-12-22. Sources: `Regira.Entities.EFcore`, read at tag `v6.7.1` (`aa1fa88`); and a scratch console on the published 6.7.1 packages (`net11.0`, EF Core 11.0.1, SQLite), with the standard `UseEntities<…>(o => o.UseDefaults())` wiring. The library has not been changed.
 
-**Status: accepted on 2026-12-22 as a patch (see *Decision*). Not built.**
+**Status: accepted on 2026-12-22 as a patch (see *Decision*). Built on 2026-12-23, with one difference: the return comes after `GuardNestedWrites`, so a missing row with an undeclared nested object is still refused, as `Modify_Of_A_Missing_Row_Is_Checked_Too` requires.**
 
 ## Request
 
