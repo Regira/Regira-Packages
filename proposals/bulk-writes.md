@@ -1,13 +1,13 @@
 # Bulk writes through the entity services
 
-As of 2026-12-22. Sources: tag `v6.7.1` (`aa1fa88`), read; a report from a consuming app, checked claim by claim against that tag; and scratch consoles on the published 6.7.1 packages (`net11.0`, EF Core 11.0.1, split queries), on SQLite and on SQL Server LocalDB; and that app's response to the first version of this page. Nothing was measured over a network. Nothing on this page has been built in the library.
+As of 2026-12-22. Sources: tag `v6.7.1` (`aa1fa88`), read; a report from a consuming app, checked claim by claim against that tag; and scratch consoles on the published 6.7.1 packages (`net11.0`, EF Core 11.0.1, split queries), on SQLite and on SQL Server LocalDB; and that app's response to the first version of this page. Nothing was measured over a network.
 
-**Status: direction decided on 2026-12-22 (see *Decisions*), not scheduled and not built.**
+**Status: direction decided on 2026-12-22 (see *Decisions*), not scheduled. Points 2 and 3 are built in 6.7.2, point 1 is not built.**
 
 ## Recommendation
 
 1. **Load the stored rows of a batch in one go.** A new opt-in call before the loop. Updating 1000 rows went from 3000 reads to 6 in a prototype, with the same stored data.
-2. **Let one missing row leave the batch alone.** Accepted as a patch, in [modify-missing-row.md](modify-missing-row.md). It ships before `LoadOriginals` or with it.
+2. **Let one missing row leave the batch alone.** Built in 6.7.2.
 3. **Correct the guide on pausing reactors.** The singleton flag it shows would silence other requests in a live API.
 
 ## What a bulk update costs today
@@ -61,7 +61,7 @@ The includes setting in [write-path-reads.md](write-path-reads.md) combines with
 
 ## 2. A missing row
 
-With today's `Modify`, a deleted row in the batch leaves its child rows tracked, and `SaveChanges()` fails for all of them. Confirmed again on 6.7.1. See [modify-missing-row.md](modify-missing-row.md).
+Built in 6.7.2. Up to 6.7.1, a deleted row in the batch left its child rows tracked, and `SaveChanges()` failed for all of them. `Modify` now answers `null` for it and tracks nothing.
 
 ## 3. Pausing reactors: a guide fix
 

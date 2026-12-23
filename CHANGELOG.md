@@ -7,18 +7,24 @@ and leaves that package's `<Version>` higher than its last published version. At
 Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
 and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
-## Unreleased
+## 6.7.2 — 2026-12-23
 
-- `Regira.Setup` 6.7.2 — the project setup says a `net10.0` app on a machine with only the .NET 11 runtime builds but does not start, and how to run it.
-- `Regira.Entities`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Mediator` 6.7.2 — `e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines)` names the includes the response of a save is re-read with, on a registration with its own includes enum. Without it nothing changes. That re-read goes through the service's `List`, so an override of `Details` does not run for it. New `EntityRowLookup.FetchRow(id, includes)`: one row by id with the named includes. The guides say what each `RefetchAfterSave` value answers with, and what `Never` leaves out.
-- `Regira.Entities` 6.7.2 — the bulk insert guide shows how a validator or prepper that queries reads its lookups once per batch, through a scoped service the import loads before its loop.
-- `Regira.Entities` 6.7.2 — the labels recipe says shared, filterable tags are a `Tag` entity with a join rather than the EntityLabels blueprint, and points to the many-to-many guide.
-- `Regira.Entities` 6.7.2 — the decimal precision convention says SQLite needs no value converter for decimals, and points to the report-endpoint pattern.
-- `Regira.Entities` 6.7.2 — the guide pauses reactors for one call with an `AsyncLocal` flag; the singleton flag it showed also silenced the reactions to other requests' saves.
-- `Regira.Entities.EFcore` 6.7.2 — `Modify` (and `Save`) on a row that is no longer stored runs no prepper and tracks nothing. Its child rows used to stay tracked, so the next `SaveChanges()` failed for every other row of the batch. It still answers `null`, and the check on nested writes still refuses first. An app that inserted a missing row through its own prepper calls `Add` instead.
-- `Regira.Entities.Mediator`, `Regira.Entities.Web`, `Regira.Entities.EFcore`, `Regira.Entities` 6.7.2 — a `PUT`, `PATCH` or `POST save` whose row is gone when the write looks it up, after the endpoint found it, answers 404 when the save wrote nothing else, on the attachment routes too. It answered 200 with `affected: 0` and the input, or a 409 when the entity has child rows.
-- `Regira.Media` 6.7.2 — the image example lists the `using` lines it needs, `Regira.IO.Extensions` for `GetBytes()` included.
-- `Regira.Media` 6.7.2 — the heading of the registration section names `IImageService`, so a search for registering it finds the section.
+Every package is aligned at 6.7.2. Seven have changes of their own below. No package is new and none moves an upstream dependency. The other eighty-two are republished unchanged on the aligned number.
+
+### ⚠️ Upgrade notes
+
+- **`Regira.Entities.Mediator`, `Regira.Entities.Web`, `Regira.Entities.EFcore`, `Regira.Entities`:** A `PUT`, `PATCH` or `POST save` whose row is gone when the write looks it up, after the endpoint found it, answers 404 when the save wrote nothing else, on the attachment routes too. It answered 200 with `affected: 0` and the input, or a 409 when the entity has child rows. To act: a client that saves a row someone else may delete handles the 404 as it does for a row that was never there.
+- **`Regira.Entities.EFcore`:** `Modify` (and `Save`) on a row that is no longer stored runs no prepper and tracks nothing. Its child rows used to stay tracked, so the next `SaveChanges()` failed for every other row of the batch. It still answers `null`, and the check on nested writes still refuses first. To act: an app that inserted a missing row through its own prepper calls `Add` instead.
+
+### New
+
+- `Regira.Entities`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Mediator` — `e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines)` names the includes the response of a save is re-read with, on a registration with its own includes enum. Without it nothing changes. That re-read goes through the service's `List`, so an override of `Details` does not run for it. New `EntityRowLookup.FetchRow(id, includes)`: one row by id with the named includes. The guides say what each `RefetchAfterSave` value answers with, and what `Never` leaves out.
+
+### Guides
+
+- `Regira.Entities` — how to hide a stored value or show a mask of it, and why a processor never changes a stored column; reactors are paused for one call with an `AsyncLocal` flag, where the singleton flag the guide showed also silenced the reactions to other requests' saves; a validator or prepper that queries reads its lookups once per batch in a bulk insert, through a scoped service the import loads before its loop; shared, filterable tags are a `Tag` entity with a join rather than the EntityLabels blueprint; SQLite needs no value converter for decimals.
+- `Regira.Media` — the image example lists the `using` lines it needs, `Regira.IO.Extensions` for `GetBytes()` included; the heading of the registration section names `IImageService`, so a search for registering it finds the section.
+- `Regira.Setup` — a `net10.0` app on a machine with only the .NET 11 runtime builds but does not start, and how to run it.
 
 ## 6.7.1 — 2026-12-19
 

@@ -1,8 +1,8 @@
 # What a save reads
 
-As of 2026-12-22. Sources: tag `v6.7.1` (`aa1fa88`), read; and two runs (`net11.0`, EF Core 11.0.1, SQLite): Regira-Blog's API on a database seeded from its 47 drafts, with its SQL logged, on the 6.7.0 packages; and scratch consoles for findings 2 and 5, on 6.7.1, the latter on SQL Server LocalDB. The statement counts under finding 5 come from a consuming app on 6.7.1 and SQL Server. None of the changes proposed here has been built.
+As of 2026-12-22. Sources: tag `v6.7.1` (`aa1fa88`), read; and two runs (`net11.0`, EF Core 11.0.1, SQLite): Regira-Blog's API on a database seeded from its 47 drafts, with its SQL logged, on the 6.7.0 packages; and scratch consoles for findings 2 and 5, on 6.7.1, the latter on SQL Server LocalDB. The statement counts under finding 5 come from a consuming app on 6.7.1 and SQL Server.
 
-**Status: decided on 2026-12-22 (see *Decisions*), not scheduled and not built.**
+**Status: decided on 2026-12-22 (see *Decisions*), not scheduled. Finding 2 is built in 6.7.2, the others are not built.**
 
 ## Recommendation
 
@@ -52,7 +52,7 @@ e.SetOriginalIncludes(BlogPostIncludes.Categories | BlogPostIncludes.Labels | Bl
 - Without it, nothing changes. Preppers and validators receive the original, and the guide promises it is loaded like `Details`, so narrowing it has to be the app's choice.
 - A `Related()` collection left out stays correct: `RelatedCollectionPrepper` loads the stored rows itself when the original does not carry them (`RelatedCollectionPrepper.cs:48`), as does the attachments sync. It costs a query. What is lost is the graph-wide foreign-key check of `DropStaleReferencesInGraph` for that collection, so the guide should advise naming every synced collection.
 - The read stays the filtered, archived-inclusive query, so row security holds.
-- The seam underneath is `EntityRowLookup.FetchRow(id, includes)`, a `List` by id with chosen flags. The re-read for the response uses it when `SetReadBehavior` names includes ([refetch-after-save.md](refetch-after-save.md)).
+- The seam underneath is `EntityRowLookup.FetchRow(id, includes)`, a `List` by id with chosen flags. The re-read for the response uses it when `SetReadBehavior` names includes (built in 6.7.2).
 
 ### 2. `Modify` on a missing row leaves child rows tracked
 
@@ -66,7 +66,7 @@ SaveChanges threw EntityConstraintException: A database constraint rejected the 
 
 The endpoints check first and answer 404. A job or an import that calls `Modify` in a loop is not protected: one row deleted meanwhile fails the whole batch, with an error that does not name it. The guide documents that this path runs the preppers and takes nothing back, so the fix changes a documented answer.
 
-**Proposal:** return `null` as soon as the original is not found, before any prepper. Worked out in [modify-missing-row.md](modify-missing-row.md).
+**Proposal:** return `null` as soon as the original is not found, before any prepper. Built in 6.7.2, after the check on nested writes.
 
 ### 3. A one-field `PATCH` saves every collection that `Includes()` loads by default
 
@@ -125,7 +125,7 @@ All but the last bring it to 16. Finding 1 alone would leave 26.
 Taken on 2026-12-22:
 
 1. **Finding 1 becomes a setting**, in a minor release. Any entity whose detail view includes other large entities pays for them on every save, and nobody notices until they read the SQL.
-2. **Finding 2 ships as a patch.** See [modify-missing-row.md](modify-missing-row.md).
+2. **Finding 2 ships as a patch.** Built in 6.7.2.
 3. **Finding 3 waits for v7**, together with its smaller merge base. It is on the list in [v7.md](v7.md).
 4. **Finding 4 is done only if `Save` changes for another reason as well.** It is on that list with this condition.
 5. **Finding 5 ships before v7**, in a minor release with an upgrade note, because it stops wrong data from being stored. The note names the risk: a prepper or validator that relies on processed values.
