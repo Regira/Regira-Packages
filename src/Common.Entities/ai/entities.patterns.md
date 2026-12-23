@@ -17,13 +17,69 @@ foreach (var product in products)
 await service.SaveChanges();      // one round-trip flushes the whole batch
 ```
 
-> ⚠️ **Writes batch; preppers and validators do not.** `Add()` issues no round-trip while nothing is registered against the entity — a prepper or validator that queries the `DbContext` (an existence check, a price lookup, a per-row `FindAsync`) runs **inside the loop**, once per item. A 500-row seed wave against an entity with a two-query prepper issues ~1,000 round-trips before the single flush, and nothing in the code shape shows it. Hoist the lookup into a dictionary built once before the loop.
+> ⚠️ **Writes batch; preppers and validators do not.** `Add()` issues no round-trip while nothing is registered against the entity — a prepper or validator that queries the `DbContext` (an existence check, a price lookup, a per-row `FindAsync`) runs **inside the loop**, once per item. A 500-row seed wave against an entity with a two-query prepper issues ~1,000 round-trips before the single flush, and nothing in the code shape shows it. Read the lookup once, before the loop: §Read a validator's lookups once per batch.
 
 Two timing facts drive how you order a bulk run:
 
 - **Auto-increment `Id` is populated at `SaveChanges()`, not at `Add()`.** For `IEntityWithSerial` entities `product.Id` is `0` until the batch is saved. When a later step needs a parent's generated `Id` — whether as a foreign key (`child.ParentId = parent.Id`) **or as a dictionary/lookup key** (`map[parent.Id] = …`) — save the parents first, then read their `Id`s. Keying a lookup on `parent.Id` *inside* the insert loop collapses every not-yet-saved row onto `0`.
 - **The change tracker is cleared after every `SaveChanges()`.** Entities saved in an earlier flush are detached; mutating one and calling `SaveChanges()` again persists nothing. Split very large runs into waves, and re-attach anything you touch in a later wave with `await service.Modify(entity)` before saving again.
 - **Pre-set `Created`/`LastModified` survive — no SQL back-dating needed.** `HasCreatedDbPrimer` stamps `Created` only when it is `DateTime.MinValue`, and `HasLastModifiedDbPrimer` stamps only on update. Assign historical dates before the first `SaveChanges()` to seed realistic timelines.
+
+### Read a validator's lookups once per batch
+
+The caller cannot move a validator's query out of the loop: it runs inside `Add` / `Modify`. Put the lookup in a **scoped**
+service that both use. The caller loads it before the loop, the validator asks it, and the rule stays in the validator.
+The same works for a prepper.
+
+<!-- no-compile -->
+```csharp
+public class CustomerLookup(AppDbContext db)
+{
+    private readonly HashSet<int> _known = [];
+
+    // the batch calls this before its loop: one query per 500 ids
+    public async Task Load(IEnumerable<int> ids, CancellationToken token = default)
+    {
+        foreach (var chunk in ids.Distinct().Chunk(500))
+        {
+            var keys = chunk.ToList();
+            _known.UnionWith(await db.Customers.Where(c => keys.Contains(c.Id)).Select(c => c.Id).ToListAsync(token));
+        }
+    }
+
+    // a single save loads nothing and queries as before; so does an id the load did not find
+    public async Task<bool> Exists(int id, CancellationToken token = default)
+        => _known.Contains(id) || await db.Customers.AnyAsync(c => c.Id == id, token);
+}
+
+public class OrderCustomerValidator(CustomerLookup customers) : EntityValidatorBase<Order>
+{
+    public override async Task Validate(IEntityValidatorContext<Order> ctx, CancellationToken token = default)
+    {
+        if (ctx.Operation != EntityWriteOperation.Remove && !await customers.Exists(ctx.Item.CustomerId, token))
+            ctx.AddError(nameof(Order.CustomerId), $"Customer {ctx.Item.CustomerId} does not exist.");
+    }
+}
+
+// registration
+services.AddScoped<CustomerLookup>();
+e.AddValidator<OrderCustomerValidator>();   // in For<Order>()
+
+// the import: both services from the same scope
+var customers = scope.ServiceProvider.GetRequiredService<CustomerLookup>();
+var service = scope.ServiceProvider.GetRequiredService<IEntityService<Order, int>>();
+
+await customers.Load(orders.Select(x => x.CustomerId));
+foreach (var order in orders)
+    await service.Add(order);
+await service.SaveChanges();
+```
+
+- **Scoped, never singleton**: what one import loaded must not answer another request.
+- **The answers are as old as the load.** Load right before the loop, and keep the foreign key or unique index that
+  refuses what changed in between.
+- **A "not taken yet" rule** (a unique code) passes when the value is *absent* from the loaded set, so load every value the
+  batch could collide with, and add each value the batch queues, or two rows of one batch both pass.
 
 ### Multi-wave seeding
 
@@ -271,6 +327,8 @@ await service.SaveChanges();       // one round-trip flushes the whole batch
   assign child FKs.
 - The change tracker is cleared after every `SaveChanges()`; re-attach with `Modify` before
   touching an already-saved entity in a later wave.
+- ⚠️ Preppers and validators run per item, so one that queries costs a query per row. Give it a scoped lookup
+  service, loaded once before the loop: §Read a validator's lookups once per batch.
 
 **See:** `get_package(id: "Regira.Entities", section: "patterns", heading: "Bulk insert / update")`.
 

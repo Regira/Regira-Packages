@@ -12,6 +12,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Setup` 6.7.2 — the project setup says a `net10.0` app on a machine with only the .NET 11 runtime builds but does not start, and how to run it.
 - `Regira.Entities` 6.7.2 — the labels recipe says shared, filterable tags are a `Tag` entity with a join rather than the EntityLabels blueprint, and points to the many-to-many guide.
 - `Regira.Entities` 6.7.2 — the decimal precision convention says SQLite needs no value converter for decimals, and points to the report-endpoint pattern.
+- `Regira.Entities` 6.7.2 — the bulk insert guide shows how a validator or prepper that queries reads its lookups once per batch, through a scoped service the import loads before its loop.
 - `Regira.Media` 6.7.2 — the image example lists the `using` lines it needs, `Regira.IO.Extensions` for `GetBytes()` included.
 - `Regira.Media` 6.7.2 — the heading of the registration section names `IImageService`, so a search for registering it finds the section.
 
