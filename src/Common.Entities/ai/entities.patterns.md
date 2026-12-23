@@ -1210,6 +1210,8 @@ public class PriceImporter(IEntitySender sender)
   sort and includes types too; `SaveCommand`, `PatchCommand` and `DeleteCommand` never do, so a simple and a complex
   controller send the same write list. A list that matches no `For<>()` registration fails at its first send, naming what
   was registered.
+- **The re-read is the endpoint's too:** `SetReadBehavior(...)` decides what `Item` carries here as well
+  ([`entities.instructions.md`](./entities.instructions.md) → What a save answers with).
 - **`null` means not found.** A refused write throws, as the write pipeline does: `EntityInputException`,
   `EntityForbiddenException`, `EntityNotFoundException`, `EntityConstraintException`, `EntityConcurrencyException`.
 - **`SaveCommand` checks the input DTO first**, by the rules MVC judges a request body by — DataAnnotations and

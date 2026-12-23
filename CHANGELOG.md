@@ -10,6 +10,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 ## Unreleased
 
 - `Regira.Setup` 6.7.2 — the project setup says a `net10.0` app on a machine with only the .NET 11 runtime builds but does not start, and how to run it.
+- `Regira.Entities`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Mediator` 6.7.2 — `e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines)` names the includes the response of a save is re-read with, on a registration with its own includes enum. Without it nothing changes. That re-read goes through the service's `List`, so an override of `Details` does not run for it. New `EntityRowLookup.FetchRow(id, includes)`: one row by id with the named includes. The guides say what each `RefetchAfterSave` value answers with, and what `Never` leaves out.
 - `Regira.Entities` 6.7.2 — the bulk insert guide shows how a validator or prepper that queries reads its lookups once per batch, through a scoped service the import loads before its loop.
 - `Regira.Entities` 6.7.2 — the labels recipe says shared, filterable tags are a `Tag` entity with a join rather than the EntityLabels blueprint, and points to the many-to-many guide.
 - `Regira.Entities` 6.7.2 — the decimal precision convention says SQLite needs no value converter for decimals, and points to the report-endpoint pattern.

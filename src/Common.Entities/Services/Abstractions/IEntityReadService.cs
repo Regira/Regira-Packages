@@ -4,10 +4,9 @@ using Regira.Entities.Models.Abstractions;
 
 namespace Regira.Entities.Services.Abstractions;
 
-// TODO: consider reintroducing an `Exists(TKey id, ...)` existence check (filtered Any — no includes,
-// no processors) and a `Details(TKey id, TIncludes? includes, ...)` overload for explicit includes.
-// Both were removed for now; callers use EntityRowLookup.FetchRow(id), which checks the row answered is the one asked
-// for (a count cannot), and the includes-less Details(id).
+// TODO: consider reintroducing an `Exists(TKey id, ...)` existence check (filtered Any — no includes, no processors).
+// It was removed for now; callers use EntityRowLookup.FetchRow(id), which checks the row answered is the one asked
+// for (a count cannot). FetchRow(id, includes) is the lookup by id with explicit includes.
 
 // With ID type
 public interface IEntityReadService<TEntity, in TKey>

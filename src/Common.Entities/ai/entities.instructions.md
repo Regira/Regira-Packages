@@ -211,7 +211,7 @@ The table below lists the optional steps; the required steps (1–6, 11–15) fo
 
 | Step | Default | Add it when |
 |---|---|---|
-| 7. Processors | Skip by default | You need to fill `[NotMapped]` or other derived values after fetching from the database |
+| 7. Processors | Skip by default | You need to fill `[NotMapped]` members after fetching from the database |
 | 8. Preppers & Validators | Skip by default | A **prepper**: you must compute totals/codes/FKs or manage child collections before the entity reaches EF Core. A **validator**: a write must be refused with a field-level 400 — a referenced row that must exist (a 400 instead of the database's 409), a status transition, a rule on delete |
 | 9. Primers & Reactors | Skip by default | A **primer**: you need EF Core interceptor behavior during `SaveChanges()` or transaction-aware stamping across modified entities. A **reactor**: a side effect must follow a committed change — mail, a background job, a follow-up workflow when a status changes |
 | 10. Mapping & AfterMappers | Skip extra mapping config by default | DTO enrichment needs an after-mapper (`UseMapping<…>().After(...)`; the entity's own DTO only — a value also shown where the DTO is nested is a `[NotMapped]` getter, Step 10), or a nested/child type whose shape differs from its entity needs a mapping rule (`UseMapsterMapping(config => …)`, Step 10) |
@@ -473,7 +473,7 @@ public record SearchObject<TKey> : ISearchObject<TKey>
 
 ### Step 7: Processors — `IEntityProcessor<TEntity, TIncludes>` (Optional)
 
-A processor fills values after a read — `[NotMapped]` fields, computed totals — by implementing
+A processor fills `[NotMapped]` members after a read (a computed total, a count) by implementing
 `IEntityProcessor<TEntity, TIncludes>` (`Regira.Entities.Processing.Abstractions`), or by deriving from
 `EntityProcessor<TEntity, TIncludes>` (`Regira.Entities.EFcore.Processing`), which takes the work as a delegate or
 as an override of its virtual `Process`.
@@ -481,7 +481,11 @@ There is no `EntityProcessorBase`.
 
 ⚠️ **A processor runs only in its OWN entity's read pipeline.** It is invoked on the materialized root result of that entity's `Details`/`List` — it never walks into navigation properties. So a `Session` row arriving nested inside `GET /events/1?includes=Sessions` is materialized by **Event**'s read service and never enters `IEntityProcessor<Session, …>`: its `[NotMapped]` values are `null` there, while the same row fetched from `/sessions` carries them. Don't render such a field as `0` on a nested row — check for `null` and show nothing, or fetch the child list separately.
 
-The same scoping applies to **after-mappers** (Step 10): `IEntityAfterMapper` is dispatched against the root source only, so a DTO produced inside another entity's projection does not get its after-mapper fields either.
+⚠️ **Never change a stored column in a processor** (a mask, a translation, a converted value). Processors also run on the rows a write reads: `PATCH` builds its input from one and `[ServerOwned]` restores from one, so the changed value is saved over the stored one, with a 200. Fill `[NotMapped]` members only.
+
+**Hiding a stored value** (a bank number, a token): leave the column out of every DTO. To show a mask, give it a member of its own, a `[NotMapped]` getter on the entity (`public string? IbanMask => Iban == null ? null : "****";`) and `IbanMask` on the DTO: it is mapped wherever the entity is, nested in another entity's response too. ⚠️ Do not put the column on the DTO and blank it in an after-mapper: that runs for the root only, so the nested DTO carries the real value. A `PUT` of what was read does not carry the column, so on the input DTO it would be cleared: keep it off, mark it `[ServerOwned]` (§Step 5), and set it from an action of its own through the `DbContext`. ⚠️ Global filters (tenant, owner) do not run on it: repeat their predicate in that action's query and answer 404 when no row matches, or a caller can overwrite another tenant's value.
+
+The scoping to its own entity applies to **after-mappers** (Step 10) too: `IEntityAfterMapper` is dispatched against the root source only, so a DTO produced inside another entity's projection does not get its after-mapper fields either.
 
 > **→ See:** [`entities.examples.md`](./entities.examples.md) — Category entity (CategoryProcessor) / Additional Patterns > Inline processor
 
@@ -943,7 +947,7 @@ using (Reactions.Pause())
   - `.After(...)` — enrich the output DTO after `Entity→DTO` mapping (computed properties, URLs)
   - `.AfterInput(...)` — modify the entity after `InputDto→Entity` mapping
   - `.After<TAfterMapper>()` — separate class when DI is needed; `options.AddAfterMapper<T>()` registers a global one. The class-based overload returns the **untyped** builder (drops `TDto`/`TInputDto`), so `.AfterInput(...)` no longer compiles after it (CS1061) — chain the typed `.After(...)`/`.AfterInput(...)` inline when you need both (e.g. a renamed DTO collection — see [`entities.patterns.md`](./entities.patterns.md) — Renamed DTO property)
-- **`AddMapping<TSource, TTarget>()`** — registers one more (usually nested/child) type pair with the mapping engine, **without a member rule**. AutoMapper needs it for every nested pair (each call is a `CreateMap`). With Mapster the pair maps by convention either way: the call only makes it explicit, which `RequireExplicitMapping` asks for and `Compile()` checks at startup, and it **does not change** what the pair maps to. It is **not** required to project nested related collections.
+- **`AddMapping<TSource, TTarget>()`** — registers one more (usually nested/child) type pair with the mapping engine, **without a member rule**. AutoMapper needs it for every nested pair without a rule (each call is a `CreateMap`). With Mapster the pair maps by convention either way: the call only makes it explicit, which `RequireExplicitMapping` asks for and `Compile()` checks at startup, and it **does not change** what the pair maps to. It is **not** required to project nested related collections.
 - **A child type whose shape differs from its entity** (a renamed or computed member) needs a **rule** in the engine's own configuration. The rule applies wherever the pair is mapped, nested inside another DTO included, where an after-mapper runs for the read root only:
 
 <!-- no-compile -->
@@ -953,6 +957,8 @@ options.UseMapsterMapping(config => config.ForType<OrderLine, OrderLineDto>()
 // AutoMapper: options.UseAutoMapper((sp, cfg) => cfg.CreateMap<OrderLine, OrderLineDto>()
 //     .ForMember(dto => dto.Qty, o => o.MapFrom(line => line.Quantity)));
 ```
+
+  ⚠️ **AutoMapper:** a pair with a rule gets no `UseMapping`/`AddMapping`. That call is a later, plain `CreateMap` of the same pair, which replaces the rule without an error. The input pair of a skipped `UseMapping` then goes in the callback too.
 
 > ⚠️ **An after-mapper runs for the read root only** (§Step 7): the same DTO nested inside another entity's projection is mapped without it. So a computed field that must also appear on, say, a `PersonCoreDto` carried by every `TicketDto` cannot come from an after-mapper — put it on the entity as a `[NotMapped]` getter and let Mapster project it. The failure is silent in the worst way: the field populates on `/people` and is blank on every ticket row, board card and comment, and nothing — compiler, DI validation, or a single-page smoke test — reports it.
 
@@ -2195,6 +2201,28 @@ missing key as "this entity has no such field".
 off a nested `StatusCoreDto` gets `undefined`, with no error — and on the front end `fromPool` rehydrates it
 into the real model *class*, so it looks right in a debugger. Widen the nested DTO, or load that entity's
 own endpoint.
+
+### What a save answers with
+
+After a save, `POST`, `PUT`, `PATCH` and `POST save` read the row again through `Details(id)` and answer what `GET /{id}` would. Keep that default unless the re-read loads heavy related data the client does not use after a save. `e.SetReadBehavior(...)` changes it for one entity, `o.RefetchAfterSave` in `UseEntities()` for all:
+
+| Setting | The response |
+|---|---|
+| `RefetchAfterSave.Always` (default) | the row, re-read with every include |
+| `Always` with includes, complex `For<…, TSortBy, TIncludes>()` only | the row, re-read with the named includes |
+| `WhenProcessorsRegistered` | as `Always` when the entity has a processor, otherwise as `Never` |
+| `Never` | the saved input, mapped to the DTO |
+
+<!-- no-compile -->
+```csharp
+// a form that edits the lines: the response leaves out the order's long event history
+e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines | OrderIncludes.LineProducts);
+```
+
+- **Named includes** are loaded on top of what `Includes(...)` loads without a flag, and the processors receive those flags. `0` re-reads the row without flagged includes. A navigation left out is absent from the response, not empty: the client must not store it as "none", and calls `GET /{id}` when it needs the rest. Name the navigations a processor or an after-mapper reads too, or it counts and sums what was not loaded. With `WhenProcessorsRegistered` they count only when it re-reads; with `Never` the call throws `ArgumentException`.
+- ⚠️ **With named includes, an override of `Details` does not run for the re-read**: it goes through the service's `List` with includes. A repository or wrapping service that adds data in `Details` fills it in a processor when it is `[NotMapped]`; one that hides a stored value follows §Step 7. Or keep the default.
+- ⚠️ **`Never` answers with what was sent.** Generated keys and computed columns are there. Missing are references (`customer` next to `customerId`), collections the client did not send, values a database trigger writes and values a processor fills in. An after-mapper still runs.
+- The last call defines the entity's whole behaviour. The attachment routes do not use this setting.
 
 > **→ See:** [`entities.signatures.md`](./entities.signatures.md) — Response Types
 

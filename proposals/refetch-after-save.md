@@ -2,7 +2,7 @@
 
 As of 2026-12-23. Sources: the repository at `6e0b0037` (6.7.1 plus guide edits), read; and a scratch console on the published 6.7.1 packages (`net11.0`, EF Core 11.0.1, in-memory SQLite) that sends the same `SaveCommand` and `PatchCommand` as the generated endpoints. Nothing on this page has been built in the library.
 
-**Status: accepted on 2026-12-23 for a 6.x minor, built on `List` (see *Decisions*). Not scheduled and not built.**
+**Status: accepted on 2026-12-23 for a 6.x minor, built on `List` (see *Decisions*). Built on 2026-12-23 as a patch (6.7.2), since it only adds overloads and a property to existing types, and without *finding 1*, as proposed: the lookup is an overload of `EntityRowLookup.FetchRow` that takes includes, and the delegate is `EntityReadOptions<TEntity>.Refetch`. Still open: the measurement on SQL Server over a network, so the guides claim no speed gain.**
 
 ## Request
 
@@ -159,7 +159,7 @@ A default of `WhenProcessorsRegistered` or `Never` would save queries for everyo
 
 Taken by the owner on 2026-12-23:
 
-1. **The setting comes in a 6.x minor.** Whether it ships together with *finding 1* is settled when the release is planned; the recommendation is to do so.
+1. **The setting comes in a 6.x minor.** Changed to a patch once built (see *Status*). Whether it ships together with *finding 1* is settled when the release is planned; the recommendation is to do so.
 2. **`List` underneath.** If building it shows that `List` has too much impact, the lookup goes through `Details` instead, in the form without the overload trap (*Why not a `Details` overload*). Nothing found so far points that way: `List` leaves the public interface unchanged. The last bullet of *finding 1* and the `TODO` in `IEntityReadService.cs` change with the build.
 3. **An override of `Details` does not run for this re-read.** The app opts in per entity, and the guide says so. No startup warning.
 4. **The name is an overload of `SetReadBehavior`**, so one call defines the behaviour.

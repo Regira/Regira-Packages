@@ -8,8 +8,10 @@ using Regira.Entities.Processing.Abstractions;
 using Regira.Entities.EFcore.QueryBuilders;
 using Regira.Entities.QueryBuilders.Abstractions;
 using Regira.Entities.EFcore.Services;
+using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
 using Regira.Entities.Reactors.Abstractions;
+using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Validators.Abstractions;
 
@@ -193,6 +195,36 @@ public class ComplexEntityServiceBuilder<TContext, TEntity, TKey, TSearchObject,
     public ComplexEntityServiceBuilder<TContext, TEntity, TKey, TSearchObject, TSortBy, TIncludes> Includes(Func<IQueryable<TEntity>, TIncludes?, IQueryable<TEntity>> addIncludes)
     {
         Services.AddTransient<IIncludableQueryBuilder<TEntity, TKey, TIncludes>>(_ => new IncludableQueryBuilder<TEntity, TKey, TIncludes>(addIncludes));
+        return this;
+    }
+
+    // Read behavior
+    /// <summary>
+    /// Overrides the read-path behavior for this entity, naming the related data the save endpoints re-fetch for the
+    /// response: <paramref name="includes"/>, plus what <c>Includes()</c> loads without a flag. Processors run on that row
+    /// and receive these flags; <c>0</c> re-fetches it without flagged includes.
+    /// <para>
+    /// The row is read through the service's <c>List</c>, so an override of <c>Details</c> does not run for it. A service
+    /// without <typeparamref name="TIncludes"/> is asked for <c>Details</c> instead.
+    /// </para>
+    /// When called it fully defines this entity's read behavior, as the overload without includes does: the last call counts.
+    /// </summary>
+    /// <exception cref="ArgumentException"><see cref="RefetchAfterSave.Never"/>, which re-fetches nothing to include in.</exception>
+    public ComplexEntityServiceBuilder<TContext, TEntity, TKey, TSearchObject, TSortBy, TIncludes> SetReadBehavior(RefetchAfterSave refetchAfterSave, TIncludes includes)
+    {
+        if (refetchAfterSave == RefetchAfterSave.Never)
+        {
+            throw new ArgumentException($"{nameof(RefetchAfterSave)}.{nameof(RefetchAfterSave.Never)} re-fetches nothing, so it takes no includes.", nameof(refetchAfterSave));
+        }
+
+        Services.AddSingleton(new EntityReadOptions<TEntity>
+        {
+            RefetchAfterSave = refetchAfterSave,
+            // archived-inclusive, as the re-fetch via Details: a row that stays or becomes archived is answered too
+            Refetch = (service, item, token) => service is IEntityReadService<TEntity, TKey, TSearchObject, TSortBy, TIncludes> readService
+                ? readService.FetchRow(item.Id, includes, ArchivedFilter.Included, token)
+                : ((IEntityReadService<TEntity, TKey>)service).Details(item.Id, ArchivedFilter.Included, token)
+        });
         return this;
     }
 
