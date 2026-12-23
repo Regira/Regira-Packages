@@ -901,6 +901,37 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
 - On **every** `SaveChanges()` — the `IEntityService` path and raw `DbContext` writers, sync and async alike.
   Wired by `UseDefaults()` (`DbContextWiring.Reactors`); à la carte, add that flag to `options.WireDbContext(...)` on
   the `UseEntities` options.
+- **Pause them for one call** — an import or a seeder that must not react sets a flag of the app's own, which
+  `CanReact` checks. Make it an `AsyncLocal`: a singleton or static flag is shared by every request, so an import
+  would silence the reactions to everyone else's saves too. Keep it set until the commit, since reactors run there.
+  `Pause()` is not async and is called in the method that saves: a value set inside an awaited helper is lost when
+  that helper returns.
+
+<!-- no-compile -->
+```csharp
+public static class Reactions
+{
+    private static readonly AsyncLocal<bool> Off = new();
+    public static bool Paused => Off.Value;
+    public static IDisposable Pause()
+    {
+        var before = Off.Value;
+        Off.Value = true;
+        return new Restore(before);
+    }
+    private sealed class Restore(bool before) : IDisposable
+    {
+        public void Dispose() => Off.Value = before;
+    }
+}
+
+// in the reactor
+public override bool CanReact(IEntityChange<Order> change) => !Reactions.Paused && change.ChangedTo(x => x.Status, OrderStatus.Shipped);
+
+// in the import or the seeder
+using (Reactions.Pause())
+    await orders.SaveChanges();
+```
 
 > **→ See:** [`entities.examples.md`](./entities.examples.md) — Additional Patterns > Reactors
 
@@ -1134,7 +1165,7 @@ Rows scoped to a user/tenant, or endpoints gated by role? One more check applies
 > **Three traps:** name the token — `List(null, token: token)` — or it binds as the *search object* and filters nothing; `SaveChanges()` clears the change tracker (saved entities detach); `e.Related()` owned/join rows have no service of their own.
 
 - **Seed between `builder.Build()` and `app.Run()`.** `app.Run()` blocks until shutdown, so seeding code placed after it never executes — and the app looks empty with no error anywhere.
-- **Reactors fire for seeded rows too** — every committed save runs them, so a reactor that mails on create mails every seeded row. There is no built-in switch: a singleton flag the seeder sets around its waves, checked in the reactor's `CanReact` (`change => !seeding.IsRunning && …`), keeps the side effects out. A job and a seeder run outside a request, in the host's culture; a reactor runs in the culture of whatever saved — the request's for an API save, the host's during seeding. Set `CultureInfo.DefaultThreadCurrentCulture` at startup, or pass a culture to `ToString`, when they format dates or numbers (HTML for a PDF or a mail included).
+- **Reactors fire for seeded rows too** — every committed save runs them, so a reactor that mails on create mails every seeded row. There is no built-in switch: pause them around the seeder's `SaveChanges()`, as *Pause them for one call* (§Reactors) shows. A job and a seeder run outside a request, in the host's culture; a reactor runs in the culture of whatever saved — the request's for an API save, the host's during seeding. Set `CultureInfo.DefaultThreadCurrentCulture` at startup, or pass a culture to `ToString`, when they format dates or numbers (HTML for a PDF or a mail included).
 - Every `.For<>()` registers `IEntityService<TEntity, TKey>` — resolve that shape (e.g. `IEntityService<Product, int>`) in a scope for seeding/jobs, whatever the builder overload.
 - A job that wants one endpoint's answer — DTO in, re-read DTO out — sends that endpoint's request instead: [`entities.patterns.md`](./entities.patterns.md) → *Entity operations outside a controller*.
 - On that universal interface, `List`/`Count` take `object? so` **first** — a positionally-passed `CancellationToken` binds as the *search object* and silently filters nothing. Name the token: `List(null, token: token)`.
