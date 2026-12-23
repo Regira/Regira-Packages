@@ -21,6 +21,9 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Regira.Entities.DependencyInjection" />
+    <InternalsVisibleTo Include="Regira.Entities.EFcore" />
+    <InternalsVisibleTo Include="Regira.Entities.Mediator" />
+    <InternalsVisibleTo Include="Regira.Entities.Web" />
   </ItemGroup>
   <!-- MSBuild targets — auto-imported into consuming builds via NuGet buildTransitive -->
   <ItemGroup>

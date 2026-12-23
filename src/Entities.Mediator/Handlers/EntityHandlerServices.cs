@@ -5,6 +5,7 @@ using Regira.Entities.Mapping.Abstractions;
 using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web;
 using Regira.Entities.Web.Models;
@@ -94,6 +95,11 @@ internal static class EntityHandlerServices
 
         await service.Save(item, token);
         var affected = await service.SaveChanges(token);
+        // deleted between the lookup above and the write
+        if (UnwrittenItems.IsLost(item, affected))
+        {
+            return null;
+        }
 
         var savedItem = await EntitySaveHelper.ResolveSavedItem(services, service, item, token);
         return new SaveResult<TDto> { Item = mapper.Map<TDto>(savedItem!), Affected = affected, IsNew = isNew };
