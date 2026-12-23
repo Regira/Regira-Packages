@@ -467,7 +467,9 @@ services.UseEntities<AppDbContext>(o =>
   the entity (`public string? IbanMask => Iban == null ? null : "****";`) and that member on the DTO: it is mapped wherever
   the entity is, nested in another entity's response too. An after-mapper that blanks the column runs for the root only,
   so a nested DTO would carry the real value. Keep the column off the input DTO and mark it `[ServerOwned]`: a `PUT` of
-  what was read does not carry it and would clear it. Set it from an action of its own, through the `DbContext`
+  what was read does not carry it and would clear it. Set it from an action of its own, through the `DbContext`. Global
+  filters (tenant, owner) do not run on it: repeat their predicate in that action's query and answer 404 when no row
+  matches, or a caller can overwrite another tenant's value
 - The attachment routes do not use these settings.
 
 ### Startup validation
