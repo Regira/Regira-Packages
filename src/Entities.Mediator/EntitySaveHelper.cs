@@ -74,14 +74,16 @@ public static class EntitySaveHelper
             && key.InputDto.GetProperties().All(p => !p.Name.Equals(nameof(IArchivable.IsArchived), StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>
-    /// The saved entity for the response: re-fetched via <c>Details(id)</c> (the default), or the saved
+    /// The saved entity for the response: re-fetched via <c>Details(id)</c> (the default) or with the includes named in
+    /// <c>SetReadBehavior(refetchAfterSave, includes)</c> (<see cref="EntityReadOptions{TEntity}.Refetch"/>), or the saved
     /// input when <see cref="EntityReadOptions.RefetchAfterSave"/> is <c>Never</c> — or
     /// <c>WhenProcessorsRegistered</c> while no <c>IEntityProcessor</c> is registered for the entity.
     /// </summary>
     public static async Task<TEntity?> ResolveSavedItem<TEntity, TKey>(IServiceProvider serviceProvider, IEntityService<TEntity, TKey> service, TEntity item, CancellationToken token = default)
         where TEntity : class, IEntity<TKey>
     {
-        var options = (EntityReadOptions?)serviceProvider.GetService<EntityReadOptions<TEntity>>() ?? serviceProvider.GetService<EntityReadOptions>();
+        var entityOptions = serviceProvider.GetService<EntityReadOptions<TEntity>>();
+        var options = entityOptions ?? serviceProvider.GetService<EntityReadOptions>();
         return options?.RefetchAfterSave switch
         {
             RefetchAfterSave.Never => item,
@@ -92,7 +94,9 @@ public static class EntitySaveHelper
             // keeps constraining the re-fetch.
             // Fall back to the just-saved input if the row was deleted between SaveChanges and the re-fetch
             // (concurrent delete) — the response then still carries a value instead of throwing on a null map.
-            _ => await service.Details(item.Id, ArchivedFilter.Included, token) ?? item
+            _ => (entityOptions?.Refetch is { } refetch
+                ? await refetch(service, item, token)
+                : await service.Details(item.Id, ArchivedFilter.Included, token)) ?? item
         };
     }
 

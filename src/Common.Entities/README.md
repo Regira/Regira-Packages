@@ -44,7 +44,7 @@ Main **functionality** of the service:
 
 | Action  | Purpose |
 |---------|---------|
-| Details | Get a single item by ID, with all registered Navigation properties included (`RefetchAfterSave`, globally or via `SetReadBehavior(...)` per entity, tunes the save endpoints' response re-fetch) |
+| Details | Get a single item by ID, with all registered Navigation properties included (`RefetchAfterSave`, globally or via `SetReadBehavior(...)` per entity, tunes the save endpoints' response re-fetch, the includes it loads included) |
 | List    | Get a (filtered, sorted & paged) collection of items, usually with limited or no Navigation properties |
 | Save    | Create or Update an item, usually Navigation properties are excluded (when updating). However, child collections can be included |
 | Remove  | Delete an item |

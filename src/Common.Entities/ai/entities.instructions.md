@@ -2196,6 +2196,28 @@ off a nested `StatusCoreDto` gets `undefined`, with no error — and on the fron
 into the real model *class*, so it looks right in a debugger. Widen the nested DTO, or load that entity's
 own endpoint.
 
+### What a save answers with
+
+After a save, `POST`, `PUT`, `PATCH` and `POST save` read the row again through `Details(id)` and answer what `GET /{id}` would. Keep that default unless the re-read loads heavy related data the client does not use after a save. `e.SetReadBehavior(...)` changes it for one entity, `o.RefetchAfterSave` in `UseEntities()` for all:
+
+| Setting | The response |
+|---|---|
+| `RefetchAfterSave.Always` (default) | the row, re-read with every include |
+| `Always` with includes, complex `For<…, TSortBy, TIncludes>()` only | the row, re-read with the named includes |
+| `WhenProcessorsRegistered` | as `Always` when the entity has a processor, otherwise as `Never` |
+| `Never` | the saved input, mapped to the DTO |
+
+<!-- no-compile -->
+```csharp
+// a form that edits the lines: the response leaves out the order's long event history
+e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines | OrderIncludes.LineProducts);
+```
+
+- **Named includes** are loaded on top of what `Includes(...)` loads without a flag, and the processors receive those flags. `0` re-reads the row without flagged includes. A navigation left out is absent from the response, not empty: the client must not store it as "none", and calls `GET /{id}` when it needs the rest. With `WhenProcessorsRegistered` they count only when it re-reads; with `Never` the call throws `ArgumentException`.
+- ⚠️ **With named includes, an override of `Details` does not run for the re-read**: it goes through the service's `List` with includes. A repository or wrapping service that masks or adds data in `Details` moves that to a processor, or keeps the default. A service that does not implement the `IEntityService<>` with `TIncludes` is still asked for `Details`.
+- ⚠️ **`Never` answers with what was sent.** Generated keys and computed columns are there. Missing are references (`customer` next to `customerId`), collections the client did not send, values a database trigger writes and values a processor fills in. A processor that *hides* a value does not run either, so the response shows it.
+- The last call defines the entity's whole behaviour. The attachment routes do not use this setting.
+
 > **→ See:** [`entities.signatures.md`](./entities.signatures.md) — Response Types
 
 ---

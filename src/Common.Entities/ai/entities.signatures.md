@@ -193,6 +193,11 @@ public static class EntityRowLookup
 {
     public static Task<TEntity?> FetchRow<TEntity, TKey>(this IEntityReadService<TEntity, TKey> service, TKey id,
         ArchivedFilter? archived = null, CancellationToken token = default) where TEntity : class, IEntity<TKey>;
+    // with the related data the flags name (complex For<…, TSortBy, TIncludes>() services): List underneath, so
+    // processors run and an override of Details does not
+    public static Task<TEntity?> FetchRow<TEntity, TKey, TSearchObject, TSortBy, TIncludes>(
+        this IEntityReadService<TEntity, TKey, TSearchObject, TSortBy, TIncludes> service, TKey id, TIncludes includes,
+        ArchivedFilter? archived = null, CancellationToken token = default) where TEntity : class, IEntity<TKey> /* … */;
     public static TEntity? Requested<TEntity, TKey>(TKey id, IEnumerable<TEntity> rows) where TEntity : class, IEntity<TKey>;
     public static bool SameKey<TKey>(TKey stored, TKey requested);
     public static bool IsNone<TKey>(TKey? id);
@@ -1135,7 +1140,8 @@ public partial class EntityServiceBuilder<TContext, TEntity, TKey> : EntityServi
         int? defaultPageSize = null, int? maxPageSize = null);
 
     // Per-entity read-path override (fully replaces the global EntityReadOptions for this entity):
-    // whether save endpoints re-fetch the entity via Details(id) for the response.
+    // whether save endpoints re-fetch the entity via Details(id) for the response
+    // (entities.instructions → What a save answers with).
     EntityServiceBuilder<TContext, TEntity, TKey> SetReadBehavior(
         RefetchAfterSave refetchAfterSave = RefetchAfterSave.Always);
 
@@ -1403,6 +1409,10 @@ public partial class ComplexEntityServiceBuilder<TContext, TEntity, TKey, TSearc
 
     ComplexEntityServiceBuilder<...> Includes(
         Func<IQueryable<TEntity>, TIncludes?, IQueryable<TEntity>> addIncludes);
+
+    // NEW: re-fetch after a save with these includes only, through List instead of Details.
+    // RefetchAfterSave.Never throws ArgumentException
+    ComplexEntityServiceBuilder<...> SetReadBehavior(RefetchAfterSave refetchAfterSave, TIncludes includes);
 
     // NEW: typed processors
     ComplexEntityServiceBuilder<...> Process(Func<IList<TEntity>, TIncludes?, Task> process);
@@ -2375,13 +2385,18 @@ public class EntityQueryOptions
 
 // Read-path behavior. Global via UseEntities(o => { o.RefetchAfterSave = ...; }), or per-entity via
 // e.SetReadBehavior(...). Details(id) always loads all registered includes; the web save endpoints
-// re-fetch per RefetchAfterSave.
-public enum RefetchAfterSave { Always = 0, WhenProcessorsRegistered = 1, Never = 2 }  // Always = current default
+// re-fetch per RefetchAfterSave: Always = the row re-read, WhenProcessorsRegistered = re-read only when the entity has a
+// processor, Never = the saved input (no references, no unsent collections, no processors).
+public enum RefetchAfterSave { Always = 0, WhenProcessorsRegistered = 1, Never = 2 }  // Always = default
 public class EntityReadOptions
 {
     public RefetchAfterSave RefetchAfterSave { get; set; }
 }
-public class EntityReadOptions<TEntity> : EntityReadOptions where TEntity : class;  // per-entity override
+public class EntityReadOptions<TEntity> : EntityReadOptions where TEntity : class  // per-entity override
+{
+    // set by SetReadBehavior(refetchAfterSave, includes); (service, saved item, token) → the re-read row. null = Details(id)
+    public Func<object, TEntity, CancellationToken, Task<TEntity?>>? Refetch { get; set; }
+}
 
 // DTO wire-shape descriptor recorded by UseMapping<TDto, TInputDto>(); registered as a singleton so
 // endpoint scanners and other infrastructure can resolve the wire shape configured for an entity.

@@ -885,7 +885,8 @@ services.UseEntities<ShopDbContext>(o => o.UseDefaults())
 - `Save` routes to the wrapper's own `Add` or `Modify`, so logic around a create or an update goes there; the
   members a wrapper can override are listed under [Built-in Features → Wrapping service](built-in-features.md#wrapping-service)
 - An override of `Details(id)` on an `IArchivable` entity overrides `Details(id, archived)` too: a read with
-  `?archived=` and the re-read after a save go through the second
+  `?archived=` and the re-read after a save go through the second. With named includes the re-read goes through `List`
+  instead (see [Read behavior](built-in-features.md#read-behavior))
 - Implemented over another store — reference data in memory, a remote API — the class is an `IEntityService<…>` of its
   own, registered with `UseEntityService`; it runs no preppers or validators unless it calls them (see
   [Entity Validators](#entity-validators))

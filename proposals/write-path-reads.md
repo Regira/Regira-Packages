@@ -52,7 +52,7 @@ e.SetOriginalIncludes(BlogPostIncludes.Categories | BlogPostIncludes.Labels | Bl
 - Without it, nothing changes. Preppers and validators receive the original, and the guide promises it is loaded like `Details`, so narrowing it has to be the app's choice.
 - A `Related()` collection left out stays correct: `RelatedCollectionPrepper` loads the stored rows itself when the original does not carry them (`RelatedCollectionPrepper.cs:48`), as does the attachments sync. It costs a query. What is lost is the graph-wide foreign-key check of `DropStaleReferencesInGraph` for that collection, so the guide should advise naming every synced collection.
 - The read stays the filtered, archived-inclusive query, so row security holds.
-- The seam underneath is a `Details` overload that takes includes, which the `TODO` in `IEntityReadService.cs` already considers. The same overload could later narrow the re-read for the response.
+- The seam underneath is `EntityRowLookup.FetchRow(id, includes)`, a `List` by id with chosen flags. The re-read for the response uses it when `SetReadBehavior` names includes ([refetch-after-save.md](refetch-after-save.md)).
 
 ### 2. `Modify` on a missing row leaves child rows tracked
 

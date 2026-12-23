@@ -34,6 +34,28 @@ public static class EntityRowLookup
     }
 
     /// <summary>
+    /// The row <paramref name="id"/> with the related data <paramref name="includes"/> names, plus what the entity's
+    /// <c>Includes()</c> loads without a flag. As <c>FetchRow</c> without includes otherwise: through the service's
+    /// <c>List</c>, so its filters and processors run, and an override of <c>Details</c> does not.
+    /// </summary>
+    public static async Task<TEntity?> FetchRow<TEntity, TKey, TSearchObject, TSortBy, TIncludes>(
+        this IEntityReadService<TEntity, TKey, TSearchObject, TSortBy, TIncludes> service, TKey id, TIncludes includes,
+        ArchivedFilter? archived = null, CancellationToken token = default)
+        where TEntity : class, IEntity<TKey>
+        where TSearchObject : class, ISearchObject<TKey>, new()
+        where TSortBy : struct, Enum
+        where TIncludes : struct, Enum
+    {
+        if (IsNone(id))
+        {
+            return null;
+        }
+        var so = SearchObjectCoercion.Coerce<TSearchObject>(new { Id = id, Archived = archived });
+        var rows = await service.List([so], [], includes, new PagingInfo { PageSize = 2 }, token);
+        return Requested<TEntity, TKey>(id, rows);
+    }
+
+    /// <summary>
     /// The row <paramref name="id"/> among <paramref name="rows"/>, the answer of a lookup by that id;
     /// <see langword="null"/> when there is none. A row whose key is not <paramref name="id"/> (see <see cref="SameKey{TKey}"/>),
     /// or a second row with that key, fails with <see cref="InvalidOperationException"/>. The same instance answered twice

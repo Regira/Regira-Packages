@@ -1,0 +1,517 @@
+using System.Data.Common;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Regira.DAL.Paging;
+using Regira.Entities.DependencyInjection.Extensions;
+using Regira.Entities.DependencyInjection.ServiceBuilders;
+using Regira.Entities.EFcore.Services;
+using Regira.Entities.Mapping.Abstractions;
+using Regira.Entities.Models;
+using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Services;
+using Regira.Entities.Services.Abstractions;
+using Regira.Entities.Web;
+using Regira.Entities.Web.Controllers.Abstractions;
+using Regira.Entities.Web.DependencyInjection;
+using Regira.Entities.Web.Endpoints;
+using Regira.Entities.Web.Models;
+using Regira.Utilities;
+
+namespace Entities.Web.Testing;
+
+public class RefetchCustomer : IEntity<int>
+{
+    public int Id { get; set; }
+    public string? Title { get; set; }
+}
+public class RefetchOrderLine : IEntity<int>
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public int Quantity { get; set; }
+}
+public class RefetchOrderEvent : IEntity<int>
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public string? Title { get; set; }
+}
+public class RefetchOrder : IEntity<int>, IArchivable
+{
+    public int Id { get; set; }
+    public string? Title { get; set; }
+    /// <summary>Written by a database trigger only.</summary>
+    public string? Stamp { get; set; }
+    /// <summary>The row scope: a global filter hides a region other than <c>north</c>.</summary>
+    public string? Region { get; set; } = "north";
+    public bool IsArchived { get; set; }
+    public int? CustomerId { get; set; }
+    public RefetchCustomer? Customer { get; set; }
+    public ICollection<RefetchOrderLine>? Lines { get; set; }
+    public ICollection<RefetchOrderEvent>? Events { get; set; }
+}
+public record RefetchOrderSearchObject : SearchObject;
+public enum RefetchOrderSortBy { Default }
+[Flags]
+public enum RefetchOrderIncludes { Default = 0, Customer = 1, Lines = 2, Events = 4, All = Customer | Lines | Events }
+
+/// <summary>Without the events: a history a form never sends.</summary>
+public class RefetchOrderInput
+{
+    public int Id { get; set; }
+    public string? Title { get; set; }
+    public string? Region { get; set; } = "north";
+    public bool IsArchived { get; set; }
+    public int? CustomerId { get; set; }
+    public ICollection<RefetchOrderLine>? Lines { get; set; }
+}
+
+public class RefetchContext(DbContextOptions<RefetchContext> options) : DbContext(options)
+{
+    public DbSet<RefetchOrder> Orders => Set<RefetchOrder>();
+    public DbSet<RefetchCustomer> Customers => Set<RefetchCustomer>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<RefetchOrder>().ToTable("Orders", t => t.HasTrigger("StampOrder"));
+        modelBuilder.Entity<RefetchOrder>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.OrderId);
+        modelBuilder.Entity<RefetchOrder>().HasMany(x => x.Events).WithOne().HasForeignKey(x => x.OrderId);
+    }
+}
+
+/// <summary>Top-level and public because MVC only discovers controllers that are.</summary>
+[ApiController]
+[Route("controller/orders")]
+public class RefetchOrdersController
+    : EntityControllerBase<RefetchOrder, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes, RefetchOrder, RefetchOrderInput>;
+
+/// <summary>
+/// <c>SetReadBehavior(refetchAfterSave, includes)</c>: the related data the response of a save carries, named per entity.
+/// </summary>
+public class SaveRefetchIncludesTests
+{
+    private const string Controller = "controller/orders";
+    private const string Mapped = "mapped/refetch-orders";
+
+    private sealed class JsonMapper : IEntityMapper
+    {
+        public TTarget Map<TTarget>(object source) => JsonSerializer.Deserialize<TTarget>(JsonSerializer.Serialize(source))!;
+        public TTarget Map<TSource, TTarget>(TSource source, TTarget target) => ObjectUtility.Fill(target, source!);
+    }
+
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+
+        private void Add(DbCommand command)
+        {
+            lock (Commands)
+            {
+                Commands.Add(command.CommandText);
+            }
+        }
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Add(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Add(command);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<object> result, CancellationToken cancellationToken = default)
+        {
+            Add(command);
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>Records which reads reach a repository.</summary>
+    public class ReadLog
+    {
+        public int Details { get; set; }
+        public int ListsWithIncludes { get; set; }
+    }
+
+    private sealed class RecordingRepository(
+        IEntityReadService<RefetchOrder, int, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes> readService,
+        IEntityWriteService<RefetchOrder, int> writeService, ReadLog log)
+        : EntityRepository<RefetchOrder, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes>(readService, writeService)
+    {
+        public override Task<RefetchOrder?> Details(int id, ArchivedFilter? archived, CancellationToken token = default)
+        {
+            log.Details++;
+            return base.Details(id, archived, token);
+        }
+        public override Task<IList<RefetchOrder>> List(IList<RefetchOrderSearchObject?> so, IList<RefetchOrderSortBy> sortBy,
+            RefetchOrderIncludes? includes = null, PagingInfo? pagingInfo = null, CancellationToken token = default)
+        {
+            if (includes != null)
+            {
+                log.ListsWithIncludes++;
+            }
+            return base.List(so, sortBy, includes, pagingInfo, token);
+        }
+    }
+
+    private sealed class Host(WebApplication app, SqliteConnection connection, CommandCounter counter, List<RefetchOrderIncludes?> processed, ReadLog log) : IAsyncDisposable
+    {
+        public WebApplication App { get; } = app;
+        public HttpClient Client { get; } = app.GetTestClient();
+        public CommandCounter Counter { get; } = counter;
+        /// <summary>The flags each run of the processor received.</summary>
+        public List<RefetchOrderIncludes?> Processed { get; } = processed;
+        public ReadLog Log { get; } = log;
+
+        public static async Task<Host> CreateAsync(
+            Action<ComplexEntityIntServiceBuilder<RefetchContext, RefetchOrder, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes>>? configure = null,
+            string surface = Mapped)
+        {
+            var connection = new SqliteConnection("Filename=:memory:");
+            connection.Open();
+            var counter = new CommandCounter();
+            var processed = new List<RefetchOrderIncludes?>();
+            var log = new ReadLog();
+
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Services.ConfigureDefaultJsonOptions();
+            // one surface per host: an entity a controller serves is not mapped
+            if (surface == Controller)
+            {
+                builder.Services.AddControllers().AddApplicationPart(typeof(RefetchOrdersController).Assembly);
+            }
+            builder.Services.AddDbContext<RefetchContext>(db => db
+                .UseSqlite(connection, o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
+                .AddInterceptors(counter));
+            builder.Services.AddSingleton<IEntityMapper, JsonMapper>();
+            builder.Services.AddSingleton(log);
+            builder.Services
+                // the assembly holds the controllers of other tests, whose entities this host does not register
+                .UseEntities<RefetchContext>(o => { o.UseDefaults(); o.ConfigureValidation(v => v.Enabled = false); })
+                .For<RefetchOrder, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes>(e =>
+                {
+                    e.Endpoints(o => o.UseDtos<RefetchOrder, RefetchOrderInput>());
+                    e.Filter((query, _) => query.Where(x => x.Region == "north"));
+                    e.Includes((query, includes) =>
+                    {
+                        if (includes?.HasFlag(RefetchOrderIncludes.Customer) == true) query = query.Include(x => x.Customer);
+                        if (includes?.HasFlag(RefetchOrderIncludes.Lines) == true) query = query.Include(x => x.Lines);
+                        if (includes?.HasFlag(RefetchOrderIncludes.Events) == true) query = query.Include(x => x.Events);
+                        return query;
+                    });
+                    e.Related(x => x.Lines);
+                    e.Process((IList<RefetchOrder> _, RefetchOrderIncludes? includes) =>
+                    {
+                        processed.Add(includes);
+                        return Task.CompletedTask;
+                    });
+                    configure?.Invoke(e);
+                });
+
+            var app = builder.Build();
+            if (surface == Controller)
+            {
+                app.MapControllers();
+            }
+            else
+            {
+                app.MapEntityEndpoints(o => o.Prefix = "mapped");
+            }
+
+            using (var scope = app.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<RefetchContext>();
+                await db.Database.EnsureCreatedAsync();
+                await db.Database.ExecuteSqlRawAsync(
+                    "CREATE TRIGGER StampOrder AFTER UPDATE OF Title ON Orders BEGIN UPDATE Orders SET Stamp = 'by-trigger' WHERE Id = NEW.Id; END");
+                db.Orders.AddRange(NewOrder("live"), NewOrder("archived", archived: true), NewOrder("elsewhere", "south"));
+                await db.SaveChangesAsync();
+            }
+
+            await app.StartAsync();
+            counter.Commands.Clear();
+            return new Host(app, connection, counter, processed, log);
+        }
+
+        private static RefetchOrder NewOrder(string title, string region = "north", bool archived = false) => new()
+        {
+            Title = title,
+            Region = region,
+            IsArchived = archived,
+            Customer = new RefetchCustomer { Title = $"customer of {title}" },
+            Lines = [new RefetchOrderLine { Quantity = 1 }, new RefetchOrderLine { Quantity = 2 }],
+            Events = [new RefetchOrderEvent { Title = "a" }, new RefetchOrderEvent { Title = "b" }]
+        };
+
+        public async Task<RefetchOrder> Stored(string title)
+        {
+            using var scope = App.Services.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<RefetchContext>().Orders.AsNoTracking().IgnoreQueryFilters()
+                .Include(x => x.Lines).SingleAsync(x => x.Title == title);
+        }
+
+        /// <summary>Sends the save and forgets what the test itself read before it.</summary>
+        public async Task<HttpResponseMessage> Send(HttpMethod method, string url, object body)
+        {
+            Counter.Commands.Clear();
+            Processed.Clear();
+            return await Client.SendAsync(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body, body.GetType()) });
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Client.Dispose();
+            await App.DisposeAsync();
+            connection.Close();
+        }
+    }
+
+    private static async Task<RefetchOrder> Item(HttpResponseMessage response)
+    {
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<SaveResult<RefetchOrder>>())!.Item;
+    }
+
+    private static RefetchOrderInput Input(RefetchOrder stored, string title) => new()
+    {
+        Id = stored.Id,
+        Title = title,
+        Region = stored.Region,
+        IsArchived = stored.IsArchived,
+        CustomerId = stored.CustomerId,
+        Lines = stored.Lines
+    };
+
+    private static Task<HttpResponseMessage> Save(Host host, string surface, string verb, RefetchOrder stored) => verb switch
+    {
+        "POST" => host.Send(HttpMethod.Post, $"/{surface}", new RefetchOrderInput { Title = "saved", CustomerId = stored.CustomerId, Lines = [new RefetchOrderLine { Quantity = 3 }] }),
+        "PUT" => host.Send(HttpMethod.Put, $"/{surface}/{stored.Id}", Input(stored, "saved")),
+        "PATCH" => host.Send(HttpMethod.Patch, $"/{surface}/{stored.Id}", new { title = "saved" }),
+        "SAVE" => host.Send(HttpMethod.Post, $"/{surface}/save", Input(stored, "saved")),
+        _ => throw new ArgumentOutOfRangeException(nameof(verb))
+    };
+
+    public static IEnumerable<object[]> Saves()
+        => from surface in new[] { Controller, Mapped }
+           from verb in new[] { "POST", "PUT", "PATCH", "SAVE" }
+           select new object[] { surface, verb };
+
+    [Theory]
+    [MemberData(nameof(Saves))]
+    public async Task Only_The_Named_Includes_Are_In_The_Response(string surface, string verb)
+    {
+        await using var host = await Host.CreateAsync(e => e.SetReadBehavior(RefetchAfterSave.Always, RefetchOrderIncludes.Lines), surface);
+        var stored = await host.Stored("live");
+
+        var item = await Item(await Save(host, surface, verb, stored));
+
+        Assert.Equal("saved", item.Title);
+        Assert.Equal(verb == "POST" ? 1 : 2, item.Lines!.Count);
+        Assert.Null(item.Customer);
+        Assert.Null(item.Events);
+        // the write's own reads process with every flag or none, so exactly one run is the response's
+        Assert.Single(host.Processed, x => x == RefetchOrderIncludes.Lines);
+        Assert.Equal(RefetchOrderIncludes.Lines, host.Processed[^1]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Saves))]
+    public async Task Without_Named_Includes_The_Response_Carries_Everything(string surface, string verb)
+    {
+        await using var host = await Host.CreateAsync(e => e.SetReadBehavior(RefetchAfterSave.Always), surface);
+        var stored = await host.Stored("live");
+
+        var item = await Item(await Save(host, surface, verb, stored));
+
+        Assert.NotNull(item.Customer);
+        Assert.NotNull(item.Lines);
+        Assert.NotNull(item.Events);
+        Assert.Equal(RefetchOrderIncludes.All, host.Processed[^1]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Saves))]
+    public async Task A_Collection_Left_Out_Saves_Its_Query(string surface, string verb)
+    {
+        async Task<int> Count(RefetchOrderIncludes? includes)
+        {
+            await using var host = await Host.CreateAsync(e =>
+            {
+                if (includes != null)
+                {
+                    e.SetReadBehavior(RefetchAfterSave.Always, includes.Value);
+                }
+            }, surface);
+            await Item(await Save(host, surface, verb, await host.Stored("live")));
+            return host.Counter.Commands.Count;
+        }
+
+        var all = await Count(null);
+
+        // the customer joins the order's own row; each collection is a statement of its own
+        Assert.Equal(all, await Count(RefetchOrderIncludes.All));
+        Assert.Equal(all - 1, await Count(RefetchOrderIncludes.Lines));
+        Assert.Equal(all - 2, await Count(0));
+    }
+
+    [Fact]
+    public async Task No_Flags_Still_Rereads_The_Row()
+    {
+        await using var host = await Host.CreateAsync(e => e.SetReadBehavior(RefetchAfterSave.Always, 0));
+
+        var item = await Item(await Save(host, Mapped, "PUT", await host.Stored("live")));
+
+        Assert.Null(item.Lines); // sent and saved, but not named
+        Assert.Equal("by-trigger", item.Stamp);
+        Assert.Equal((RefetchOrderIncludes)0, host.Processed[^1]);
+    }
+
+    [Fact]
+    public async Task An_Archived_Row_Comes_Back_Reread()
+    {
+        await using var host = await Host.CreateAsync(e => e.SetReadBehavior(RefetchAfterSave.Always, RefetchOrderIncludes.Lines));
+
+        var item = await Item(await Save(host, Mapped, "PUT", await host.Stored("archived")));
+
+        Assert.True(item.IsArchived);
+        Assert.Equal("by-trigger", item.Stamp);
+    }
+
+    [Fact]
+    public async Task Row_Scope_Holds()
+    {
+        await using var host = await Host.CreateAsync(e => e.SetReadBehavior(RefetchAfterSave.Always, RefetchOrderIncludes.Lines));
+
+        var outside = await Save(host, Mapped, "PUT", await host.Stored("elsewhere"));
+        Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+
+        // the save moves the row out of scope: the re-read finds nothing, and the response is the saved input
+        var stored = await host.Stored("live");
+        stored.Region = "south";
+        var item = await Item(await Save(host, Mapped, "PUT", stored));
+        Assert.Equal("saved", item.Title);
+        Assert.Null(item.Stamp);
+    }
+
+    [Fact]
+    public async Task The_List_Of_A_Repository_Runs_And_Its_Details_Does_Not()
+    {
+        await using var named = await Host.CreateAsync(e =>
+        {
+            e.UseEntityService<RecordingRepository>();
+            e.SetReadBehavior(RefetchAfterSave.Always, RefetchOrderIncludes.Lines);
+        });
+        await Item(await Save(named, Mapped, "PUT", await named.Stored("live")));
+        Assert.Equal((0, 1), (named.Log.Details, named.Log.ListsWithIncludes));
+
+        await using var unnamed = await Host.CreateAsync(e =>
+        {
+            e.UseEntityService<RecordingRepository>();
+        });
+        await Item(await Save(unnamed, Mapped, "PUT", await unnamed.Stored("live")));
+        Assert.Equal((1, 0), (unnamed.Log.Details, unnamed.Log.ListsWithIncludes));
+    }
+
+    [Fact]
+    public async Task The_Last_Call_Defines_The_Behavior()
+    {
+        await using var everything = await Host.CreateAsync(e =>
+        {
+            e.SetReadBehavior(RefetchAfterSave.Always, RefetchOrderIncludes.Lines);
+            e.SetReadBehavior(RefetchAfterSave.Always);
+        });
+        Assert.NotNull((await Item(await Save(everything, Mapped, "PUT", await everything.Stored("live")))).Events);
+
+        await using var named = await Host.CreateAsync(e =>
+        {
+            e.SetReadBehavior(RefetchAfterSave.Never);
+            e.SetReadBehavior(RefetchAfterSave.WhenProcessorsRegistered, RefetchOrderIncludes.Customer);
+        });
+        var item = await Item(await Save(named, Mapped, "PUT", await named.Stored("live")));
+        Assert.NotNull(item.Customer);
+        Assert.Null(item.Lines);
+    }
+
+    [Fact]
+    public async Task Never_Takes_No_Includes()
+        => await Assert.ThrowsAsync<ArgumentException>(() => Host.CreateAsync(e => e.SetReadBehavior(RefetchAfterSave.Never, RefetchOrderIncludes.Lines)));
+
+    /// <summary>A service on the plain interface answers with <c>Details</c>: a full response rather than a wrong one.</summary>
+    [Fact]
+    public async Task A_Service_Without_The_Includes_Type_Falls_Back_To_Details()
+    {
+        await using var host = await Host.CreateAsync(e => e.SetReadBehavior(RefetchAfterSave.Always, RefetchOrderIncludes.Lines));
+        var stored = await host.Stored("live");
+        using var scope = host.App.Services.CreateScope();
+        var inner = scope.ServiceProvider.GetRequiredService<IEntityService<RefetchOrder, int>>();
+
+        var item = await EntitySaveHelper.ResolveSavedItem(scope.ServiceProvider, new PlainService(inner), stored);
+
+        Assert.NotNull(item!.Customer);
+        Assert.NotNull(item.Events);
+    }
+
+    /// <summary>A <c>WhenProcessorsRegistered</c> entity without a processor answers with the input, includes named or not.</summary>
+    [Fact]
+    public async Task Without_A_Processor_The_Includes_Do_Not_Count()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<RefetchContext>(db => db.UseSqlite("Filename=:memory:"));
+        services.UseEntities<RefetchContext>(o => o.UseDefaults())
+            .For<RefetchOrder, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes>(e =>
+                e.SetReadBehavior(RefetchAfterSave.WhenProcessorsRegistered, RefetchOrderIncludes.Lines));
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var input = new RefetchOrder { Id = 1 };
+
+        // the database has no tables: a read would throw
+        var item = await EntitySaveHelper.ResolveSavedItem(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<IEntityService<RefetchOrder, int>>(), input);
+
+        Assert.Same(input, item);
+    }
+
+    /// <summary>The lookup refuses a row it did not ask for and takes the default key for none, as the one without includes.</summary>
+    [Fact]
+    public async Task The_Lookup_Answers_The_Row_Asked_For()
+    {
+        await using var host = await Host.CreateAsync();
+        var live = await host.Stored("live");
+        var archived = await host.Stored("archived");
+        using var scope = host.App.Services.CreateScope();
+        var service = scope.ServiceProvider
+            .GetRequiredService<IEntityService<RefetchOrder, int, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes>>();
+
+        Assert.Equal(2, (await service.FetchRow(live.Id, RefetchOrderIncludes.Lines))!.Lines!.Count);
+        Assert.Null(await service.FetchRow(0, RefetchOrderIncludes.Lines));
+        Assert.Null(await service.FetchRow(archived.Id, RefetchOrderIncludes.Lines));
+        Assert.NotNull(await service.FetchRow(archived.Id, RefetchOrderIncludes.Lines, ArchivedFilter.Included));
+        // the overload without includes keeps binding on this service
+        Assert.Null((await service.FetchRow(archived.Id, ArchivedFilter.Included))!.Lines);
+    }
+
+    private sealed class PlainService(IEntityService<RefetchOrder, int> inner) : IEntityService<RefetchOrder, int>
+    {
+        public Task<RefetchOrder?> Details(int id, CancellationToken token = default) => inner.Details(id, token);
+        public Task<RefetchOrder?> Details(int id, ArchivedFilter? archived, CancellationToken token = default) => inner.Details(id, archived, token);
+        public Task<IList<RefetchOrder>> List(object? so = null, PagingInfo? pagingInfo = null, CancellationToken token = default) => inner.List(so, pagingInfo, token);
+        public Task<long> Count(object? so, CancellationToken token = default) => inner.Count(so, token);
+        public Task Add(RefetchOrder item, CancellationToken token = default) => inner.Add(item, token);
+        public Task<RefetchOrder?> Modify(RefetchOrder item, CancellationToken token = default) => inner.Modify(item, token);
+        public Task Save(RefetchOrder item, CancellationToken token = default) => inner.Save(item, token);
+        public Task Remove(RefetchOrder item, CancellationToken token = default) => inner.Remove(item, token);
+        public Task<int> SaveChanges(CancellationToken token = default) => inner.SaveChanges(token);
+    }
+}
