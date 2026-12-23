@@ -716,7 +716,9 @@ deleted, and a row a prepper added with `dbContext.Add` or loaded with tracking,
 item itself untracked, even one the job loaded with tracking and edited. A prepper's plain edit to another row the scope
 already tracked stays, since EF notices it only at `SaveChanges()`: keep a prepper to the item and its own children, or
 make such an edit only once nothing after it can throw. A `Modify` whose stored row is not found runs no prepper and no
-validator, tracks nothing and answers `null`, so the rest of a batch still saves. A refused
+validator, starts tracking nothing and answers `null`, so the rest of a batch still saves; an item the job itself loaded
+with tracking stays tracked: detach it, or its edits fail the `SaveChanges()` (a deleted row) or are saved after all (a
+row a global filter hides). A refused
 `Remove` is checked before anything is marked. A batch (a seeder, an import) can catch the `EntityInputException` of one
 item and go on with the next in the same scope.
 
@@ -905,7 +907,8 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
   `CanReact` checks. Make it an `AsyncLocal`: a singleton or static flag is shared by every request, so an import
   would silence the reactions to everyone else's saves too. Keep it set until the commit, since reactors run there.
   `Pause()` is not async and is called in the method that saves: a value set inside an awaited helper is lost when
-  that helper returns.
+  that helper returns. Work started inside the pause and not awaited there (`Task.Run`) keeps it after the block ends,
+  so wrap the save, not code that starts background work.
 
 <!-- no-compile -->
 ```csharp

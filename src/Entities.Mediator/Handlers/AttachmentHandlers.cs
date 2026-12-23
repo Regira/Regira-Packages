@@ -72,6 +72,10 @@ public class UpdateAttachmentHandler<TEntity, TDto, TInputDto>(IServiceProvider 
 
         await service.Save(item, token);
         var affected = await service.SaveChanges(token);
+        if (UnwrittenItems.IsLost(item, affected))
+        {
+            return null;
+        }
 
         var savedItem = await service.FetchLink(request.Id, token);
         return new SaveResult<TDto> { Item = mapper.Map<TDto>(savedItem!), Affected = affected, IsNew = false };
@@ -105,6 +109,10 @@ public class ReplaceAttachmentFileHandler<TEntity, TDto>(IServiceProvider servic
 
         await service.Save(item, token);
         var affected = await service.SaveChanges(token);
+        if (UnwrittenItems.IsLost(item, affected))
+        {
+            return null;
+        }
 
         return new SaveResult<TDto> { Item = mapper.Map<TDto>(item), Affected = affected, IsNew = false };
     }

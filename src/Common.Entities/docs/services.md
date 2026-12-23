@@ -353,8 +353,9 @@ skips that check; the validators run on every write path.
 - Inline shortcut is available: `e.Validate(ctx => …)` or `e.Validate(async ctx => …)`, and
   `e.Validate(async (ctx, db, token) => …)` with the `DbContext` and the write's cancellation token for its queries. The
   write awaits an async delegate, so an error added after an `await` still refuses it
-- A `Modify` whose stored row is not found runs no prepper and no validator, tracks nothing and answers `null` (not
-  found), so the rest of a batch still saves
+- A `Modify` whose stored row is not found runs no prepper and no validator, starts tracking nothing and answers `null`
+  (not found), so the rest of a batch still saves. An item the caller itself loaded with tracking stays tracked:
+  detach it, or its edits fail the `SaveChanges()` (a deleted row) or are saved after all (a row a global filter hides)
 - An `Add` or `Modify` that a validator refuses, or that a prepper throws in, takes back what its preppers marked —
   the rows a `Related()` sync added, changed or deleted, and a row a prepper added or loaded with tracking, its edits
   with it — and leaves the item itself untracked, even when the caller tracked it. A prepper's plain edit to another

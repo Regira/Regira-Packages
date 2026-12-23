@@ -27,6 +27,14 @@ public sealed class GuardedGraph
     internal void BeforeTracking(DbContext dbContext)
         => NestedGraphGuard.DropKeyOnlyCopies(dbContext, _keyOnly, _shadowKeys);
 
+    /// <summary>
+    /// When no stored row is found: drops the copies whose key the item's foreign key holds, so that a caller adding the
+    /// item to the context inserts no copy as a row. A copy that stands for a shadow foreign key stays: nothing else on
+    /// the item holds that key, and a later <c>Add</c> reads it from there.
+    /// </summary>
+    internal void NotFound(DbContext dbContext)
+        => NestedGraphGuard.DropKeyOnlyCopies(dbContext, [.. _keyOnly.Where(x => x.ClientValues != null)], _shadowKeys);
+
     /// <summary>Once the entity is tracked: sets each shadow foreign key on its entry.</summary>
     internal void AfterTracking(DbContext dbContext)
         => NestedGraphGuard.SetShadowKeys(dbContext, _shadowKeys);

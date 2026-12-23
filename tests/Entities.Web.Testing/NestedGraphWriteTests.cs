@@ -1187,6 +1187,39 @@ public class NestedGraphWriteTests
         ShouldBeRefusedAt(exception, "Lines[0].Category");
         await ShouldBeUntouched(host);
     }
+
+    /// <summary>The caller may add the item after all: a key-only copy left on it would be inserted as a category.</summary>
+    [Fact]
+    public async Task Modify_Of_A_Missing_Row_Leaves_The_Key_Of_A_Reference_And_No_Copy()
+    {
+        await using var host = await Host.CreateAsync();
+        var item = new GraphProduct { Id = 99, Title = "missing", Category = new GraphCategory { Id = 1, Title = "changed" } };
+
+        var exception = await host.Write<GraphProduct>(async s => (await s.Modify(item)).ShouldBeNull());
+
+        exception.ShouldBeNull();
+        item.CategoryId.ShouldBe(1);
+        item.Category.ShouldBeNull();
+        await ShouldBeUntouched(host);
+    }
+
+    /// <summary>A shadow foreign key has no other place on the item than the reference itself.</summary>
+    [Fact]
+    public async Task Add_After_A_Modify_That_Found_No_Row_Keeps_A_Shadow_Reference()
+    {
+        await using var host = await Host.CreateAsync();
+        var item = new GraphShadowItem { Id = 99, Title = "x", Category = new GraphCategory { Id = 1, Title = "changed" } };
+
+        var exception = await host.Write<GraphShadowItem>(async s =>
+        {
+            (await s.Modify(item)).ShouldBeNull();
+            await s.Add(item);
+        });
+
+        exception.ShouldBeNull();
+        (await host.Read(db => db.ShadowItems.Where(x => x.Id == 99).Select(x => EF.Property<int?>(x, "CategoryId")).SingleAsync())).ShouldBe(1);
+        await ShouldBeUntouched(host);
+    }
 }
 
 /// <summary>The few assertions these tests read as sentences, over xUnit's <see cref="Assert"/>.</summary>

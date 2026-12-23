@@ -5,6 +5,7 @@ using Regira.Entities.Preppers.Abstractions;
 using Regira.Entities.Extensions;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Validators;
 using Regira.Entities.Validators.Abstractions;
@@ -64,6 +65,7 @@ public class EntityWriteService<TContext, TEntity, TKey>(
 
     public virtual async Task Add(TEntity item, CancellationToken token = default)
     {
+        UnwrittenItems.Remove(item);
         var guarded = GuardNestedWrites(item);
 
         using (var marked = CanMarkAndFail(item) ? new ChangeTrackerLog(DbContext) : null)
@@ -107,9 +109,12 @@ public class EntityWriteService<TContext, TEntity, TKey>(
         if (original == null)
         {
             Logger?.LogDebug("{EntityType} #{Id} not found, nothing modified", typeof(TEntity).FullName, item.Id);
+            guarded?.NotFound(DbContext);
+            UnwrittenItems.Add(item);
             return null;
         }
 
+        UnwrittenItems.Remove(item);
         Logger?.LogDebug("Modifying {EntityType} #{Id}", typeof(TEntity).FullName, item.Id);
 
         // The concurrency tokens the client sent, read before any prepper runs: a prepper may overwrite them

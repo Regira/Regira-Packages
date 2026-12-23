@@ -19,12 +19,15 @@ using Microsoft.Extensions.Options;
 using Regira.Entities.DependencyInjection.Extensions;
 using Regira.Entities.DependencyInjection.Validation;
 using Regira.Entities.EFcore.Extensions;
+using Regira.Entities.EFcore.Services;
 using Regira.Entities.Mapping.Abstractions;
 using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Mediator.Handlers;
 using Regira.Entities.Mediator.Requests;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.QueryBuilders.Abstractions;
+using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web.Controllers.Abstractions;
 using Regira.Entities.Web.DependencyInjection;
 using Regira.Entities.Web.Endpoints;
@@ -217,6 +220,79 @@ public class EntityEndpointTests
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, afterDelete.StatusCode);
         Assert.Null(host.App.Services.GetService<Microsoft.AspNetCore.Mvc.Infrastructure.ProblemDetailsFactory>());
+    }
+
+    /// <summary>Deletes the row between the handler's lookup and its write, as a concurrent request would.</summary>
+    private sealed class VanishingNotes(IEntityReadService<Note, int, SearchObject<int>> readService, IEntityWriteService<Note, int> writeService, EndpointContext db)
+        : EntityRepository<Note>(readService, writeService)
+    {
+        public override async Task Save(Note item, CancellationToken token = default)
+        {
+            await db.Notes.IgnoreQueryFilters().Where(x => x.Id == item.Id).ExecuteDeleteAsync(token);
+            await base.Save(item, token);
+        }
+    }
+    /// <summary>Saves nothing, as a service that skips an unchanged row does.</summary>
+    private sealed class IdleNotes(IEntityReadService<Note, int, SearchObject<int>> readService, IEntityWriteService<Note, int> writeService)
+        : EntityRepository<Note>(readService, writeService)
+    {
+        public override Task Save(Note item, CancellationToken token = default) => Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task An_Update_Whose_Row_Is_Deleted_Meanwhile_Is_Not_Found()
+    {
+        await using var host = await Host.CreateAsync(services => services.AddTransient<IEntityService<Note, int>, VanishingNotes>());
+        var ids = (await host.Client.GetFromJsonAsync<ListResult<Note>>("/notes?archived=included"))!.Items.Select(x => x.Id).ToArray();
+
+        var put = await host.Client.PutAsJsonAsync($"/notes/{ids[0]}", new Note { Title = "lost" });
+        var patch = await host.Client.PatchAsync($"/notes/{ids[1]}", JsonContent.Create(new { title = "lost" }));
+        var save = await host.Client.PostAsJsonAsync("/notes/save", new Note { Id = ids[2], Title = "lost" });
+
+        Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound], new[] { put.StatusCode, patch.StatusCode, save.StatusCode });
+    }
+
+    /// <summary>Saves on its own, so the handler's own save affects no row.</summary>
+    private sealed class SelfSavingTickets(IEntityReadService<Ticket, int, TicketSearchObject, TicketSortBy, TicketIncludes> readService,
+        IEntityWriteService<Ticket, int> writeService)
+        : EntityRepository<Ticket, TicketSearchObject, TicketSortBy, TicketIncludes>(readService, writeService)
+    {
+        public override async Task Save(Ticket item, CancellationToken token = default)
+        {
+            await base.Save(item, token);
+            await base.SaveChanges(token);
+        }
+    }
+    private sealed class ShownTickets : GlobalFilteredQueryBuilderBase<Ticket>
+    {
+        public override IQueryable<Ticket> Build(IQueryable<Ticket> query, ISearchObject<int>? so) => query.Where(x => x.Priority >= 0);
+    }
+
+    [Fact]
+    public async Task An_Update_That_Moves_The_Row_Out_Of_A_Filter_Is_Not_Reported_Lost()
+    {
+        await using var host = await Host.CreateAsync(services => services
+            .AddTransient<IEntityService<Ticket, int>, SelfSavingTickets>()
+            .AddTransient<IGlobalFilteredQueryBuilder, ShownTickets>());
+        var id = (await host.Client.GetFromJsonAsync<ListResult<Ticket>>("/tickets"))!.Items[0].Id;
+
+        var response = await host.Client.PutAsJsonAsync($"/tickets/{id}", new Ticket { Title = "moved", Priority = -1 });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"/tickets/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_Update_That_Saves_Nothing_Still_Answers_The_Stored_Row()
+    {
+        await using var host = await Host.CreateAsync(services => services.AddTransient<IEntityService<Note, int>, IdleNotes>());
+        var id = (await host.Client.GetFromJsonAsync<ListResult<Note>>("/notes?archived=only"))!.Items.Single().Id;
+
+        var response = await host.Client.PutAsJsonAsync($"/notes/{id}", new Note { Title = "ignored", IsArchived = true });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<SaveResult<Note>>();
+        Assert.Equal(("archived", 0), (result!.Item.Title, result.Affected));
     }
 
     [Theory]

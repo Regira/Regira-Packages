@@ -15,6 +15,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Entities` 6.7.2 — the decimal precision convention says SQLite needs no value converter for decimals, and points to the report-endpoint pattern.
 - `Regira.Entities` 6.7.2 — the guide pauses reactors for one call with an `AsyncLocal` flag; the singleton flag it showed also silenced the reactions to other requests' saves.
 - `Regira.Entities.EFcore` 6.7.2 — `Modify` (and `Save`) on a row that is no longer stored runs no prepper and tracks nothing. Its child rows used to stay tracked, so the next `SaveChanges()` failed for every other row of the batch. It still answers `null`, and the check on nested writes still refuses first. An app that inserted a missing row through its own prepper calls `Add` instead.
+- `Regira.Entities.Mediator`, `Regira.Entities.Web`, `Regira.Entities.EFcore`, `Regira.Entities` 6.7.2 — a `PUT`, `PATCH` or `POST save` whose row is gone when the write looks it up, after the endpoint found it, answers 404 when the save wrote nothing else, on the attachment routes too. It answered 200 with `affected: 0` and the input, or a 409 when the entity has child rows.
 - `Regira.Media` 6.7.2 — the image example lists the `using` lines it needs, `Regira.IO.Extensions` for `GetBytes()` included.
 - `Regira.Media` 6.7.2 — the heading of the registration section names `IImageService`, so a search for registering it finds the section.
 
