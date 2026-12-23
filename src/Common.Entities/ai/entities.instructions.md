@@ -715,8 +715,8 @@ back what its preppers marked, every row the write started tracking: the rows a 
 deleted, and a row a prepper added with `dbContext.Add` or loaded with tracking, its edits with it. It also leaves the
 item itself untracked, even one the job loaded with tracking and edited. A prepper's plain edit to another row the scope
 already tracked stays, since EF notices it only at `SaveChanges()`: keep a prepper to the item and its own children, or
-make such an edit only once nothing after it can throw. A `Modify` whose stored row is not found runs its preppers and
-no validator, answers `null`, and takes nothing back: a prepper that throws there leaves what it marked. A refused
+make such an edit only once nothing after it can throw. A `Modify` whose stored row is not found runs no prepper and no
+validator, tracks nothing and answers `null`, so the rest of a batch still saves. A refused
 `Remove` is checked before anything is marked. A batch (a seeder, an import) can catch the `EntityInputException` of one
 item and go on with the next in the same scope.
 
