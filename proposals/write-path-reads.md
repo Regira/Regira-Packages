@@ -1,13 +1,13 @@
 # What a save reads
 
-As of 2026-12-22. Sources: tag `v6.7.1` (`aa1fa88`), read; and two runs (`net11.0`, EF Core 11.0.1, SQLite): Regira-Blog's API on a database seeded from its 47 drafts, with its SQL logged, on the 6.7.0 packages; and scratch consoles for findings 2 and 5, on 6.7.1, the latter on SQL Server LocalDB. The statement counts under finding 5 come from a consuming app on 6.7.1 and SQL Server.
+As of 2026-12-22. Sources: tag `v6.7.1` (`aa1fa88`), read; and two runs (`net11.0`, EF Core 11.0.1, SQLite): the API of a blog app built on Regira, on a seeded database, with its SQL logged, on the 6.7.0 packages; and scratch consoles for findings 2 and 5, on 6.7.1, the latter on SQL Server LocalDB. The statement counts under finding 5 come from a consuming app on 6.7.1 and SQL Server.
 
 **Status: decided on 2026-12-22 (see *Decisions*), not scheduled. Finding 2 is built in 6.7.2, the others are not built.**
 
 ## Recommendation
 
 1. **Let an entity choose what `Modify` loads for the stored original.** Opt-in, minor release. The largest gain where a detail view includes other large entities.
-2. **Stop `Modify` on a missing row before its preppers run.** A fix: today it leaves child rows tracked, and the next `SaveChanges()` fails on them.
+2. **Stop `Modify` on a missing row before its preppers run.** Built in 6.7.2: it left child rows tracked, and the next `SaveChanges()` failed on them.
 3. **Let `PATCH` leave alone the collections its body does not name.** It changes a documented answer, so v7. The merge base can then be read without includes.
 4. **Drop the existence check before an update.** It needs 2 and a `Save` that returns its result, so v7.
 5. **Run no processors on the rows a write reads.** They cost queries, and today a processor can change what an update stores. The most urgent after 2.
@@ -29,7 +29,7 @@ Except for a `COUNT`, each of these reads also runs the entity's processors.
 
 `Details` loads what a detail page renders. A save needs less: the entity's own row, and the rows of the collections it syncs. The far end of each of those rows is read and never used.
 
-In Regira-Blog, a post's relations each include the other post, and a series' memberships each include their post, bodies and all. Per save, the original alone read this much text of *other* posts (UTF-8; `nvarchar` on SQL Server is about double):
+In that blog app, a post's relations each include the other post, and a series' memberships each include their post, bodies and all. Per save, the original alone read this much text of *other* posts (UTF-8; `nvarchar` on SQL Server is about double):
 
 | Saved entity | Median | Largest |
 |---|---|---|
@@ -38,7 +38,7 @@ In Regira-Blog, a post's relations each include the other post, and a series' me
 
 Dragging a series to another place in the overview changes one number, and pays this once per renumbered series.
 
-An app can avoid it now, but only by going around the library. Regira-Blog does: a read service that answers `Details` through `List` with chosen flags, and a subclass of `EntityWriteService` per entity to pass it in. That is three classes for one setting. With them, a post save runs two `SELECT`s fewer (17 to 15), and the queries reading other posts' bodies halve (4 to 2 for a post, 2 to 1 for a series). The other half is the re-read for the response. The responses and stored data were the same in all 31 compared states, and a full reseed gave the same content.
+An app can avoid it now, but only by going around the library. The blog app does: a read service that answers `Details` through `List` with chosen flags, and a subclass of `EntityWriteService` per entity to pass it in. That is three classes for one setting. With them, a post save runs two `SELECT`s fewer (17 to 15), and the queries reading other posts' bodies halve (4 to 2 for a post, 2 to 1 for a series). The other half is the re-read for the response. The responses and stored data were the same in all 31 compared states, and a full reseed gave the same content.
 
 Median save time did not change measurably on local SQLite (12.5–13.9 ms for a post, before and after). The case for this is data volume and round trips to a remote database, which still has to be measured.
 
@@ -56,7 +56,7 @@ e.SetOriginalIncludes(BlogPostIncludes.Categories | BlogPostIncludes.Labels | Bl
 
 ### 2. `Modify` on a missing row leaves child rows tracked
 
-When no stored row is found, `Modify` still runs the preppers with `original: null` (`EntityWriteService.cs:118`–`121`). `Related()` takes that for an insert and marks the children `Added`. `Modify` then returns `null`, and nothing takes the marks back. Run on 6.7.1, for an order with one line and an id that does not exist:
+Up to 6.7.1, when no stored row was found, `Modify` still ran the preppers with `original: null`. `Related()` took that for an insert and marked the children `Added`. `Modify` then returned `null`, and nothing took the marks back. Run on 6.7.1, for an order with one line and an id that does not exist:
 
 ```text
 Modify on a missing row returned: null
@@ -64,13 +64,13 @@ tracked: Line Added
 SaveChanges threw EntityConstraintException: A database constraint rejected the change.
 ```
 
-The endpoints check first and answer 404. A job or an import that calls `Modify` in a loop is not protected: one row deleted meanwhile fails the whole batch, with an error that does not name it. The guide documents that this path runs the preppers and takes nothing back, so the fix changes a documented answer.
+The endpoints check first and answer 404. A job or an import that calls `Modify` in a loop was not protected: one row deleted meanwhile failed the whole batch, with an error that did not name it. The guide documented that this path ran the preppers and took nothing back, so the fix changed a documented answer.
 
 **Proposal:** return `null` as soon as the original is not found, before any prepper. Built in 6.7.2, after the check on nested writes.
 
 ### 3. A one-field `PATCH` saves every collection that `Includes()` loads by default
 
-The merge base is read without an include flag. When an app loads collections for such a read, as Regira-Blog does so that a list gets what a card shows, they join the merged input and are synced again. Patching only `summary` on one post:
+The merge base is read without an include flag. When an app loads collections for such a read, as the blog app does so that a list gets what a card shows, they join the merged input and are synced again. Patching only `summary` on one post:
 
 | Request | Commands | `SELECT` | Writes |
 |---|---|---|---|

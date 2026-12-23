@@ -961,7 +961,7 @@ options.UseMapsterMapping(config => config.ForType<OrderLine, OrderLineDto>()
 //     .ForMember(dto => dto.Qty, o => o.MapFrom(line => line.Quantity)));
 ```
 
-  ⚠️ **AutoMapper:** a pair with a rule gets no `UseMapping`/`AddMapping`. That call is a later, plain `CreateMap` of the same pair, which replaces the rule without an error. The input pair of a skipped `UseMapping` then goes in the callback too.
+  ⚠️ **AutoMapper:** a pair with a rule gets no `UseMapping`/`AddMapping`. That call is a later, plain `CreateMap` of the same pair, which replaces the rule without an error. The input pair of a skipped `UseMapping` then goes in the callback too, and mapped endpoints (`MapEntityEndpoints`) need the entity's DTOs declared with `e.Endpoints(o => o.UseDtos<TDto, TInputDto>())`: with neither `UseMapping` nor `UseDtos`, mapping them throws.
 
 > ⚠️ **An after-mapper runs for the read root only** (§Step 7): the same DTO nested inside another entity's projection is mapped without it. So a computed field that must also appear on, say, a `PersonCoreDto` carried by every `TicketDto` cannot come from an after-mapper — put it on the entity as a `[NotMapped]` getter and let Mapster project it. The failure is silent in the worst way: the field populates on `/people` and is blank on every ticket row, board card and comment, and nothing — compiler, DI validation, or a single-page smoke test — reports it.
 

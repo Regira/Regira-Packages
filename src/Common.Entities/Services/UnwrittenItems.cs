@@ -6,6 +6,10 @@ namespace Regira.Entities.Services;
 /// The items whose last <c>Modify</c> found no stored row. <c>Save</c> has no result to say so, and a caller that answers
 /// a client must not report such a save as done.
 /// </summary>
+/// <remarks>
+/// Regira.Entities.EFcore, .Mediator and .Web use it through InternalsVisibleTo, and an app may run them at an older version
+/// than this package: keep the name and the signatures.
+/// </remarks>
 internal static class UnwrittenItems
 {
     // weak keys: an item is forgotten with the request it came from

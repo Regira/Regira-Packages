@@ -810,7 +810,7 @@ This is the sanctioned shape, not a deviation — but keep it **read-only**, and
 - ⚠️ It **bypasses the entity pipeline** — no processors, no normalizers, no `?includes=`, and none of the
   query builders. **`IGlobalFilteredQueryBuilder` row security (tenant/owner) does not apply unless you repeat
   the predicate in this query**, which on a multi-tenant or row-scoped app makes the omission a data leak
-  rather than a missing feature. Archived rows are the one thing you get for free — but only on `net10.0`,
+  rather than a missing feature. Archived rows are the one thing you get for free — but only on `net10.0` and later,
   where the archived filter is a real EF query filter; on `net8.0` no such filter exists and archived rows
   reach the aggregate, so add `.Where(x => !x.IsArchived)` there.
 - ⚠️ No write path here. An aggregate endpoint that also mutates re-creates the dual-write problem the
@@ -840,7 +840,7 @@ This is the sanctioned shape, not a deviation — but keep it **read-only**, and
   month included), `AddDays`/`AddHours`, `g.Count(pred)`, a conditional `g.Sum(x => cond ? 1 : 0)`,
   `g.Select(x => x.OtherId).Distinct().Count()`, and `DateOnly` comparisons and `.Month`.
 - ⚠️ **A decimal on SQLite depends on the target.** Decimal `Sum` and `Average`, grouped too, translate on every
-  target. Decimal `Min`, `Max` and `OrderBy` (ordering by a grouped sum included) translate on `net10.0` only; EF Core 9
+  target. Decimal `Min`, `Max` and `OrderBy` (ordering by a grouped sum included) translate on `net10.0` and later; EF Core 9
   throws `NotSupportedException`, so order the grouped rows after `ToListAsync()`.
 - On the client this is a plain `useAxios()` call with its own `useFeedback()` — not a slice, not a pooled
   store. See the front-end `entities.patterns` → *Custom endpoints on a service* and *Feedback for custom

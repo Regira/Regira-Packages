@@ -8,7 +8,7 @@ As of 2026-12-22. Sources: tag `v6.7.1` (`aa1fa88`), read; a report from a consu
 
 1. **Load the stored rows of a batch in one go.** A new opt-in call before the loop. Updating 1000 rows went from 3000 reads to 6 in a prototype, with the same stored data.
 2. **Let one missing row leave the batch alone.** Built in 6.7.2.
-3. **Correct the guide on pausing reactors.** The singleton flag it shows would silence other requests in a live API.
+3. **Correct the guide on pausing reactors.** Built in 6.7.2. The singleton flag it showed would silence other requests in a live API.
 
 ## What a bulk update costs today
 
@@ -65,7 +65,7 @@ Built in 6.7.2. Up to 6.7.1, a deleted row in the batch left its child rows trac
 
 ## 3. Pausing reactors: a guide fix
 
-The guide says there is no built-in switch, and suggests a singleton flag that `CanReact` checks (`entities.instructions.md:1137`). That suits a seeder that runs before the app starts. In a running API the flag is shared by all requests, so an import would also silence the reactions to everyone else's saves.
+Built in 6.7.2: the guide shows the `AsyncLocal` form below. Up to 6.7.1 it suggested a singleton flag that `CanReact` checks. That suits a seeder that runs before the app starts. In a running API the flag is shared by all requests, so an import would also silence the reactions to everyone else's saves.
 
 An `AsyncLocal<bool>` covers one call only. In a test with three concurrent saves, two of them paused, only the third was reacted to:
 
@@ -94,7 +94,7 @@ using (Reactions.Pause())
 
 There is no setter on purpose. A flag set inside an awaited helper is lost when the helper returns, as `AsyncLocal` changes do not flow back to the caller (checked). For the same reason `Pause()` is not async, and is called in the method that saves.
 
-It has to stay set until the commit, because that is where reactors run. The guide should add this form, name the difference, and mention that a primer of the app's own can check the same flag in `CanPrepare`. When the goal is one message instead of a thousand, a batch reactor is the better answer, and exists.
+It has to stay set until the commit, because that is where reactors run. A primer of the app's own can check the same flag in `CanPrepare`. When the goal is one message instead of a thousand, a batch reactor is the better answer, and exists.
 
 **No switch in the library:** which reactions an import may skip is the app's decision, and the hooks are there. Reading the stored rows for reactors is already batched: 2 queries for 1000 rows.
 
@@ -106,7 +106,7 @@ The app the report came from confirms this form: it pauses its reactors and a pr
 |---|---|
 | An update reads the stored row twice before it saves | **Right for `PATCH`**, with a count or a third row read in between. A `PUT` reads it once, plus a count. For an archivable entity whose input lacks `IsArchived`, the count is a row read |
 | Both reads run the includes and the processors | **Right**, though only `Details` asks for every include |
-| "Nothing closes it here" | **Not quite:** a write service with a narrower read service does, through `UseWriteService`. Regira-Blog does this |
+| "Nothing closes it here" | **Not quite:** a write service with a narrower read service does, through `UseWriteService`. A blog app built on Regira does this |
 | Regira has no bulk path that runs preppers and validators | **Partly:** the loop runs both. What is missing is the batched read (1) |
 | Preppers and validators cannot see rows queued in the same save | **Partly:** a query cannot, `ChangeTracker.Entries<T>()` can, and the guide says so |
 | No switch for primers or reactors | **Right**, and left that way (3) |
