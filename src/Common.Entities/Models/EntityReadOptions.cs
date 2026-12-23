@@ -9,7 +9,7 @@ public enum RefetchAfterSave
     WhenProcessorsRegistered = 1,
     /// <summary>
     /// Never re-fetch; the response carries the saved input entity: no references, no collections that were not sent, and
-    /// no processor ran, one that hides a value included.
+    /// no values a processor fills in.
     /// </summary>
     Never = 2
 }

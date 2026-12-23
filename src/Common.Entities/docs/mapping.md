@@ -44,7 +44,7 @@ You only need the explicit statements when:
 
 A type pair whose shape differs from its entity, with a renamed or computed member, needs a **rule** in the engine's configuration (below). The rule applies wherever the pair is mapped, nested inside another DTO included; an AfterMapper runs for the read root only.
 
-> **AutoMapper** (`options.UseAutoMapper()`) does **not** map by convention: every entity ↔ DTO pair must be registered explicitly (each `UseMapping<>()` / `AddMapping<>()` call performs a `CreateMap`). Without it, AutoMapper throws a missing-type-map error.
+> **AutoMapper** (`options.UseAutoMapper()`) does **not** map by convention: every entity ↔ DTO pair must be registered explicitly (each `UseMapping<>()` / `AddMapping<>()` call performs a `CreateMap`). Without it, AutoMapper throws a missing-type-map error. A pair with a rule in the callback below is the exception: it gets no `UseMapping<>()` or `AddMapping<>()`, since that later, plain `CreateMap` of the same pair replaces the rule without an error. Its input pair then goes in the callback too.
 
 ## Configuring the mapping engine
 

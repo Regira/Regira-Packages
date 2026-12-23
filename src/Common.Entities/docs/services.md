@@ -246,7 +246,8 @@ public interface IIncludableQueryBuilder<TEntity, TKey, TIncludes>
 
 ### Entity Processors
 
-- Processors modify/decorate entities after fetching from database
+- Processors fill `[NotMapped]` members of entities after fetching from database; they never change a stored column (see
+  [Read behavior](built-in-features.md#read-behavior))
 - Inline shortcut is available
 - Implement interface, no base class provided
 

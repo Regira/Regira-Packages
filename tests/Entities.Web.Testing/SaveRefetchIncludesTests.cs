@@ -16,6 +16,8 @@ using Regira.Entities.EFcore.Services;
 using Regira.Entities.Mapping.Abstractions;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Processing.Abstractions;
+using Regira.Entities.QueryBuilders.Abstractions;
 using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web;
@@ -423,6 +425,64 @@ public class SaveRefetchIncludesTests
         });
         await Item(await Save(unnamed, Mapped, "PUT", await unnamed.Stored("live")));
         Assert.Equal((1, 0), (unnamed.Log.Details, unnamed.Log.ListsWithIncludes));
+    }
+
+    private sealed class RecordingWrapper(IEntityRepository<RefetchOrder, int, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes> repository, ReadLog log)
+        : EntityWrappingServiceBase<RefetchOrder, int, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes>(repository),
+            IEntityService<RefetchOrder, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes>
+    {
+        public override Task<IList<RefetchOrder>> List(IList<RefetchOrderSearchObject?> so, IList<RefetchOrderSortBy> sortBy,
+            RefetchOrderIncludes? includes = null, PagingInfo? pagingInfo = null, CancellationToken token = default)
+        {
+            log.ListsWithIncludes++;
+            return base.List(so, sortBy, includes, pagingInfo, token);
+        }
+    }
+
+    [Fact]
+    public async Task The_List_Of_A_Wrapping_Service_Runs()
+    {
+        await using var host = await Host.CreateAsync(e =>
+        {
+            e.UseEntityService<RecordingWrapper>();
+            e.SetReadBehavior(RefetchAfterSave.Always, RefetchOrderIncludes.Lines);
+        });
+
+        var item = await Item(await Save(host, Mapped, "PUT", await host.Stored("live")));
+
+        Assert.Equal(1, host.Log.ListsWithIncludes);
+        Assert.Equal((2, null), (item.Lines!.Count, item.Events));
+    }
+
+    private sealed class RecordingReadService(RefetchContext db,
+        IQueryBuilder<RefetchOrder, int, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes> queryBuilder,
+        IEnumerable<IEntityProcessor<RefetchOrder, RefetchOrderIncludes>> processors, ReadLog log)
+        : EntityReadService<RefetchContext, RefetchOrder, int, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes>(db, queryBuilder, processors)
+    {
+        public override Task<IList<RefetchOrder>> List(IList<RefetchOrderSearchObject?> searchObjects, IList<RefetchOrderSortBy> sortBy,
+            RefetchOrderIncludes? includes = null, PagingInfo? pagingInfo = null, CancellationToken token = default)
+        {
+            if (includes != null)
+            {
+                log.ListsWithIncludes++;
+            }
+            return base.List(searchObjects, sortBy, includes, pagingInfo, token);
+        }
+    }
+
+    [Fact]
+    public async Task The_List_Of_A_Custom_Read_Service_Runs()
+    {
+        await using var host = await Host.CreateAsync(e =>
+        {
+            e.UseReadService<RecordingReadService>();
+            e.SetReadBehavior(RefetchAfterSave.Always, RefetchOrderIncludes.Lines);
+        });
+
+        var item = await Item(await Save(host, Mapped, "PUT", await host.Stored("live")));
+
+        Assert.Equal(1, host.Log.ListsWithIncludes);
+        Assert.Equal((2, null), (item.Lines!.Count, item.Events));
     }
 
     [Fact]

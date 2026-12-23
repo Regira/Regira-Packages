@@ -80,7 +80,7 @@ Assuming a `Repository` with a `DbContext` is being used.
 
 **Pipeline Details:**
 - **QueryBuilders**: Build IQueryable based on SearchObject, SortBy & Includes
-- **Processors**: Modify entities after fetching (e.g. setting non-mapped properties)
+- **Processors**: Fill `[NotMapped]` members after fetching
 - **Preppers**: Executed by the Repository before saving to prepare entities
 - **Validators**: Executed by the Repository after every prepper, and on delete, to refuse a write with one 400 holding every error — the rules the input alone cannot tell, on the prepared entity, the stored row or other rows (FluentValidation plugs in through `Regira.Entities.Validation.FluentValidation`)
 - **Primers**: run by an EF Core `SaveChangesInterceptor` when the DbContext executes SaveChanges
