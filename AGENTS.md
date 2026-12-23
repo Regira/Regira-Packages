@@ -163,6 +163,17 @@ nuget.org** — never overwritten or reused.
 Commit or push only when the user explicitly asks. Leave finished work in the working tree and report
 what is ready — a review verdict ("ready to commit") or a checklist step is not that ask.
 
+- **One branch and one pull request per unit of work, into `wip`.** Cut the branch from the latest `origin/wip`
+  (`fix/…`, `feat/…`, `docs/…`) and put the tests, guide text and changelog bullet in the same PR. Never push to
+  `wip` or `main` directly. Small guide corrections may share a PR.
+- **The owner approves and merges.** Open the PR and stop there; merge only when the user names that PR. A PR into
+  `wip` is squashed, so each unit is one commit that can be reverted.
+- **`wip` goes into `main` only for a release**, as one PR with a merge commit: a squash drops the commits of each
+  unit from `main` and leaves open branches on a history `main` does not have.
+- **Work in a worktree of your own** when another session may be using the checkout.
+- **Two PRs that both add a bullet under *Unreleased* conflict in `CHANGELOG.md`.** Merge `origin/wip` into the
+  branch and keep both bullets.
+
 ---
 
 ## Slash commands
