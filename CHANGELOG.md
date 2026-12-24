@@ -9,7 +9,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
 ## 6.7.2 — 2026-12-23
 
-Every package is aligned at 6.7.2. Seven have changes of their own below. No package is new and none moves an upstream dependency. The other eighty-two are republished unchanged on the aligned number.
+Every package is aligned at 6.7.2. Eight have changes of their own below. No package is new and none moves an upstream dependency. The other eighty-one are republished unchanged on the aligned number.
 
 ### ⚠️ Upgrade notes
 
@@ -22,7 +22,8 @@ Every package is aligned at 6.7.2. Seven have changes of their own below. No pac
 
 ### Guides
 
-- `Regira.Entities` — how to hide a stored value or show a mask of it, and why a processor never changes a stored column; reactors are paused for one call with an `AsyncLocal` flag, where the singleton flag the guide showed also silenced the reactions to other requests' saves; a validator or prepper that queries reads its lookups once per batch in a bulk insert, through a scoped service the import loads before its loop; shared, filterable tags are a `Tag` entity with a join rather than the EntityLabels blueprint; SQLite needs no value converter for decimals, and sorts them and takes their `Min` and `Max` on `net10.0` and later; an AutoMapper pair with a rule in the callback gets no `UseMapping` or `AddMapping`, which would replace the rule without an error.
+- `Regira.Entities` — how to hide a stored value or show a mask of it, and why a processor never changes a stored column; reactors are paused for one call with an `AsyncLocal` flag, where the singleton flag the guide showed also silenced the reactions to other requests' saves; a validator or prepper that queries reads its lookups once per batch in a bulk insert, through a scoped service the import loads before its loop; shared, filterable tags are a `Tag` entity with a join rather than the EntityLabels blueprint; SQLite needs no value converter for decimals, and sorts them and takes their `Min` and `Max` on `net10.0` and later; an AutoMapper pair with a rule in the callback gets no `UseMapping` or `AddMapping`, which would replace the rule without an error; how to filter an include by the caller; what a pipeline behaviour does not see (a policy's 401 or 403, an upload refused by type or size); a write endpoint of the app's own on an entity group needs the entity metadata, also when it has a policy of its own; the search examples keep `Description` short enough for the normalized column; the namespace reference lists `RefetchAfterSave`, `EntityReadOptions`, `EntityListOptions` and the non-generic `EntityInputException`, the one to catch.
+- `Regira.Office`, `Regira.Entities` — the CSV managers escape formulas by default (since 6.7.1): the CSV notes and the Entities export example said they do not.
 - `Regira.Media` — the image example lists the `using` lines it needs, `Regira.IO.Extensions` for `GetBytes()` included; the heading of the registration section names `IImageService`, so a search for registering it finds the section.
 - `Regira.Setup` — a `net10.0` app on a machine with only the .NET 11 runtime builds but does not start, and how to run it.
 

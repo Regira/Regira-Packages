@@ -542,6 +542,7 @@ few explicit columns*). Otherwise the attribute goes on the **property**, naming
 ```csharp
 public class Article : IEntity<int>, IHasNormalizedContent
 {
+    // short sources only, no body text
     [MaxLength(1024), Normalized(SourceProperties = [nameof(Title), nameof(Description)])]
     public string? NormalizedContent { get; set; }
 }
@@ -855,8 +856,8 @@ search object from the query and call `List(IList<TSearchObject?>, IList<TSortBy
 returns every matching row; no paging loop. A mediator `ListQuery` is clamped to `MaxPageSize`, so send no
 `ListQuery` for an export. Uncapped also means unbounded: keep such an endpoint behind authorization, or, where a
 caller can reach it anonymously, require a filter or pass `new PagingInfo { PageSize = max }`. Write the file with the
-CSV package (`office.csv.instructions`): `ICsvService<T>` quotes each field as CSV needs, but it does not escape
-formulas, so prefix user-supplied text as that guide's *Notes* say.
+CSV package (`office.csv.instructions`): `ICsvService<T>` quotes each field as CSV needs, and
+`CsvManager` writes text a spreadsheet would run as a formula with a leading `'` (`EscapeFormulas`, on by default).
 
 ```csharp
 using Microsoft.AspNetCore.Mvc;
@@ -889,13 +890,9 @@ public class ProductExportController(
     public async Task<IActionResult> Export([FromQuery] ProductSearchObject so, [FromQuery] ProductSortBy[]? sortBy, CancellationToken token)
     {
         var rows = await products.List([so], sortBy ?? [], pagingInfo: null, token: token);
-        var text = await csv.Write(rows.Select(x => new ProductCsvRow(x.Id, NoFormula(x.Title), x.Price)), cancellationToken: token);
+        var text = await csv.Write(rows.Select(x => new ProductCsvRow(x.Id, x.Title, x.Price)), cancellationToken: token);
         return File(System.Text.Encoding.UTF8.GetBytes(text), "text/csv", "products.csv");
     }
-
-    // a spreadsheet opens text that starts with = + - @, a tab or a carriage return as a formula
-    static string? NoFormula(string? value)
-        => value is { Length: > 0 } && "=+-@\t\r".Contains(value[0]) ? "'" + value : value;
 }
 ```
 
@@ -1280,6 +1277,9 @@ public static class ProductOperations
   `SaveCommand<…>` of the same type list resolves to — the override, when one is registered — with
   `ValidateInput: false`. It is called, not sent, so the behaviours run once, around the patch. A change to how an
   entity saves overrides `SaveCommand<…>` alone; a `PatchCommand<…>` override is for what only a patch does.
+- **A save does not run the `DetailsQuery` handler.** Its re-read calls the entity service, so what the handler adds is
+  missing from the response of a save (`Stock` above is 0 there). When a save must answer it too, override
+  `SaveCommand<…>` as well; that covers `PATCH`.
 - **One type list each.** The sender resolves the exact type list a surface sends, so a handler for another one is
   never reached by the endpoints. Startup validation warns for such a handler of `DetailsQuery`, `ListQuery`,
   `SearchQuery`, `SaveCommand`, `PatchCommand` or `DeleteCommand`; an attachment request (*Changing an attachment
@@ -1680,9 +1680,11 @@ it. On PostgreSQL an exclusion constraint refuses the overlap without code (`ent
 ### Behaviours around every operation
 
 An `IEntityPipelineBehavior<,>` registered as an open generic runs around every request sent through `IEntitySender` —
-caching, or a log of the operation itself, reads and refused attempts included. A write through `IEntityService` (a
-seeder, a job) passes it by; a repository override sees those too (`entities.instructions` → *Seeing every read and
-write once*):
+caching, or a log of the operation itself, reads and refused attempts included. What the endpoint refuses before it
+sends the request is not seen: a 401 or 403 from an authorization policy, a controller's automatic 400 for an
+invalid body, a request that does not bind, and an upload refused by `AcceptFile` or `MaxUploadSize`; to log a refused file type, check it in a validator on the attachment link instead of `AcceptFile`. A
+write through `IEntityService` (a seeder, a job) passes it by too; a repository override sees those
+(`entities.instructions` → *Seeing every read and write once*):
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -1768,7 +1770,8 @@ public static class ProductDeleteLogging
   (`IServiceScopeFactory.CreateAsyncScope()`, so its own `DbContext`), not the request's. A save refused at
   `SaveChanges()`, a 409, leaves the request's `DbContext` tracking the refused change, so a `SaveChanges()` there
   sends it again: the audit row fails with it, and a raw `DbContext.SaveChangesAsync()` turns the 409 into a 500. (A
-  400 from a validator or a prepper is taken back before anything is tracked.) Its own scope also keeps the audit row of an
+  400 from a validator or a prepper takes back what the write tracked: `entities.instructions` → *What a refusal leaves
+  behind*.) Its own scope also keeps the audit row of an
   operation that failed, which is usually what an audit is for.
 
 ### Dispatching through a mediator library
@@ -2219,8 +2222,9 @@ public class EntityWriteAuthorizationHandler(ILogger<EntityWriteAuthorizationHan
 `e.Endpoints(o => o.AllowAnonymous(EntityEndpoint.List, EntityEndpoint.Search, EntityEndpoint.Details))`, plus `Download`
 for its images; its writes stay under the policy. ⚠️ Keep `RequireAuthenticatedUser()` in the policy: the handler
 succeeds every read, so without it every mapped entity's reads are anonymous. A write endpoint of the app's own on the group carries no entity metadata
-and is refused: gate it with a policy of its own, or give it `.WithMetadata(new EntityEndpointMetadata(typeof(CreditRequest),
-EntityEndpoint.Modify))` to share the entity's entry.
+and is refused, a policy of its own or not, since the group's policy applies too: give it
+`.WithMetadata(new EntityEndpointMetadata(typeof(CreditRequest), EntityEndpoint.Modify))` to share the entity's entry, and
+`.RequireAuthorization("…")` as well to narrow it further. Mapped on `app`, outside the group, a policy of its own is enough.
 
 ## Owned children that are both sortable and individually togglable
 

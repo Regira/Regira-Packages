@@ -73,7 +73,7 @@ public class Project : IEntityWithSerial, IHasCode, IHasDescription, IHasStartEn
     public string? Title { get; set; }
     [Required, MaxLength(64)]
     public string? Slug { get; set; }
-    [MaxLength(1024)]
+    [MaxLength(512)]
     public string? Description { get; set; }
     public DateTime? StartDate { get; set; }
     public DateTime? EndDate { get; set; }
@@ -257,7 +257,7 @@ public class ProjectInputDto
     public string? Code { get; set; }
     [Required, MaxLength(64)]
     public string? Title { get; set; }
-    [MaxLength(1024)]
+    [MaxLength(512)]
     public string? Description { get; set; }
     public DateTime? StartDate { get; set; }
     public DateTime? EndDate { get; set; }

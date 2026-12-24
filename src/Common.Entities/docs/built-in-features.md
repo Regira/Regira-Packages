@@ -449,7 +449,8 @@ services.UseEntities<AppDbContext>(o =>
 - `Details(id)` always eager-loads every registered include (the OR of all `TIncludes` flags); gate each
   navigation behind its flag so `List`/`Search` stay lean while `Details` still loads the full graph.
 - **`RefetchAfterSave`** — what the save endpoints (`POST`, `PUT`, `PATCH`, `POST save`) answer with:
-  - `Always` (default): the row re-read via `Details(id)`, as `GET /{id}` answers it
+  - `Always` (default): the row re-read via the service's `Details(id)`, as `GET /{id}` answers it, without what a `DetailsQuery` handler
+    of the app's own adds
   - `WhenProcessorsRegistered`: the same when the entity has a processor, otherwise as `Never`
   - `Never`: the saved input, mapped to the DTO. Generated keys and computed columns are there; references,
     collections that were not sent, values a database trigger writes and values a processor fills in are not. An

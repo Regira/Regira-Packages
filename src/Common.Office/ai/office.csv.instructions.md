@@ -70,7 +70,7 @@ All three are public fields, read only from the options passed to the `CsvManage
 - For typed `CsvManager<T>`, column names must match property names (or use CsvHelper `[Name]` attributes on the POCO).
 - A typed read throws at the first field it cannot convert (CsvHelper's `TypeConverterException`) and returns no rows. To report bad lines one by one, read with the non-generic `CsvManager`, whose values are all strings, and convert and validate each row yourself.
 - `WriteFile` returns `IMemoryFile` with `ContentType = "text/csv"`.
-- Neither manager escapes formulas (CsvHelper's `InjectionOptions` stays `None`): before exporting user-supplied text, prefix a value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return with `'`, or a spreadsheet opens it as a formula.
+- Both managers escape formulas by default (`EscapeFormulas`, above), so an export needs no prefix of its own; `EscapeFormulas = false` writes them raw.
 
 ---
 

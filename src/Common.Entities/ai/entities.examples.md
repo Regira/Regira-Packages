@@ -79,7 +79,7 @@ public class Category : IEntityWithSerial, IHasTimestamps, IHasTitle, IHasNormal
 {
     public int Id { get; set; }
     [Required, MaxLength(64)] public string Title { get; set; } = null!;
-    [MaxLength(1024)] public string? Description { get; set; }
+    [MaxLength(512)] public string? Description { get; set; }
     [MaxLength(1024), Normalized(SourceProperties = new[] { nameof(Title), nameof(Description) })]
     public string? NormalizedContent { get; set; }
     public bool IsArchived { get; set; }
@@ -138,7 +138,7 @@ public class CategoryInputDto
 {
     public int Id { get; set; }
     [Required, MaxLength(64)] public string Title { get; set; } = null!;
-    [MaxLength(1024)] public string? Description { get; set; }
+    [MaxLength(512)] public string? Description { get; set; }
     public ICollection<RelatedCategoryInputDto>? ParentEntities { get; set; }
     public ICollection<RelatedCategoryInputDto>? ChildEntities { get; set; }
 }
@@ -204,7 +204,7 @@ public class Product : IEntityWithSerial, IHasTimestamps, IHasTitle, IHasDescrip
 {
     public int Id { get; set; }
     [Required, MaxLength(64)] public string Title { get; set; } = null!;
-    [MaxLength(1024)] public string? Description { get; set; }
+    [MaxLength(512)] public string? Description { get; set; }
     public decimal Price { get; set; }
     [MaxLength(1024), Normalized(SourceProperties = new[] { nameof(Title), nameof(Description) })]
     public string? NormalizedContent { get; set; }
@@ -258,7 +258,7 @@ public class ProductInputDto
 {
     public int Id { get; set; }
     [Required, MaxLength(64)] public string Title { get; set; } = null!;
-    [MaxLength(1024)] public string? Description { get; set; }
+    [MaxLength(512)] public string? Description { get; set; }
     public decimal Price { get; set; }
     public ICollection<ProductCategoryInputDto>? Categories { get; set; }
 }

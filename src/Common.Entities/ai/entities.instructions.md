@@ -216,7 +216,7 @@ The table below lists the optional steps; the required steps (1–6, 11–15) fo
 | 9. Primers & Reactors | Skip by default | A **primer**: you need EF Core interceptor behavior during `SaveChanges()` or transaction-aware stamping across modified entities. A **reactor**: a side effect must follow a committed change — mail, a background job, a follow-up workflow when a status changes |
 | 10. Mapping & AfterMappers | Skip extra mapping config by default | DTO enrichment needs an after-mapper (`UseMapping<…>().After(...)`; the entity's own DTO only — a value also shown where the DTO is nested is a `[NotMapped]` getter, Step 10), or a nested/child type whose shape differs from its entity needs a mapping rule (`UseMapsterMapping(config => …)`, Step 10) |
 
-**Mnemonic:** Preppers run synchronously inside `Add()` / `Modify()` / `Save()`, *before* the change tracker — so computed values (totals, codes, FKs) are set the moment `await service.Add(item)` returns. Validators run right after the last prepper (and inside `Remove`), and refuse the write before the entity itself is tracked (its incoming `Related()` rows already are). Primers run later, in the `SaveChanges` interceptor, and can inspect every entity in the transaction. Reactors run last, once the transaction is committed.
+**Mnemonic:** Preppers run synchronously inside `Add()` / `Modify()` / `Save()`, *before* the change tracker — so computed values (totals, codes, FKs) are set the moment `await service.Add(item)` returns. Validators run right after the last prepper (and inside `Remove`), and refuse the write before the entity itself is tracked (its incoming `Related()` rows already are; a refusal takes them back). Primers run later, in the `SaveChanges` interceptor, and can inspect every entity in the transaction. Reactors run last, once the transaction is committed.
 
 ---
 
@@ -575,7 +575,7 @@ A validator checks the entity a write is about to save or remove, and refuses th
 inside `Add` / `Modify` / `Save` after **every** prepper — the global ones and the `Related()` sync included,
 whatever the registration order — and inside `Remove`, where no prepper runs. Every validator in scope runs and
 adds to one list; when any error was added, the write service throws one `EntityInputException<TEntity>` of the
-entity it saves, before the entity itself is tracked (its incoming `Related()` rows already are), and the client gets
+entity it saves, before the entity itself is tracked (its incoming `Related()` rows already are; a refusal takes them back), and the client gets
 every error in one **400** (§Error Handling).
 Validators read and never write: `ctx.Item` is the instance that gets saved, so a value a validator sets is still
 written — changing the entity is a prepper's job. A capacity, quota or duplicate rule counts the pending rows of the same save too (the ⚠️ cap rule above).
@@ -626,9 +626,9 @@ options.AddValidator<TenantValidator>();   // global — an EntityValidatorBase<
   runs no validator and answers `null` (not found), so `Original` is never `null` on a `Modify`.
 - `Operation` — `EntityWriteOperation.Add`, `Modify` or `Remove`. A soft delete of an `IArchivable` is a `Remove`.
 - `AddError(key, message, args?)` — `key` is the property path (`CustomerId`, `Lines[0].Quantity`), `""` for the
-  entity as a whole; a key may carry several messages. `Errors` holds what every validator of this write added so
-  far, so a later one can skip an expensive check: no point querying for the customer when `CustomerId` already
-  failed.
+  entity as a whole; a key may carry several messages. `Errors` (`IReadOnlyList<EntityInputError>`) holds what every
+  validator of this write added so far, so a later one can skip an expensive check: no point querying for the customer
+  when `ctx.Errors.Any(e => e.Key == nameof(Order.CustomerId))`.
 
 **A refusal that is no input error answers 403 or 404.** `AddError` is a 400: the input is wrong and the client can
 fix it. A rule about *who* may write a row is no input error; throw `EntityForbiddenException` (403) for a row the
@@ -1693,6 +1693,7 @@ every search returns empty, at HTTP 200, with no error and no warning.
 public class Category : IEntity<int>, IHasNormalizedContent
 {
     public string Title { get; set; } = null!;
+    [MaxLength(512)]
     public string? Description { get; set; }
 
     [MaxLength(1024), Normalized(SourceProperties = [nameof(Title), nameof(Description)])]
@@ -2207,7 +2208,7 @@ own endpoint.
 
 ### What a save answers with
 
-After a save, `POST`, `PUT`, `PATCH` and `POST save` read the row again through `Details(id)` and answer what `GET /{id}` would. Keep that default unless the re-read loads heavy related data the client does not use after a save. `e.SetReadBehavior(...)` changes it for one entity, `o.RefetchAfterSave` in `UseEntities()` for all:
+After a save, `POST`, `PUT`, `PATCH` and `POST save` read the row again through the entity service's `Details(id)` and answer what `GET /{id}` would, except for what a `DetailsQuery` handler of the app's own adds: the re-read does not run it ([`entities.patterns.md`](./entities.patterns.md) → *Replacing one operation for one entity*). Keep that default unless the re-read loads heavy related data the client does not use after a save. `e.SetReadBehavior(...)` changes it for one entity, `o.RefetchAfterSave` in `UseEntities()` for all:
 
 | Setting | The response |
 |---|---|
@@ -2218,6 +2219,7 @@ After a save, `POST`, `PUT`, `PATCH` and `POST save` read the row again through 
 
 <!-- no-compile -->
 ```csharp
+// using Regira.Entities.Models;   ← RefetchAfterSave
 // a form that edits the lines: the response leaves out the order's long event history
 e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines | OrderIncludes.LineProducts);
 ```
@@ -2310,7 +2312,7 @@ Generated endpoints ship **anonymous** — no controller base carries `[Authoriz
 - **What a scoping filter cannot do:** validate **create** (the client supplies the FK — stamp/verify `OwnerId` from the claim in a prepper, never trust the body) or guard **direct `IEntityService` calls** in custom code, which bypass the controller's filtered existence checks. Two variants of the create hole bite hardest:
   - ⚠️ **An owner's row scope does not reach its attachments.** The per-owner link entity (`ProductAttachment`) has no owner column and no navigation back, so a filter that scopes the owner never runs on it. Every attachment route — `GET attachments`, `attachments/{id}`, `{objectId}/attachments`, both downloads (`files/{id}`, `{objectId}/files/{name}`), and the link's `PUT` and `DELETE` — then reads across owners: any signed-in user lists, downloads, edits and deletes every user's files. Give a row-scoped owner with attachments a second global filter, on the **link** entity, that reruns the owner's scope through the owner's `DbSet` (`db.Products.Any(p => p.Id == link.ObjectId && p.OwnerId == userId)`) with the same exemptions, registered app-wide beside the owner's — the shape is in [`entities.examples.md`](./entities.examples.md) → Attachments. With it, those routes answer 404 for another owner's file; check one by id as a second user.
   - ⚠️ **An attachment upload is a create no filter sees, the link filter included.** `POST /{owner}/{id}/files` takes the owner id from the **route**, stamps it on a new link row and saves — no query runs, so no global filter applies, and any authenticated caller can attach a file to a row they cannot read. Add a validator on the **link** entity (registered on its `HasAttachments` builder: §Attachments, the link-rule callout after step 7) that re-runs the owner's scope over the owner's `DbSet` on `Add` and throws `EntityNotFoundException` when it resolves nothing, so the upload answers **404**, as the read path does for a foreign row (§Error Handling); a row the caller reads but may not change throws `EntityForbiddenException` (403).
-  - ⚠️ **A row scope does not reach an `Include`.** A global filter runs on its own entity's queries only: `Include(x => x.Comments)` on the parent loads every child row, the ones the child's filter hides included (internal notes, another tenant's rows). Keep a scoped child off the parent's DTO and includes and read it through its own endpoint, or repeat the predicate in a filtered include. A to-one is no exception: a scoped reference that another entity includes on every row (a staff-only Employee as a ticket's Assignee) reaches every caller of that entity with each column its DTO maps, so map it to a narrow core DTO (Id, Name) there.
+  - ⚠️ **A row scope does not reach an `Include`.** A global filter runs on its own entity's queries only: `Include(x => x.Comments)` on the parent loads every child row, the ones the child's filter hides included (internal notes, another tenant's rows). Keep a scoped child off the parent's DTO and includes and read it through its own endpoint, or repeat the predicate in a filtered include. When it depends on the caller (staff see the notes, a customer does not), write the includes as an `IIncludableQueryBuilder<TEntity, TKey, TIncludes>` class that takes the current-user service in its constructor, registered with `e.AddIncludes<T>()` (complex `For<…, TSortBy, TIncludes>()` only): the inline `Includes(...)` lambda gets no services. A to-one is no exception: a scoped reference that another entity includes on every row (a staff-only Employee as a ticket's Assignee) reaches every caller of that entity with each column its DTO maps, so map it to a narrow core DTO (Id, Name) there.
   - ⚠️ **Read scope is not write scope.** The write endpoints' existence checks run the *same* filter, so a read scope you widened deliberately — a manager who may see their reports' rows — silently grants that manager `PATCH`/`DELETE` on them too. When the two differ, keep the filter at read width and put the ownership check in a validator, which runs on a delete too (no prepper does).
 - **Scope before any early return.** The idiomatic query-builder shape opens with `if (so == null) return query;` — for a security filter that is a hole, because every read that hands the filter a null search object would skip the scoping entirely: `List()` and `Count()` called without one, `POST /{entity}/list` or `/search` with the body `[]` (an empty list filters as one null search object), and every query of an entity whose key type is not the filter's, `Details(id)` included — a search object of another key type reaches the filter as null, and `GlobalFilteredQueryBuilderBase<TEntity>` is the int-keyed variant. Derive from `GlobalFilteredQueryBuilderBase<TEntity>` (it runs on every query and takes no search object; override `Build(IQueryable<TEntity> query, ISearchObject<int>? so)` — a worked one is [`entities.blueprints.md`](./entities.blueprints.md) → Read scope — the owner and its links), apply the ownership predicate unconditionally, and return `query.Where(_ => false)` when no identity resolves — an anonymous or stale-token call must see nothing, not everything. A seeder or hosted job has no request either, so its `IEntityService` reads see nothing too — and so does `Modify`, whose re-read of the stored row then finds none and saves nothing: give it an explicit identity through a context it sets (the shape of `WritableTenantContext` in [`entities.blueprints.md`](./entities.blueprints.md) → Multi-tenancy — IHasTenantId + global filter + primer). Its reads may go to the `DbContext` directly, as §Seeding via IEntityService reads keys, but its writes still go through the service, and a `Modify` there needs the identity. Don't equate "no `HttpContext`" with "system": work started from inside a request inherits that request's context.
 - **Multiple global filters accumulate (AND).** Every registered filter whose `TEntity` the entity satisfies runs, and their predicates compose — so an `IHasUserId`-wide filter and a `ShoppingList`-specific one both apply. `TEntity` may be an interface, a base class, **or the concrete entity type**. The one case that does *not* stack is the key variants of a single filter family (`FilterArchivablesQueryBuilder` vs `<Guid>`): one variant runs, preferring the key-matching one. Two filters deriving separately from `GlobalFilteredQueryBuilderBase<>` are always distinct families and never suppress each other. A filter scoped to a type **no registered entity satisfies** never runs at all — startup validation warns about this, which is your signal that a security filter is inert.
