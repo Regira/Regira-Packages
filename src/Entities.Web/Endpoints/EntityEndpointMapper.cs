@@ -112,7 +112,7 @@ internal sealed class EntityEndpointMapper
                 group, options, nameDownloads);
         }
 
-        _registry?.Add(new MappedEntity(entityType, route, dtoType, inputDtoType, attachments, requests));
+        _registry?.Add(new MappedEntity(entityType, route, dtoType, inputDtoType, attachments, requests, options.Maps(EntityEndpoint.Patch)));
         return group;
     }
 

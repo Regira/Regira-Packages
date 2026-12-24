@@ -7,6 +7,12 @@ and leaves that package's `<Version>` higher than its last published version. At
 Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
 and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
+## Unreleased
+
+- `Regira.Entities.DependencyInjection`, `Regira.Entities`, `Regira.Entities.Mediator`, `Regira.Entities.Web` 6.8.0 — `UseEntities(o => o.UseManualMapping())` maps entities with the app's own code, without a mapping library: `e.UseMapping<TDto, TInputDto>(toDto, toEntity)` takes lambdas, static methods or the methods of a source generator such as Mapperly. A DTO pair without a map is a startup-validation error, and the `int`-keyed attachment DTOs are mapped by the library (`ToDto()`, `ToEntity<TEntityAttachment>()` in `Regira.Entities.Mapping`). An optional third map, `toInput`, is what a `PATCH` merges into, so an input member may be named differently from its entity member. Mapster and AutoMapper registrations are unchanged. The guides show hand-written and Mapperly maps.
+- `Regira.Entities.Web` 6.8.0 — startup validation (Development by default) warns for an input DTO member a `PATCH` clears when the client leaves it out: one the entity does not have by that name, or hides with `[JsonIgnore]`, whichever mapper runs. Requests behave as before.
+- `Regira.Entities` 6.8.0 — **bug fix:** an after-mapper for one DTO of an entity no longer throws `InvalidCastException` when the same entity is mapped to another DTO; it is skipped there.
+
 ## 6.7.2 — 2026-12-23
 
 Every package is aligned at 6.7.2. Eight have changes of their own below. No package is new and none moves an upstream dependency. The other eighty-one are republished unchanged on the aligned number.

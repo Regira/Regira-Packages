@@ -49,8 +49,8 @@
         "src/Common.Entities/docs/services.md",
         "src/Common.Entities/docs/web-endpoints.md"
       ],
-      "//packages": "MediatR for the recipe that dispatches entity requests through a mediator library; 12.5.0 is the version a keyless app pins",
-      "packages": { "MediatR": "12.5.0" },
+      "//packages": "MediatR for the recipe that dispatches entity requests through a mediator library; 12.5.0 is the version a keyless app pins. Riok.Mapperly for the generated-maps recipe",
+      "packages": { "MediatR": "12.5.0", "Riok.Mapperly": "4.3.1" },
       "usings": [
         "System.ComponentModel.DataAnnotations",
         "System.Threading",

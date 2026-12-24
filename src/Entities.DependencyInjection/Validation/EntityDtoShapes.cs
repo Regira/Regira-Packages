@@ -27,6 +27,10 @@ internal sealed class EntityDtoShapes
             .ToArray();
     }
 
+    /// <summary>Every shape a request can map: each entity's last registration and every declared shape beside it.</summary>
+    public IEnumerable<EntityMappingRegistration> All
+        => _mappings.GroupBy(m => m.EntityType).Select(g => g.Last()).Concat(_declared).Distinct();
+
     public IReadOnlyList<EntityMappingRegistration> For(Type entityType)
     {
         var mapping = _mappings.LastOrDefault(m => m.EntityType == entityType);

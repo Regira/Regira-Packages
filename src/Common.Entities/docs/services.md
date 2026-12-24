@@ -50,8 +50,8 @@ flowchart TB
 ```
 
 The highlighted boxes are the helper services an application registers, and the dashed one is the mapping engine it
-picks with `UseMapsterMapping()` or `UseAutoMapper()` — the engine's package supplies the `IEntityMapper`, which runs
-the AfterMappers once the engine has mapped. The others are the framework's defaults.
+picks with `UseMapsterMapping()` or `UseAutoMapper()`, or its own maps with `UseManualMapping()` — each supplies the
+`IEntityMapper`, which runs the AfterMappers once the entity is mapped. The others are the framework's defaults.
 The endpoints send their requests through `IEntitySender` ([Entity Operations](web-endpoints.md#entity-operations)),
 which adds what an endpoint answers — paging defaults, DTO mapping, the re-read after a save. Code that calls
 `IEntityService` directly gets the same filters, preppers and validators without those.

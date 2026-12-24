@@ -9,7 +9,9 @@ namespace Regira.Entities.Mediator.Requests;
 /// Applies a JSON Merge Patch (RFC 7386) to an existing entity, as <c>PATCH {id}</c> does. The merge is one level deep:
 /// a nested object in the patch replaces the stored one whole. The stored entity is
 /// serialized as the merge base, patched, and read back as <typeparamref name="TInputDto"/>, so only what the input
-/// model carries can change, and its property names have to match the entity's. The merged input is checked
+/// model carries can change, and its property names have to match the entity's: a member named differently is cleared
+/// when the patch leaves it out. An entity-to-input map (the <c>toInput</c> of <c>UseMapping</c>, under
+/// <c>UseManualMapping()</c>) makes the merge base instead, and lifts that rule. The merged input is checked
 /// (<see cref="DataAnnotationsEntityInputValidator"/>) and then saved by the <see cref="SaveCommand{TEntity,TKey,TDto,TInputDto}"/>
 /// handler — the app's override when one is registered — called directly, so the behaviours run once, around the patch.
 /// Archived rows can be patched — that is how one is restored. <c>null</c> when the row does not exist.

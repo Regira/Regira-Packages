@@ -214,7 +214,7 @@ The table below lists the optional steps; the required steps (1–6, 11–15) fo
 | 7. Processors | Skip by default | You need to fill `[NotMapped]` members after fetching from the database |
 | 8. Preppers & Validators | Skip by default | A **prepper**: you must compute totals/codes/FKs or manage child collections before the entity reaches EF Core. A **validator**: a write must be refused with a field-level 400 — a referenced row that must exist (a 400 instead of the database's 409), a status transition, a rule on delete |
 | 9. Primers & Reactors | Skip by default | A **primer**: you need EF Core interceptor behavior during `SaveChanges()` or transaction-aware stamping across modified entities. A **reactor**: a side effect must follow a committed change — mail, a background job, a follow-up workflow when a status changes |
-| 10. Mapping & AfterMappers | Skip extra mapping config by default | DTO enrichment needs an after-mapper (`UseMapping<…>().After(...)`; the entity's own DTO only — a value also shown where the DTO is nested is a `[NotMapped]` getter, Step 10), or a nested/child type whose shape differs from its entity needs a mapping rule (`UseMapsterMapping(config => …)`, Step 10) |
+| 10. Mapping & AfterMappers | Skip extra mapping config by default | DTO enrichment needs an after-mapper (`UseMapping<…>().After(...)`; the entity's own DTO only — a value also shown where the DTO is nested is a `[NotMapped]` getter, Step 10), or a nested/child type whose shape differs from its entity needs a mapping rule (`UseMapsterMapping(config => …)`, Step 10), or the app writes every map itself (`UseManualMapping()`, Step 10) |
 
 **Mnemonic:** Preppers run synchronously inside `Add()` / `Modify()` / `Save()`, *before* the change tracker — so computed values (totals, codes, FKs) are set the moment `await service.Add(item)` returns. Validators run right after the last prepper (and inside `Remove`), and refuse the write before the entity itself is tracked (its incoming `Related()` rows already are; a refusal takes them back). Primers run later, in the `SaveChanges` interceptor, and can inspect every entity in the transaction. Reactors run last, once the transaction is committed.
 
@@ -963,6 +963,121 @@ options.UseMapsterMapping(config => config.ForType<OrderLine, OrderLineDto>()
 
   ⚠️ **AutoMapper:** a pair with a rule gets no `UseMapping`/`AddMapping`. That call is a later, plain `CreateMap` of the same pair, which replaces the rule without an error. The input pair of a skipped `UseMapping` then goes in the callback too, and mapped endpoints (`MapEntityEndpoints`) need the entity's DTOs declared with `e.Endpoints(o => o.UseDtos<TDto, TInputDto>())`: with neither `UseMapping` nor `UseDtos`, mapping them throws.
 
+#### Hand-written maps, without a mapping library
+
+`options.UseManualMapping()` (`using Regira.Entities.DependencyInjection.Mapping;`, no extra package) maps with the app's own code only. Choose it when the app wants every mapping explicit in the entity configuration, or wants compile-time generated maps; otherwise keep Mapster. It is one mapper for the whole app: nothing maps by convention, so **every** entity with DTOs passes its maps.
+
+```csharp
+using Regira.Entities.DependencyInjection.Extensions;
+using Regira.Entities.DependencyInjection.Mapping;
+
+public class Order : IEntity<int>
+{
+    public int Id { get; set; }
+    public string? Title { get; set; }
+    public ICollection<OrderLine>? Lines { get; set; }
+}
+public class OrderLine : IEntity<int>
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public int Quantity { get; set; }
+}
+
+public record OrderLineDto(int Id, int Quantity);
+public record OrderDto(int Id, string? Name, IReadOnlyList<OrderLineDto>? Lines);
+public record OrderInputDto(int Id, string? Name, IReadOnlyList<OrderLineDto>? Lines);
+
+public static class OrderMaps
+{
+    public static OrderDto ToDto(Order order)
+        => new(order.Id, order.Title, order.Lines?.Select(ToDto).ToList());
+    public static OrderLineDto ToDto(OrderLine line)
+        => new(line.Id, line.Quantity);
+
+    // a new entity: set the Id and every member the input carries
+    public static Order ToEntity(OrderInputDto input) => new()
+    {
+        Id = input.Id,
+        Title = input.Name,
+        Lines = input.Lines?.Select(l => new OrderLine { Id = l.Id, Quantity = l.Quantity }).ToList()
+    };
+
+    // what a PATCH merges into; needed here because Name is called Title on the entity
+    public static OrderInputDto ToInput(Order order)
+        => new(order.Id, order.Title, order.Lines?.Select(ToDto).ToList());
+}
+
+public class ShopContext(DbContextOptions<ShopContext> options) : DbContext(options)
+{
+    public DbSet<Order> Orders => Set<Order>();
+}
+
+public static class OrderRegistration
+{
+    public static IServiceCollection AddOrders(this IServiceCollection services)
+    {
+        services
+            .UseEntities<ShopContext>(o =>
+            {
+                o.UseDefaults();
+                o.UseManualMapping();
+            })
+            .For<Order>(e =>
+            {
+                e.UseMapping<OrderDto, OrderInputDto>(OrderMaps.ToDto, OrderMaps.ToEntity, OrderMaps.ToInput);
+                e.Related(x => x.Lines);
+            });
+        return services;
+    }
+}
+```
+
+- **Nested DTOs are written out in the entity's own map**; no `AddMapping` for them. Lists map item by item; a map for an entity also serves its derived types.
+- ⚠️ **`toEntity` sets `Id` and every member the input carries.** A forgotten member is saved as its default on every `PUT` and `PATCH` (unless `[ServerOwned]`), and a forgotten `Id` makes `POST /save` insert. The compiler reports neither.
+- **`toInput`** (third argument, optional) is what a `PATCH` merges into. Pass it when an input member has another name than its entity member: without it that member is cleared by a `PATCH` that leaves it out.
+- **Attachments:** the `int`-keyed attachment DTOs are mapped by the library, `Uri` included. In an owner's map use `a.ToDto()` and `i.ToEntity<OrderAttachment>()` (`using Regira.Entities.Mapping;`). App-specific attachment DTOs: `a.UseMapping<TDto, TInputDto>(toDto, toEntity)` on the attachment builder.
+- `.After(...)` / `.AfterInput(...)` chain as with an engine. `e.AddMapping<TSource, TTarget>(map)` serves a pair the app maps through `IEntityMapper` itself; `Map(source, target)` onto an existing object throws `NotSupportedException`.
+- Passing a map without `UseManualMapping()` throws at registration. A declared DTO pair without a map is a startup-validation **error**.
+
+**Generated maps (Mapperly):** add `Riok.Mapperly` to the project holding the mapper and pass its static methods. It warns at build time for each unmapped member (RMG012, RMG020), the check hand-written maps lack:
+
+```csharp
+using Riok.Mapperly.Abstractions;
+
+public class Category : IEntity<int>
+{
+    public int Id { get; set; }
+    public string? Title { get; set; }
+}
+public class CategoryDto
+{
+    public int Id { get; set; }
+    public string? Name { get; set; }
+}
+public class CategoryInputDto
+{
+    public int Id { get; set; }
+    public string? Name { get; set; }
+}
+
+[Mapper]
+public static partial class CategoryMapper
+{
+    [MapProperty(nameof(Category.Title), nameof(CategoryDto.Name))]
+    public static partial CategoryDto ToDto(Category category);
+    [MapProperty(nameof(CategoryInputDto.Name), nameof(Category.Title))]
+    public static partial Category ToEntity(CategoryInputDto input);
+    [MapProperty(nameof(Category.Title), nameof(CategoryInputDto.Name))]
+    public static partial CategoryInputDto ToInput(Category category);
+}
+```
+
+<!-- no-compile -->
+```csharp
+e.UseMapping<CategoryDto, CategoryInputDto>(CategoryMapper.ToDto, CategoryMapper.ToEntity, CategoryMapper.ToInput);
+```
+
 > ⚠️ **An after-mapper runs for the read root only** (§Step 7): the same DTO nested inside another entity's projection is mapped without it. So a computed field that must also appear on, say, a `PersonCoreDto` carried by every `TicketDto` cannot come from an after-mapper — put it on the entity as a `[NotMapped]` getter and let Mapster project it. The failure is silent in the worst way: the field populates on `/people` and is blank on every ticket row, board card and comment, and nothing — compiler, DI validation, or a single-page smoke test — reports it.
 
 > **Empty nested collection in a response?** That is almost always a missing **`Includes`** (the navigation was never loaded from the database), **not** a missing mapping — see §Step 4 and Troubleshooting. Check `e.Includes(...)` before touching the mapping.
@@ -1113,7 +1228,7 @@ or an `[Authorize(Policy = …)]` on the overridden controller action.
 
 > **Response envelope.** Responses are wrapped, not bare DTOs: Details → `{ "item": {…} }`; List → `{ "items": [...] }`; Search → `{ "items": [...], "count": N }` (each also carries `duration` in ms). Unwrap `item`/`items` client-side.
 
-> **PATCH vs PUT:** Use `PUT` when the client has the full entity. Use `PATCH` when only a subset of fields should change. The PATCH implementation deserializes the incoming JSON Merge Patch into `TInputDto`, so only fields declared on the input model can be modified. `TInputDto` property names must match `TEntity` property names (camelCase in JSON, PascalCase in C#, which is the STJ default). Related collections absent from the body are left intact while the entity declares them uninitialized (Step 1) and the merge base leaves them out: the entity is read with no includes flag, so a collection `Includes()` loads on every read is part of the merge base, and a PATCH saves it again through the child input DTO — a child column that DTO leaves out, and not `[ServerOwned]`, is cleared. Gate such an include behind a flag (`includes?.HasFlag(…) == true`), or keep every child column on the child input DTO or `[ServerOwned]`. A scalar field **declared on `TInputDto`** but omitted from a PATCH body is preserved too — Merge Patch writes only the keys you send. The merge is one level deep: a nested object in the body replaces the stored one whole, so a field it leaves out is cleared, not kept — send the whole object. The merged input is validated against `TInputDto`'s DataAnnotations first: a failure answers the 400 of a validator's refusal, `errorDetails` included (§Error Handling). A body that is no JSON object answers that 400 too, under the empty key — on a controller also a body that is not JSON at all. The trap is the opposite case: a field the DTO **never declares** maps as `null`/default on every PATCH *and* PUT — see ⚠️ below.
+> **PATCH vs PUT:** Use `PUT` when the client has the full entity. Use `PATCH` when only a subset of fields should change. The PATCH implementation deserializes the incoming JSON Merge Patch into `TInputDto`, so only fields declared on the input model can be modified. `TInputDto` property names must match `TEntity` property names (camelCase in JSON, PascalCase in C#, which is the STJ default): the merge does not run the mapper, so a renamed member (`Name` ↔ `Title`) is **cleared** by a `PATCH` that leaves it out, whatever rule maps it; under `UseManualMapping()` a `toInput` map lifts this (Step 10). Related collections absent from the body are left intact while the entity declares them uninitialized (Step 1) and the merge base leaves them out: the entity is read with no includes flag, so a collection `Includes()` loads on every read is part of the merge base, and a PATCH saves it again through the child input DTO — a child column that DTO leaves out, and not `[ServerOwned]`, is cleared. Gate such an include behind a flag (`includes?.HasFlag(…) == true`), or keep every child column on the child input DTO or `[ServerOwned]`. A scalar field **declared on `TInputDto`** but omitted from a PATCH body is preserved too — Merge Patch writes only the keys you send. The merge is one level deep: a nested object in the body replaces the stored one whole, so a field it leaves out is cleared, not kept — send the whole object. The merged input is validated against `TInputDto`'s DataAnnotations first: a failure answers the 400 of a validator's refusal, `errorDetails` included (§Error Handling). A body that is no JSON object answers that 400 too, under the empty key — on a controller also a body that is not JSON at all. The trap is the opposite case: a field the DTO **never declares** maps as `null`/default on every PATCH *and* PUT — see ⚠️ below.
 
 > **⚠️ A field absent from `TInputDto` maps as `null`/default on PATCH *and* PUT.** Server-owned/immutable
 > values (`OwnerId` FKs, generated codes, computed totals) silently reset — a `[Required]` column 500s, a
@@ -1556,6 +1671,12 @@ in the Development environment by default. It catches, with actionable messages:
   only sets a foreign key or is refused (Step 5). Declare an output and an input DTO; a prototype or an internal tool that means it silences
   the warning with `UseEntities(o => o.ConfigureValidation(v => v.AllowEntityAsDto = true))`. Production never shows it,
   so check an existing app's controllers.
+- **Input member a `PATCH` clears** (warning) — a member of the input DTO that the entity does not have by that name, or
+  hides with `[JsonIgnore]`, on a surface that serves `PATCH`. A patch that leaves it out clears what it maps to. Give it
+  the entity member's name, pass `toInput` under `UseManualMapping()` (Step 10), or exclude `PATCH`. It can be ignored for
+  a member that maps to nothing stored.
+- **DTO pair without a map** (error) — under `UseManualMapping()`, a pair of a `UseMapping` call, an entity controller or
+  a mapped endpoint that no map was passed for (Step 10).
 - **No id filter** (warning) — entities that no `FilterIdsQueryBuilder` applies to (no `UseDefaults()` or
   `AddDefaultGlobalQueryFilters()`; `AddDefaultGlobalQueryFilters<TKey>()` for another key type), so a route by id
   fails for them whenever more than the requested row is in scope, and takes the only row in scope for a `string` key
@@ -2341,7 +2462,7 @@ Generated endpoints ship **anonymous** — no controller base carries `[Authoriz
 | `?q=` returns nothing although the text is clearly in the row | `NormalizedContent` holds raw text while the query term is normalized — punctuation the normalizer deletes never matches | Write `NormalizedContent` through `[Normalized]` or `INormalizer.Normalize(...)` (§Normalizing — the normalize contract) |
 | A computed / `[NotMapped]` field is `null` on a row nested inside another entity's response, but filled on the entity's own endpoint | Processors and after-mappers run only in their **own** entity's read pipeline — never inside another entity's projection | Expected. Render `null` as empty (not `0`), or fetch the child list from its own endpoint (§Step 7) |
 | A row vanished after `DELETE` and no payload brings it back | The entity is `IArchivable`: the row is archived, lists hide it and `GET /{id}` 404s | Keep `IsArchived` on `TInputDto` and send `false`; read the row with `?archived=included` (or list the recycle bin with `?archived=only`) ([`entities.patterns.md`](./entities.patterns.md) → Soft Delete) |
-| Mapping errors | Mapster/AutoMapper not configured or property name mismatch | Ensure `options.UseMapsterMapping()` is called; check DTO property names |
+| Mapping errors | Mapster/AutoMapper not configured or property name mismatch | Ensure `options.UseMapsterMapping()` is called; check DTO property names. `No map from X to Y`: under `UseManualMapping()` pass that map (Step 10) |
 
 ### Troubleshooting — writes: not persisting, or silently overwritten
 
