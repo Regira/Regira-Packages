@@ -155,7 +155,8 @@ public static class OrderRegistration
 - **`toInput`** is optional. A `PATCH` merges the sent members into the entity's JSON by member name; when an input
   member has another name than its entity member, a patch that leaves it out clears it, unless `toInput` supplies the
   input DTO instead. A related collection is the exception: left out, its rows stay. Set every other member in
-  `toInput`: one it forgets is cleared by each patch that leaves it out.
+  `toInput`: one it forgets is cleared by each patch that leaves it out. The row it receives is read without the related
+  data `Includes()` loads behind a flag, so build a reference from its foreign key, not from the navigation.
 - **After-mappers** run after your map, as with the mapping engines.
 - **Attachments:** the library maps the default DTOs of `int`-keyed attachments and sets their `Uri`; attachments with
   another key type need maps of your own. An owner's map calls

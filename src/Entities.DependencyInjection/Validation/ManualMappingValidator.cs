@@ -27,8 +27,9 @@ internal sealed class ManualMappingValidator(EntityMapRegistry maps) : IEntityRe
             yield break;
         }
 
-        var missing = new EntityDtoShapes(context).All
-            .Where(shape => !IsUnservedDefault(shape))
+        var shapes = new EntityDtoShapes(context);
+        var missing = shapes.Registered.Where(shape => !IsUnmappedDefault(shape))
+            .Concat(shapes.Served)
             .SelectMany(shape => new[] { (Source: shape.EntityType, Target: shape.DtoType), (Source: shape.InputDtoType, Target: shape.EntityType) })
             .Distinct()
             // the mapper passes a source on that already is the target type
@@ -44,7 +45,8 @@ internal sealed class ManualMappingValidator(EntityMapRegistry maps) : IEntityRe
         }
     }
 
-    // HasAttachments() declares the default DTOs for every link type, and the attachment routes serve int-keyed links only
-    private static bool IsUnservedDefault(EntityMappingRegistration shape)
+    // HasAttachments() registers the default DTOs for every link type, one the library cannot map included; such a pair
+    // is needed only where a controller serves it
+    private static bool IsUnmappedDefault(EntityMappingRegistration shape)
         => shape.DtoType == typeof(EntityAttachmentDto) && shape.InputDtoType == typeof(EntityAttachmentInputDto) && !EntityMapRegistry.IsLink(shape.EntityType);
 }

@@ -38,7 +38,8 @@ internal sealed class PatchInputDtoValidator(ApplicationPartManager? partManager
                 "and the entity has no member of that name in its JSON. " +
                 "ACTION: give the input member the entity member's name; under UseManualMapping(), pass the entity-to-input map as the third argument of " +
                 "e.UseMapping<TDto, TInputDto>(toDto, toEntity, toInput); or, on mapped endpoints, leave PATCH out with e.Endpoints(o => o.Exclude(EntityEndpoint.Patch)). " +
-                "This warning can be ignored for a member that maps to nothing stored, or to a related entity.");
+                "A member that maps to a related entity takes its foreign key with it, unless the input also carries that key under the entity's name. " +
+                "This warning can be ignored for a member that maps to nothing stored.");
         }
     }
 

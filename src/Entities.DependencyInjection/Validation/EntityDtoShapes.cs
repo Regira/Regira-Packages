@@ -28,9 +28,10 @@ internal sealed class EntityDtoShapes
         _declaredAttachments = sources.SelectMany(source => source.GetAttachmentDtoShapes()).ToArray();
     }
 
-    /// <summary>Every shape a request can map: each entity's last registration and every declared shape beside it, attachment routes included.</summary>
-    public IEnumerable<EntityMappingRegistration> All
-        => _mappings.GroupBy(m => m.EntityType).Select(g => g.Last()).Concat(_declared).Concat(_declaredAttachments).Distinct();
+    /// <summary>Each entity's last <c>UseMapping&lt;TDto, TInputDto&gt;()</c> registration.</summary>
+    public IEnumerable<EntityMappingRegistration> Registered => _mappings.GroupBy(m => m.EntityType).Select(g => g.Last());
+    /// <summary>Every shape a controller or a mapped endpoint binds, attachment routes included.</summary>
+    public IEnumerable<EntityMappingRegistration> Served => _declared.Concat(_declaredAttachments);
 
     public IReadOnlyList<EntityMappingRegistration> For(Type entityType)
     {

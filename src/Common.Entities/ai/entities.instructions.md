@@ -1035,10 +1035,10 @@ public static class OrderRegistration
 
 - **Nested DTOs are written out in the entity's own map**; no `AddMapping` for them. Lists map item by item; a map for an entity also serves its derived types.
 - ⚠️ **`toEntity` sets `Id` and every member the input carries.** A forgotten member is saved as its default on every `PUT` and `PATCH` (unless `[ServerOwned]`), and a forgotten `Id` makes `POST /save` insert. The compiler reports neither.
-- **`toInput`** (third argument, optional) is what a `PATCH` merges into. Pass it when an input member has another name than its entity member: without it that member is cleared by a `PATCH` that leaves it out (a related collection is not: `null` reads as "not sent"). ⚠️ Set every other member in it: one `toInput` forgets is cleared by each `PATCH` that leaves it out, and passing `toInput` turns the startup warning off for the entity.
+- **`toInput`** (third argument, optional) is what a `PATCH` merges into. Pass it when an input member has another name than its entity member: without it that member is cleared by a `PATCH` that leaves it out (a related collection is not: `null` reads as "not sent"). ⚠️ Set every other member in it: one `toInput` forgets is cleared by each `PATCH` that leaves it out, and passing `toInput` turns the startup warning off for the entity. The row it receives is read with no includes flag, so build a reference from its foreign key (`order.CustomerId`), not from the navigation.
 - **Attachments:** the default DTOs of `int`-keyed attachments are mapped by the library, `Uri` included; a link with another key type needs maps of the app's own. In an owner's map use `a.ToDto()` and `i.ToEntity<OrderAttachment>()` (`using Regira.Entities.Mapping;`). App-specific attachment DTOs: `a.UseMapping<TDto, TInputDto>(toDto, toEntity)` on the attachment builder.
 - `.After(...)` / `.AfterInput(...)` chain as with an engine. `e.AddMapping<TSource, TTarget>(map)` serves a pair the app maps through `IEntityMapper` itself; `Map(source, target)` onto an existing object throws `NotSupportedException`.
-- Passing a map without `UseManualMapping()` throws at registration. A DTO pair without a map is a startup-validation **error**, and so is a mapping engine registered after `UseManualMapping()` (the last mapper runs for every entity, so the maps never would).
+- Passing a map without `UseManualMapping()` throws at registration. A DTO pair without a map is a startup-validation **error**, and so is a mapping engine registered after `UseManualMapping()` (the last mapper runs for every entity, so the maps never would). An `IEntityMapper` that decorates the manual one by replacing its registration turns both checks off.
 
 **Generated maps (Mapperly):** add `Riok.Mapperly` to the project holding the mapper and pass its static methods. It warns at build time for each unmapped member (RMG012, RMG020), the check hand-written maps lack:
 
@@ -1674,8 +1674,8 @@ in the Development environment by default. It catches, with actionable messages:
 - **Input member a `PATCH` clears** (warning) — a member of the input DTO that the entity does not have by that name, or
   hides with `[JsonIgnore]`, on a surface that serves `PATCH`. A patch that leaves it out clears what it maps to. Give it
   the entity member's name, pass `toInput` under `UseManualMapping()` (Step 10), or exclude `PATCH` from the mapped
-  endpoints. Collections of objects are not judged. It can be ignored for a member that maps to nothing stored, or to a
-  related entity.
+  endpoints. Collections of objects are not judged. A renamed reference (`Client` ↔ `Customer`) clears the foreign key too,
+  unless the input also carries that key by the entity's name. It can be ignored for a member that maps to nothing stored.
 - **DTO pair without a map** (error) — under `UseManualMapping()`, a pair of a `UseMapping` call, an entity or
   attachment controller or a mapped endpoint that no map was passed for (Step 10).
 - **Maps that never run** (error) — a mapping engine registered after `UseManualMapping()` maps every entity instead.

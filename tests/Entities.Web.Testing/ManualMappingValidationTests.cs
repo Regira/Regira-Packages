@@ -37,13 +37,14 @@ public class ManualMappingValidationTests
     }
     public class OrderDto { public int Id { get; set; } }
     public class OrderInputDto { public int Id { get; set; } }
-    /// <summary>A related collection, a stored list and a column, each under a name the entity does not have.</summary>
+    /// <summary>A related collection, a reference, a stored list and a column, each under a name the entity does not have.</summary>
     public class RenamedOrderInputDto
     {
         public int Id { get; set; }
         public string? Name { get; set; }
         public List<string>? Labels { get; set; }
         public ICollection<OrderInputDto>? Items { get; set; }
+        public OrderInputDto? Origin { get; set; }
     }
 
     public class TagBase : IEntity<int> { public int Id { get; set; } }
@@ -73,6 +74,8 @@ public class ManualMappingValidationTests
     // internal on purpose: invisible to the default ControllerFeatureProvider, so no other host picks them up
     internal class RenamedOrderController : EntityControllerBase<Order, OrderDto, RenamedOrderInputDto>;
     internal class TagController : EntityControllerBase<Tag, TagBase, TagInput>;
+    internal class LongLinkController
+        : EntityControllerBase<LongLink, long, EntityAttachmentSearchObject<long, long>, EntityAttachmentDto, EntityAttachmentInputDto>;
     internal class CaptionedController : EntityAttachmentControllerBase<DocumentAttachment, CaptionedDto, EntityAttachmentInputDto>;
 
     private sealed class FixedControllerFeatureProvider(Type[] controllers) : IApplicationFeatureProvider<ControllerFeature>
@@ -155,9 +158,19 @@ public class ManualMappingValidationTests
     [Fact]
     public async Task The_Default_Dtos_Of_A_Link_With_Another_Key_Are_Not_Reported()
     {
-        // HasAttachments() declares them itself, and no endpoint serves such a link
+        // HasAttachments() registers them itself
         Assert.Empty(await Issues(NoMap, [], s => s.For<LongDocument, long>(e =>
             e.HasAttachments<ShopContext, LongDocument, long, LongLink, long, EntityAttachmentSearchObject<long, long>, long, LongAttachment>())));
+    }
+
+    [Fact]
+    public async Task Unless_A_Controller_Serves_Them()
+    {
+        var issue = Assert.Single(await Issues(NoMap, [typeof(LongLinkController)], s => s.For<LongDocument, long>(e =>
+            e.HasAttachments<ShopContext, LongDocument, long, LongLink, long, EntityAttachmentSearchObject<long, long>, long, LongAttachment>())));
+
+        Assert.Contains("LongLink → EntityAttachmentDto", issue);
+        Assert.Contains("EntityAttachmentInputDto → LongLink", issue);
     }
 
     [Fact]
@@ -184,6 +197,8 @@ public class ManualMappingValidationTests
         Assert.Contains("RenamedOrderInputDto.Name (Order)", issue);
         // a list of values is a column
         Assert.Contains("RenamedOrderInputDto.Labels (Order)", issue);
+        // a reference takes its foreign key with it
+        Assert.Contains("RenamedOrderInputDto.Origin (Order)", issue);
         // null reads as "not sent": the rows stay
         Assert.DoesNotContain("RenamedOrderInputDto.Items", issue);
     }
