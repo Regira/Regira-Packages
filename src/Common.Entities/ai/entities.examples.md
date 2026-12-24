@@ -508,22 +508,42 @@ public class OrderLineInputDto   // no UnitPrice — it is server-owned, set by 
 }
 
 // Entities/Orders/OrderNormalizer.cs — folds customer + product text into the order so one ?q= hits all three.
-// EntityNormalizerBase.HandleNormalize is a no-op: compose the whole value here and assign it. Never append to
-// item.NormalizedContent — that self-concatenates on every save until [MaxLength] silently truncates it.
+// Inside the save, Customer is null or holds only its key, and OrderLines is null when the save left the lines out:
+// read the text by key, untracked (instructions → Filtering with Normalized Content → *What a normalizer can read*).
+// HandleNormalizeMany runs once per save, so the orders of a bulk insert share the lookups.
+// A customer or product renamed later is found under its old name until the order is saved again.
+// Compose the whole value and assign it. Never append to NormalizedContent — that self-concatenates on every save
+// until [MaxLength] silently truncates it.
 // Run the result through the base's DefaultPropertyNormalizer: ?q= terms are normalized before matching (§Normalizing contract).
 public class OrderNormalizer(WebshopDbContext dbContext, INormalizer? normalizer = null) : EntityNormalizerBase<Order>(normalizer)
 {
-    public override async Task HandleNormalize(Order item, CancellationToken token = default)
+    public override async Task HandleNormalizeMany(IEnumerable<Order> items, CancellationToken token = default)
     {
-        var productIds = item.OrderLines?.Select(ol => ol.ProductId).Distinct().ToList() ?? [];
-        var productTitles = await dbContext.Products
-            .Where(p => productIds.Contains(p.Id))
-            .Select(p => p.Title)
+        var orders = items.ToList();
+        var customerIds = orders.Select(o => o.CustomerId).Distinct().ToList();
+        var customerNames = await dbContext.Customers.AsNoTracking()
+            .Where(c => customerIds.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => c.Name, token);
+        var unsentIds = orders.Where(o => o.OrderLines == null).Select(o => o.Id).ToList();
+        var storedLines = await dbContext.OrderLines
+            .Where(l => unsentIds.Contains(l.OrderId))
+            .Select(l => new { l.OrderId, l.ProductId })
             .ToListAsync(token);
-        item.NormalizedContent = DefaultPropertyNormalizer.Normalize(string.Join(' ',
-            new[] { item.Code, item.Customer?.Name }
-                .Concat(productTitles)
-                .Where(s => !string.IsNullOrWhiteSpace(s))));
+        var storedProductIds = storedLines.ToLookup(l => l.OrderId, l => l.ProductId);
+        IEnumerable<int> ProductIds(Order o) => (o.OrderLines?.Select(l => l.ProductId) ?? storedProductIds[o.Id]).Distinct();
+        var productIds = orders.SelectMany(ProductIds).Distinct().ToList();
+        var productTitles = await dbContext.Products.AsNoTracking()
+            .Where(p => productIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Title, token);
+        foreach (var order in orders)
+        {
+            // a customer added in the same save is not in the database yet, but the context set it on the order
+            var customerName = order.Customer?.Name ?? customerNames.GetValueOrDefault(order.CustomerId);
+            order.NormalizedContent = DefaultPropertyNormalizer.Normalize(string.Join(' ',
+                new[] { order.Code, customerName }
+                    .Concat(ProductIds(order).Select(id => productTitles.GetValueOrDefault(id)))
+                    .Where(s => !string.IsNullOrWhiteSpace(s))));
+        }
     }
 }
 

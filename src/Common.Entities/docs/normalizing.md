@@ -46,7 +46,12 @@ Otherwise, other compatible normalizers are also executed.*
 entities (e.g. a ticket whose searchable content includes its replies), re-normalize the parent whenever
 that related data changes.
 
-The catch: a child added in the *same* `SaveChanges` as the parent isn't committed yet, so a normalizer
+A normalizer runs inside the save, after the write reduced the references it does not save: `order.Customer` is
+`null` or holds only its key, and a collection the save left out is `null`. Inject the `DbContext` and read the text
+by the foreign key, once per save in `HandleNormalizeMany`, with `AsNoTracking()`: a tracking query can return the
+key-only object instead of the stored row.
+
+The other catch: a child added in the *same* `SaveChanges` as the parent isn't committed yet, so a normalizer
 that **queries the database** for it won't see it — the searchable text lags by one save. Three ways to
 handle it, cheapest first:
 
