@@ -381,7 +381,7 @@ public class ProjectNormalizer(ProjectsContext dbContext, INormalizer? normalize
 
         var dbOwnerIds = ownerIds.Where(id => !pendingStakeholders.ContainsKey(id)).ToList();
         var dbStakeholders = dbOwnerIds.Count > 0
-            ? await dbContext.Set<Stakeholder>().Where(o => dbOwnerIds.Contains(o.Id)).ToListAsync(token)
+            ? await dbContext.Set<Stakeholder>().AsNoTracking().Where(o => dbOwnerIds.Contains(o.Id)).ToListAsync(token)
             : [];
 
         _owners = [.. pendingStakeholders.Values, .. dbStakeholders];

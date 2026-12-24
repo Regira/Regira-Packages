@@ -1903,9 +1903,15 @@ options.AddGlobalFilterQueryBuilder<FilterHasNormalizedContentQueryBuilder>();
 > The global normalized-content filter already AND-s a `Q` predicate for every `IHasNormalizedContent`
 > entity, so a *second*, custom `Q` filter is AND-ed on top of it and silently narrows (or empties) the
 > result. The idiomatic fix is to make the parent's `NormalizedContent` already contain the searchable text
-> from the related entities — register a custom `EntityNormalizer` (or use
-> `[Normalized(SourceProperties = [...])]`) that includes those properties — so the single global filter
-> covers everything.
+> from the related entities — register a custom normalizer (`e.AddNormalizer<T>()`) that adds it — so the single
+> global filter covers everything. `[Normalized(SourceProperties = [...])]` cannot: it reads the entity's own
+> properties, not a related entity's.
+> - **⚠️ What a normalizer can read:** it runs inside the save, after the write reduced the references it does not
+>   save. `item.Customer` is `null` or holds only its key, also on an item loaded with its includes; a collection the
+>   save left out is `null`. The text is then missing and nothing reports it. Read it by the foreign key through the
+>   injected `DbContext`, once per save in `HandleNormalizeMany`, and with `AsNoTracking()`: a tracking query can
+>   return the key-only object instead of the stored row. Worked example:
+>   [`entities.examples.md`](./entities.examples.md) — Order + OrderLine entities.
 > - **Keep it fresh:** `NormalizedContent` is computed when the parent is saved, so re-normalize the parent
 >   whenever the related data it embeds changes (e.g. via a prepper/primer, or by re-saving the parent).
 > - **⚠️ Same-save timing:** if the normalizer queries related rows from the database, standard EF rules
