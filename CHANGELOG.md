@@ -7,6 +7,10 @@ and leaves that package's `<Version>` higher than its last published version. At
 Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
 and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
+## Unreleased
+
+- `Regira.Entities.Mapping.AutoMapper`, `Regira.Entities` 6.7.2 — guides: the AutoMapper adapter is a supported alternative for an app that already uses AutoMapper, and no longer marked deprecated. Mapster stays the default.
+
 ## 6.7.2 — 2026-12-23
 
 Every package is aligned at 6.7.2. Eleven have changes of their own below. No package is new, and one moves an upstream dependency: `Regira.Office.OCR.PaddleOCR`. The other seventy-eight are republished unchanged on the aligned number.
