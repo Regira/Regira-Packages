@@ -255,6 +255,11 @@ public class LinkPhotoPrepper(IPhotoShrinker photos) : EntityPrepperBase<IEntity
   `Bytes` of a new `Attachment` the link carries: the sync leaves `NewBytes` on the link, as the owner's prepper shrank
   them. On a new link, set the value or clear it: a link sent as new is a create, whose values the guard leaves alone.
 
+In a `regira` SPA the browser can shrink a picture before it is uploaded:
+`regira_modules.io` → `io.examples` → *Resize an image before upload*, applied to each staged `row.attachment._file` in
+the owner service's `insert` and `update`, before the files are sent. A client can skip that, so a limit every upload
+must keep stays in the preppers.
+
 **See:** `get_package(id: "Regira.Entities", section: "instructions", heading: "Write-pipeline order")`.
 
 ### Download an owner's attachments as one ZIP
@@ -1281,7 +1286,8 @@ public static class ProductOperations
   entity saves overrides `SaveCommand<…>` alone; a `PatchCommand<…>` override is for what only a patch does.
 - **A save does not run the `DetailsQuery` handler.** Its re-read calls the entity service, so what the handler adds is
   missing from the response of a save (`Stock` above is 0 there). When a save must answer it too, override
-  `SaveCommand<…>` as well; that covers `PATCH`.
+  `SaveCommand<…>` as well; that covers `PATCH`. How an SPA form keeps the value otherwise:
+  `regira_modules.vue.entities` → `entities.signatures` → *A save whose answer leaves relations out*.
 - **One type list each.** The sender resolves the exact type list a surface sends, so a handler for another one is
   never reached by the endpoints. Startup validation warns for such a handler of `DetailsQuery`, `ListQuery`,
   `SearchQuery`, `SaveCommand`, `PatchCommand` or `DeleteCommand`; an attachment request (*Changing an attachment
