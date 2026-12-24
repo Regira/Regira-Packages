@@ -250,7 +250,8 @@ Regira.Entities.Validation.FluentValidation ← optional — AbstractValidator r
 | **Console / worker** (no HTTP) | `Regira.Entities.DependencyInjection` + `Regira.Entities.Mapping.Mapster` |
 
 > `Regira.Entities.Mapping.AutoMapper` is the alternative for an app that already maps with AutoMapper; Mapster
-> stays the default for any other. Its AutoMapper floor is pinned to 14.0.0 — the last MIT-licensed release — which restores with three **NU1903 high-severity advisories**
+> stays the default for any other. Its AutoMapper floor is pinned to 14.0.0 — the last MIT-licensed release —
+> which restores with three **NU1903 high-severity advisories**
 > (GHSA-rvv3-g6hj-g44x, GHSA-6vhm-j9h7-f9gh, GHSA-gpwp-5797-mjff). AutoMapper 16.3.0 fixes all three, under its
 > vendor's RPL-1.5 or paid licence: reference AutoMapper 16.3.0 in the app under that licence, or accept the
 > advisories consciously.
