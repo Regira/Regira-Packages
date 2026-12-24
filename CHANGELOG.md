@@ -7,7 +7,7 @@ and leaves that package's `<Version>` higher than its last published version. At
 Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
 and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
-## 6.7.2 — 2026-12-23
+## 6.7.2 — 2026-12-24
 
 Every package is aligned at 6.7.2. Twelve have changes of their own below. No package is new, and one moves an upstream dependency: `Regira.Office.OCR.PaddleOCR`. The other seventy-seven are republished unchanged on the aligned number.
 
