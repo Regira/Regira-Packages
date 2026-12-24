@@ -72,7 +72,22 @@ public class EntityAttachmentServiceBuilder<TContext, TObject, TObjectKey, TEnti
         where TEntityAttachmentDto : EntityAttachmentDto
     {
         base.UseMapping<TEntityAttachmentDto, TEntityAttachmentInputDto>();
+        return AddAttachmentUris<TEntityAttachmentDto>();
+    }
+    /// <inheritdoc cref="EntityServiceBuilder{TContext,TEntity,TKey}.UseMapping{TDto,TInputDto}(Func{TEntity,TDto},Func{TInputDto,TEntity},Func{TEntity,TInputDto})"/>
+    /// <remarks>The attachment's <c>Uri</c> is set after mapping, as it is for the declared pair.</remarks>
+    public new MappedEntityServiceBuilder<TContext, TEntityAttachment, TEntityAttachmentKey> UseMapping<TEntityAttachmentDto, TEntityAttachmentInputDto>(
+        Func<TEntityAttachment, TEntityAttachmentDto> toDto, Func<TEntityAttachmentInputDto, TEntityAttachment> toEntity,
+        Func<TEntityAttachment, TEntityAttachmentInputDto>? toInput = null)
+        where TEntityAttachmentDto : EntityAttachmentDto
+    {
+        base.UseMapping(toDto, toEntity, toInput);
+        return AddAttachmentUris<TEntityAttachmentDto>();
+    }
 
+    private MappedEntityServiceBuilder<TContext, TEntityAttachment, TEntityAttachmentKey> AddAttachmentUris<TEntityAttachmentDto>()
+        where TEntityAttachmentDto : EntityAttachmentDto
+    {
         // AfterMapper to resolve Uri.
         // The concrete (ASP.NET Core) resolver is plugged in from the web layer via UseAttachmentUris().
         // Without it, attachment DTOs get a null Uri instead of forcing an ASP.NET Core dependency.

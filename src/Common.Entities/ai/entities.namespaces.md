@@ -131,6 +131,8 @@
 |---|---|---|
 | `Regira.Entities.Mapping.Mapster` | `UseMapsterMapping()` | **Default** mapping provider |
 | `Regira.Entities.Mapping.AutoMapper` | `UseAutoMapper()` | Alternative mapping provider |
+| `Regira.Entities.DependencyInjection.Mapping` | `UseManualMapping()`, `AddMapping<>()`, `AddAfterMapper<>()`, `AfterMap<,>()` (on `EntityServiceCollectionOptions`) | `UseManualMapping()`: the app's own maps, no mapping package |
+| `Regira.Entities.Mapping` | `ToDto()` on `Attachment` and an attachment link, `ToEntity<TEntityAttachment>()` on `EntityAttachmentInputDto` | For an owner's hand-written maps |
 | `Regira.Entities.Mapping.Abstractions` | `IEntityMapper`, `IEntityAfterMapper<>`, `IEntityMapConfigurator`, `EntityAfterMapperBase<>`, `EntityAfterMapper<>` |  |
 | `Regira.Entities.Mapping.Models` | `EntityAttachmentDto`, `EntityAttachmentInputDto`, `AttachmentDto`, `AttachmentInputDto` — the `int`-keyed records the guides use — and their generic bases `EntityAttachmentDto<,,>`, `EntityAttachmentInputDto<,,>`, `AttachmentDto<>`, `AttachmentInputDto<>` | DTO records for mapping |
 | `Regira.Entities.Attachments.Mapping.Abstractions` | `IEntityAttachmentInput` (`int`-keyed), `IEntityAttachmentInput<,>`, `IEntityAttachmentInput<,,>` | Attachment input contracts |

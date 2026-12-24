@@ -14,6 +14,7 @@ internal sealed class EntityDtoShapes
 {
     private readonly EntityMappingRegistration[] _mappings;
     private readonly EntityMappingRegistration[] _declared;
+    private readonly EntityMappingRegistration[] _declaredAttachments;
 
     public EntityDtoShapes(EntityValidationContext context)
     {
@@ -22,10 +23,15 @@ internal sealed class EntityDtoShapes
             .Select(d => d.ImplementationInstance)
             .OfType<EntityMappingRegistration>()
             .ToArray();
-        _declared = context.Provider.GetServices<IEntityDtoShapeSource>()
-            .SelectMany(source => source.GetDtoShapes())
-            .ToArray();
+        var sources = context.Provider.GetServices<IEntityDtoShapeSource>().ToArray();
+        _declared = sources.SelectMany(source => source.GetDtoShapes()).ToArray();
+        _declaredAttachments = sources.SelectMany(source => source.GetAttachmentDtoShapes()).ToArray();
     }
+
+    /// <summary>Each entity's last <c>UseMapping&lt;TDto, TInputDto&gt;()</c> registration.</summary>
+    public IEnumerable<EntityMappingRegistration> Registered => _mappings.GroupBy(m => m.EntityType).Select(g => g.Last());
+    /// <summary>Every shape a controller or a mapped endpoint binds, attachment routes included.</summary>
+    public IEnumerable<EntityMappingRegistration> Served => _declared.Concat(_declaredAttachments);
 
     public IReadOnlyList<EntityMappingRegistration> For(Type entityType)
     {

@@ -9,6 +9,9 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
 ## Unreleased
 
+- `Regira.Entities.DependencyInjection`, `Regira.Entities`, `Regira.Entities.Mediator`, `Regira.Entities.Web` 6.8.0 — `UseEntities(o => o.UseManualMapping())` maps entities with the app's own code, without a mapping library: `e.UseMapping<TDto, TInputDto>(toDto, toEntity)` takes lambdas, static methods or the methods of a source generator such as Mapperly. A DTO pair without a map is a startup-validation error, and the default DTOs of `int`-keyed attachments are mapped by the library (`ToDto()`, `ToEntity<TEntityAttachment>()` in `Regira.Entities.Mapping`). An optional third map, `toInput`, is what a `PATCH` merges into, so an input member may be named differently from its entity member. Mapster and AutoMapper registrations are unchanged. The guides show hand-written and Mapperly maps.
+- `Regira.Entities.Web` 6.8.0 — startup validation (Development by default) warns for an input DTO member a `PATCH` clears when the client leaves it out: one the entity does not have by that name, or hides with `[JsonIgnore]`, whichever mapper runs. A collection of objects is not judged: a related collection left out keeps its rows. Requests behave as before.
+- `Regira.Entities` 6.8.0 — **bug fix:** an after-mapper for one DTO of an entity no longer throws `InvalidCastException` when the same entity is mapped to another DTO; it is skipped there.
 - `Regira.Entities.Mapping.AutoMapper`, `Regira.Entities` 6.7.2 — guides: the AutoMapper adapter is a supported alternative for an app that already uses AutoMapper, and no longer marked deprecated. Mapster stays the default.
 
 ## 6.7.2 — 2026-12-23

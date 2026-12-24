@@ -11,7 +11,7 @@
     - Primers
     - Normalizers
 - [ ] Setup Entities using `.UseEntities()`
-    - [ ] Configure **Mapping** library (AutoMapper/Mapster) when using DTOs
+    - [ ] Configure **Mapping** (Mapster, AutoMapper or hand-written maps) when using DTOs
     - [ ] Register global filters, primers, preppers (optional)
     - [ ] Set a default/maximum **page size** (`options.DefaultPageSize` / `options.MaxPageSize`, or per-entity `e.SetPageSize(...)`) so List/Search endpoints page by default; without a maximum a request gets at most 1,000 rows (optional)
 - [ ] Configure the FileService in `.WithAttachments()` when using attachments

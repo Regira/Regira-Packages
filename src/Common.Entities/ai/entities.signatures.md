@@ -805,6 +805,16 @@ public static EntityServiceCollectionOptions UseAutoMapper(
 
 <!-- no-compile -->
 ```csharp
+// package: Regira.Entities.DependencyInjection
+using Regira.Entities.DependencyInjection.Mapping;
+
+// the app's own maps, no mapping library: each entity passes them to UseMapping(toDto, toEntity, toInput)
+public static EntityServiceCollectionOptions UseManualMapping(
+    this EntityServiceCollectionOptions options);
+```
+
+<!-- no-compile -->
+```csharp
 using Regira.Entities.DependencyInjection.Mapping;
 
 public static EntityServiceCollectionOptions AddAfterMapper<TAfterMapper>(
@@ -1065,6 +1075,12 @@ public partial class EntityServiceBuilder<TContext, TEntity, TKey> : EntityServi
     MappedEntityServiceBuilder<TContext, TEntity, TKey, TDto, TInputDto>
         UseMapping<TDto, TInputDto>(Action<IEntityMapConfigurator>? mapAction = null);
 
+    // Under UseManualMapping() only (throws otherwise). toInput: what a PATCH merges into, for an input
+    // member named differently from its entity member (entities.instructions.md §Step 10).
+    MappedEntityServiceBuilder<TContext, TEntity, TKey, TDto, TInputDto>
+        UseMapping<TDto, TInputDto>(Func<TEntity, TDto> toDto, Func<TInputDto, TEntity> toEntity,
+            Func<TEntity, TInputDto>? toInput = null);
+
     // Registers one more type pair with the mapping engine, without a member rule: AutoMapper needs it
     // for every nested/child pair (a CreateMap); with Mapster it only makes the pair explicit
     // (RequireExplicitMapping, Compile()) and changes no result. A pair whose shape differs needs a rule
@@ -1072,6 +1088,8 @@ public partial class EntityServiceBuilder<TContext, TEntity, TKey> : EntityServi
     // NOT required to project nested DTOs / Related() collections; an empty nested collection is
     // usually a missing Includes, not a missing mapping.
     EntityServiceBuilder<TContext, TEntity, TKey> AddMapping<TSource, TTarget>();
+    // Under UseManualMapping() only: one more map, for a pair the app maps through IEntityMapper itself.
+    EntityServiceBuilder<TContext, TEntity, TKey> AddMapping<TSource, TTarget>(Func<TSource, TTarget> map);
 
     // Service registration
     // Registers the shape's default repository as IEntityService<TEntity, ...>: EntityRepository<…>, or the app's
@@ -1488,6 +1506,18 @@ public interface IEntityMapper
     TTarget Map<TTarget>(object source);
     TTarget Map<TSource, TTarget>(TSource source, TTarget target);
 }
+```
+
+### Attachment maps (for hand-written maps)
+
+<!-- no-compile -->
+```csharp
+using Regira.Entities.Mapping;
+
+public static AttachmentDto ToDto(this Attachment attachment);
+public static EntityAttachmentDto ToDto(this IEntityAttachment<int, int, int, Attachment> link);   // Uri is set after mapping
+public static TEntityAttachment ToEntity<TEntityAttachment>(this EntityAttachmentInputDto input)
+    where TEntityAttachment : class, IEntityAttachment<int, int, int, Attachment>, new();
 ```
 
 ### After Mappers

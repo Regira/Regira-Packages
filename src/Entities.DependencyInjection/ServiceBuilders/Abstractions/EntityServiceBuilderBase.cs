@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Regira.Entities.DependencyInjection.Mapping;
 using Regira.Entities.DependencyInjection.Normalizers;
 using Regira.Entities.DependencyInjection.Preppers;
 using Regira.Entities.DependencyInjection.Processors;
@@ -228,18 +229,25 @@ public class EntityServiceBuilderBase<TEntity, TKey>(EntityServiceCollectionOpti
     {
         if (Options.EntityMapConfiguratorFactory == null)
         {
-            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()) or o.UseAutoMapper(), before configuring entity mappings.");
+            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()), o.UseAutoMapper() or o.UseManualMapping(), before configuring entity mappings.");
         }
 
         var mapConfig = Options.EntityMapConfiguratorFactory.Invoke(Services);
         mapConfig.Configure<TSource, TTarget>();
         return this;
     }
+    /// <summary>Adds one map to <c>UseManualMapping()</c>.</summary>
+    /// <exception cref="InvalidOperationException">The mapper is not the one of <c>UseManualMapping()</c>.</exception>
+    public EntityServiceBuilderBase<TEntity, TKey> AddMapping<TSource, TTarget>(Func<TSource, TTarget> map)
+    {
+        Options.GetManualMaps().Add(map);
+        return this;
+    }
     public EntityServiceBuilderBase<TEntity, TKey> AddMapping(Type sourceType, Type targetType)
     {
         if (Options.EntityMapConfiguratorFactory == null)
         {
-            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()) or o.UseAutoMapper(), before configuring entity mappings.");
+            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()), o.UseAutoMapper() or o.UseManualMapping(), before configuring entity mappings.");
         }
 
         var mapConfig = Options.EntityMapConfiguratorFactory.Invoke(Services);

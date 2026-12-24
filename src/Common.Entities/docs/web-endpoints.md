@@ -170,7 +170,10 @@ Save(inputDto) -> SaveResult
 > - The merge base is the current entity serialized to JSON and then deserialized as `TInputDto`, so only properties declared on the input model can be modified — audit/computed fields on `TEntity` are automatically excluded when `TInputDto` is not the entity.
 > - Related collections not included in the patch body are left intact while the merge base leaves them out. The entity is read with no includes flag, so a collection that `Includes()` loads only behind a flag (`includes?.HasFlag(…) == true`) reads `null`, "absent", not "remove all". This holds while the entity declares it without an initializer (`ICollection<OrderLine>? Lines { get; set; }`, no `= []`): an initialized one reads `[]`, and the save deletes its rows.
 > - A collection that `Includes()` loads on every read is part of the merge base, so a PATCH saves it again through the child input DTO: a child column that DTO leaves out, and not `[ServerOwned]`, is cleared. Gate that include behind a flag, or keep every child column on the child input DTO or `[ServerOwned]`.
-> - Assumes `TInputDto` property names match the corresponding `TEntity` property names.
+> - The merge goes by property name, without the mapper: a `TInputDto` property named differently from its `TEntity`
+>   property is **cleared** by a patch that leaves it out. Use the entity's name, or, with
+>   [hand-written maps](mapping.md#hand-written-maps), pass `toInput`. Startup validation warns about such a property.
+>   A related collection under another name is not cleared: left out, it reads "absent".
 > - The merged input is validated against `TInputDto`'s DataAnnotations before the save: a failure answers the **400**
 >   of a validator's refusal, `errorDetails` included (below). The save then runs the validators as a `PUT` does.
 > - A body that is no JSON object answers that 400 too, under the empty key — on a controller also a body that is not

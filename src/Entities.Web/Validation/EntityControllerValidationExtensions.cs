@@ -16,7 +16,8 @@ public static class EntityControllerValidationExtensions
     /// mapped entity endpoints (<c>MapEntityEndpoints()</c>): what they mapped, their DTOs and attachment downloads without
     /// <c>UseAttachmentUris()</c>. It also warns for a handler override registered for a type list neither surface sends
     /// (<see cref="EntityRequestHandlerValidator"/>), for an entity served as its own DTO (<see cref="EntityAsDtoValidator"/>),
-    /// and for an <c>AttachmentControllerBase</c> subclass that supplies no access rule, so it refuses every request (<see cref="AttachmentAccessValidator"/>).
+    /// for an <c>AttachmentControllerBase</c> subclass that supplies no access rule, so it refuses every request (<see cref="AttachmentAccessValidator"/>),
+    /// and for an input DTO member a <c>PATCH</c> clears when the client leaves it out (<see cref="PatchInputDtoValidator"/>).
     /// Also registered automatically by <c>UseEntities()</c>.
     /// Runs in Development by default.
     /// </summary>
@@ -38,6 +39,7 @@ public static class EntityControllerValidationExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, EntityRequestHandlerValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, EntityAsDtoValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, AttachmentAccessValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityRegistrationValidator, PatchInputDtoValidator>());
         return services;
     }
 }

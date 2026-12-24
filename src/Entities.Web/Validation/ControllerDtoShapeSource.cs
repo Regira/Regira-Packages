@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Regira.Entities.DependencyInjection.Mapping;
 using Regira.Entities.DependencyInjection.Validation;
+using Regira.Entities.Web.Attachments.Abstractions;
 using Regira.Entities.Web.Controllers.Abstractions;
 
 namespace Regira.Entities.Web.Validation;
@@ -15,7 +16,10 @@ namespace Regira.Entities.Web.Validation;
 /// </summary>
 internal sealed class ControllerDtoShapeSource(ApplicationPartManager? partManager = null) : IEntityDtoShapeSource
 {
-    public IEnumerable<EntityMappingRegistration> GetDtoShapes()
+    public IEnumerable<EntityMappingRegistration> GetDtoShapes() => Shapes(Shape);
+    public IEnumerable<EntityMappingRegistration> GetAttachmentDtoShapes() => Shapes(AttachmentShape);
+
+    private IEnumerable<EntityMappingRegistration> Shapes(Func<Type, EntityMappingRegistration?> shapeOf)
     {
         if (partManager == null)
         {
@@ -26,11 +30,24 @@ internal sealed class ControllerDtoShapeSource(ApplicationPartManager? partManag
         partManager.PopulateFeature(feature);
         foreach (var controller in feature.Controllers)
         {
-            if (Shape(controller.AsType()) is { } shape)
+            if (shapeOf(controller.AsType()) is { } shape)
             {
                 yield return shape;
             }
         }
+    }
+
+    private static EntityMappingRegistration? AttachmentShape(Type controllerType)
+    {
+        for (var type = controllerType; type != null && type != typeof(object); type = type.BaseType)
+        {
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EntityAttachmentControllerBase<,,>))
+            {
+                var args = type.GetGenericArguments();
+                return new EntityMappingRegistration(args[0], args[1], args[2]);
+            }
+        }
+        return null;
     }
 
     internal static EntityMappingRegistration? Shape(Type controllerType)

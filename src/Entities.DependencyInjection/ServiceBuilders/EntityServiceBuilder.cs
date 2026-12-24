@@ -114,7 +114,7 @@ public class EntityServiceBuilder<TContext, TEntity, TKey>(EntityServiceCollecti
     {
         if (Options.EntityMapConfiguratorFactory == null)
         {
-            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()) or o.UseAutoMapper(), before configuring entity mappings.");
+            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()), o.UseAutoMapper() or o.UseManualMapping(), before configuring entity mappings.");
         }
 
         var mapConfig = Options.EntityMapConfiguratorFactory.Invoke(Options.Services);
@@ -129,7 +129,7 @@ public class EntityServiceBuilder<TContext, TEntity, TKey>(EntityServiceCollecti
     {
         if (Options.EntityMapConfiguratorFactory == null)
         {
-            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()) or o.UseAutoMapper(), before configuring entity mappings.");
+            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()), o.UseAutoMapper() or o.UseManualMapping(), before configuring entity mappings.");
         }
 
         var mapConfig = Options.EntityMapConfiguratorFactory.Invoke(Options.Services);
@@ -140,11 +140,38 @@ public class EntityServiceBuilder<TContext, TEntity, TKey>(EntityServiceCollecti
 
         return new MappedEntityServiceBuilder<TContext, TEntity, TKey>(Options);
     }
+    /// <summary>
+    /// Maps the entity with the app's own code, under <c>UseEntities(o => o.UseManualMapping())</c>. A delegate can be a
+    /// lambda, a static method or a method a source generator wrote.
+    /// </summary>
+    /// <param name="toDto">The entity to its output DTO, nested DTOs included.</param>
+    /// <param name="toEntity">
+    /// The input DTO to a new entity. A member it leaves out is saved as its default on every update, unless it is
+    /// <c>[ServerOwned]</c>; without the <c>Id</c>, <c>POST save</c> inserts where it should update.
+    /// </param>
+    /// <param name="toInput">
+    /// The entity to its input DTO, which a <c>PATCH</c> merges the sent members into. Needed when an input member is
+    /// named differently from its entity member: without it, a <c>PATCH</c> that leaves that member out clears it.
+    /// </param>
+    /// <exception cref="InvalidOperationException">The mapper is not the one of <c>UseManualMapping()</c>.</exception>
+    public MappedEntityServiceBuilder<TContext, TEntity, TKey, TDto, TInputDto> UseMapping<TDto, TInputDto>(
+        Func<TEntity, TDto> toDto, Func<TInputDto, TEntity> toEntity, Func<TEntity, TInputDto>? toInput = null)
+    {
+        var maps = Options.GetManualMaps();
+        maps.Add(toDto);
+        maps.Add(toEntity);
+        if (toInput != null)
+        {
+            Services.AddSingleton(new EntityInputMap<TEntity, TInputDto>(toInput));
+            Services.AddSingleton(new EntityInputMapRegistration(typeof(TEntity), typeof(TInputDto)));
+        }
+        return UseMapping<TDto, TInputDto>();
+    }
     public EntityServiceBuilder<TContext, TEntity, TKey> AddMapping<TSource, TTarget>()
     {
         if (Options.EntityMapConfiguratorFactory == null)
         {
-            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()) or o.UseAutoMapper(), before configuring entity mappings.");
+            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()), o.UseAutoMapper() or o.UseManualMapping(), before configuring entity mappings.");
         }
 
         var mapConfig = Options.EntityMapConfiguratorFactory.Invoke(Options.Services);
@@ -152,11 +179,21 @@ public class EntityServiceBuilder<TContext, TEntity, TKey>(EntityServiceCollecti
 
         return this;
     }
+    /// <summary>
+    /// Adds one more map to <c>UseManualMapping()</c>, for a pair the app maps through <see cref="IEntityMapper"/> itself.
+    /// A nested pair needs none: the entity's own map writes it out.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The mapper is not the one of <c>UseManualMapping()</c>.</exception>
+    public EntityServiceBuilder<TContext, TEntity, TKey> AddMapping<TSource, TTarget>(Func<TSource, TTarget> map)
+    {
+        Options.GetManualMaps().Add(map);
+        return this;
+    }
     public EntityServiceBuilder<TContext, TEntity, TKey> AddMapping(Type sourceType, Type targetType)
     {
         if (Options.EntityMapConfiguratorFactory == null)
         {
-            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()) or o.UseAutoMapper(), before configuring entity mappings.");
+            throw new InvalidOperationException("Missing mapping configuration. Configure a mapper first, e.g. UseEntities(o => o.UseMapsterMapping()), o.UseAutoMapper() or o.UseManualMapping(), before configuring entity mappings.");
         }
 
         var mapConfig = Options.EntityMapConfiguratorFactory.Invoke(Options.Services);

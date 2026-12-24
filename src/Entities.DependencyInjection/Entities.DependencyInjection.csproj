@@ -11,7 +11,7 @@
     <AssemblyName>Regira.Entities.DependencyInjection</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.2</Version>
+    <Version>6.8.0</Version>
     <RegiraLicenseEnforced>true</RegiraLicenseEnforced>
     <Description>Dependency injection extensions for Regira's entity library.</Description>
     <PackageTags>regira;entities;dependency-injection;di;registration;service-collection;crud;console;worker</PackageTags>
@@ -31,6 +31,7 @@
        plumbing, not a consumer-facing API. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Regira.Entities.Web" />
+    <InternalsVisibleTo Include="Regira.Entities.Mediator" />
     <InternalsVisibleTo Include="Entities.Testing" />
     <InternalsVisibleTo Include="Entities.Web.Testing" />
     <InternalsVisibleTo Include="Entities.DependencyInjection.Testing" />
