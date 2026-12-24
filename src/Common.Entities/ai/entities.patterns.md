@@ -79,7 +79,9 @@ await service.SaveChanges();
 - **The answers are as old as the load.** Load right before the loop, and keep the foreign key or unique index that
   refuses what changed in between.
 - **A "not taken yet" rule** (a unique code) passes when the value is *absent* from the loaded set, so load every value the
-  batch could collide with, and add each value the batch queues, or two rows of one batch both pass.
+  batch could collide with, and add each value the batch queues, or two rows of one batch both pass. A value queued by
+  `Add` counts as taken whatever its id: every new row still has id 0, so "another id has this value" compares 0 with 0
+  and lets the second row through.
 
 ### Multi-wave seeding
 

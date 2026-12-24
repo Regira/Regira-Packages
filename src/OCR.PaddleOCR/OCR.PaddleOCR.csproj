@@ -11,7 +11,7 @@
     <AssemblyName>Regira.Office.OCR.PaddleOCR</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.1</Version>
+    <Version>6.7.2</Version>
     <Description>Optical character recognition using PaddleOCR for Regira Office.</Description>
     <PackageTags>regira;office;ocr;paddleocr</PackageTags>
   </PropertyGroup>
@@ -22,6 +22,9 @@
     <PackageReference Include="Sdcb.PaddleOCR" Version="3.3.2" />
     <PackageReference Include="Sdcb.PaddleOCR.Models.Local" Version="3.3.1" />
     <PackageReference Include="Sdcb.PaddleOCR.Models.LocalV5" Version="3.3.1" />
+    <!-- Sdcb.PaddleOCR 3.3.2 brings 16.3.0, which has a known advisory (GHSA-r5w3-c3gf-w53h, fixed in 18.1.2); drop this
+         once it brings 18.1.2 or later itself. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common.Office\Common.Office.csproj" />
