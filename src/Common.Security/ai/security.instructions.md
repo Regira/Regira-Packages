@@ -1172,7 +1172,8 @@ lets parallel guesses through. Once the credential checks,
 three-argument overload, which also issues a refresh token when they are on); on failure,
 `Unauthorized(CreateFailedResponse(false))`, for a blocked account as well, unless the controller's `RevealsLockout` is
 `true` (then `CreateFailedResponse(true, await userManager.GetLockoutEndDateAsync(user))`). Allow it only for the roles
-that need it, and rate-limit the action.
+that need it, and rate-limit the action. SPA side: `regira_modules.vue.auth` → `auth.instructions` → *A sign-in endpoint
+of your own*.
 
 **A renewal of the subclass's own**, an override of `Refresh` included, never calls `CreateSuccessResponse`: that
 begins a new refresh-token family on every call. It calls the protected `CreateRenewalResponse()`, which renews the
@@ -1420,7 +1421,7 @@ count only, so a policy that counts failures in a store of its own lets them exp
 a blocked account answer as a wrong password does (`isLockedOut: false`), and the refusal of a blocked account is logged
 with Identity's lockout end. A client that tells its user when to try again overrides `protected virtual bool
 RevealsLockout` to return `true`: a blocked account then answers `isLockedOut: true` with Identity's `lockedOutEnd`
-(empty unless Identity locked it), which tells any caller that the name has an account. An unknown name and a blocked
+in UTC (empty unless Identity locked it), which tells any caller that the name has an account. An unknown name and a blocked
 account check the password against a hash no password matches, so every refusal costs one password hash and the
 response time does not tell them apart from a wrong password. Rate-limit `auth` by client all the same.
 

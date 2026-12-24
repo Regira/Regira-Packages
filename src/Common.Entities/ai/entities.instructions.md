@@ -316,7 +316,7 @@ public record SearchObject<TKey> : ISearchObject<TKey>
   ✅ `if (includes?.HasFlag(OrderIncludes.Lines) == true) query = query.Include(x => x.Lines);`
   ❌ `if (includes == null || includes.Value.HasFlag(OrderIncludes.Lines))` — the `null` branch loads the collection on **every list row**, which is the heavy list this gating exists to prevent.
 
-- **A to-one shown on every list row loads unconditionally; a collection is flag-gated.** This is the whole includes decision, and it holds on **both** tiers — the simple/complex split changes only whether a client can opt in per request, never which navigations belong in which bucket. A flag on a to-one that every row renders is dead code (it always has to be on); an unconditional collection is a Cartesian row explosion waiting on Details.
+- **A to-one shown on every list row loads unconditionally; a collection is flag-gated.** This is the whole includes decision, and it holds on **both** tiers — the simple/complex split changes only whether a client can opt in per request, never which navigations belong in which bucket. A flag on a to-one that every row renders is dead code (it always has to be on); an unconditional collection is a Cartesian row explosion waiting on Details. One exception, on a complex entity: a to-one that a save's response must leave out is flag-gated too (§What a save answers with).
 
 - **Order (and further filter) *inside* an include** — EF Core's filtered include composes fine in the `Includes(...)` lambda: `.Include(x => x.Components!.OrderBy(c => c.SortOrder))` and `query.Include(x => x.Facets!.Where(f => f.IsPublic)).ThenInclude(f => f.Facet)`. **Archived children need no hand-written predicate**: the archived filter is an EF query filter, so it propagates into every `Include()` and archived rows stay out of nested collections by default ([`entities.patterns.md`](./entities.patterns.md) → Soft Delete).
 
@@ -1820,6 +1820,9 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
    **One subclass per owner entity** — the class *is* the join table, and its constructor pins a single
    `ObjectType`, so a second owner needs its own subclass, `DbSet`, controller (unless its endpoints are mapped, step 4)
    and registration. The startup line counts it as one more simple registration per owner, simple even when the owner is complex.
+   Two kinds of files on one owner (a photo beside documents) share this one link type: tell them apart by a flag on the
+   link or a reserved folder in `FileName` (`photo/…`), and validate per kind, so a one-photo rule counts the photos only
+   ([`entities.patterns.md`](./entities.patterns.md) → *Mark one child as the primary / featured one*).
 2. Implement `IHasAttachments` and `IHasAttachments<TAttachment>` on the owning entity. The typed collection
    is the ordinary property; the **non-generic** one takes the explicit implementation, casting both ways.
    Both interfaces also require `HasAttachment` — a flag, not a column (on an entity that already maps it, the
@@ -2224,7 +2227,7 @@ After a save, `POST`, `PUT`, `PATCH` and `POST save` read the row again through 
 e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines | OrderIncludes.LineProducts);
 ```
 
-- **Named includes** are loaded on top of what `Includes(...)` loads without a flag, and the processors receive those flags. `0` re-reads the row without flagged includes. A navigation left out is absent from the response, not empty: the client must not store it as "none", and calls `GET /{id}` when it needs the rest. Name the navigations a processor or an after-mapper reads too, or it counts and sums what was not loaded. With `WhenProcessorsRegistered` they count only when it re-reads; with `Never` the call throws `ArgumentException`.
+- **Named includes** are loaded on top of what `Includes(...)` loads without a flag, and the processors receive those flags. `0` re-reads the row without flagged includes. So a relation the response must leave out is flag-gated in `Includes(...)`, a to-one too (the exception to §Step 4's rule), and list rows that show it ask for it: `?includes=Customer`, in a `regira` SPA `baseQueryParams: { includes: ["Customer"] }`. A navigation left out is absent from the response, not empty: the client must not store it as "none", and calls `GET /{id}` when it needs the rest. A `regira` SPA form takes the response as its item, so it loses that navigation unless the slice's service keeps it: `regira_modules.vue.entities` → `entities.signatures` → *A save whose answer leaves relations out*. Name the navigations a processor or an after-mapper reads too, or it counts and sums what was not loaded. With `WhenProcessorsRegistered` they count only when it re-reads; with `Never` the call throws `ArgumentException`.
 - ⚠️ **With named includes, an override of `Details` does not run for the re-read**: it goes through the service's `List` with includes. A repository or wrapping service that adds data in `Details` fills it in a processor when it is `[NotMapped]`; one that hides a stored value follows §Step 7. Or keep the default.
 - ⚠️ **`Never` answers with what was sent.** Generated keys and computed columns are there. Missing are references (`customer` next to `customerId`), collections the client did not send, values a database trigger writes and values a processor fills in. An after-mapper still runs.
 - The last call defines the entity's whole behaviour. The attachment routes do not use this setting.

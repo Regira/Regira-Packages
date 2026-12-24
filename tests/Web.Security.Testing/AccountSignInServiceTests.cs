@@ -267,6 +267,8 @@ public class AccountSignInServiceTests : IClassFixture<TestingWebApplicationFact
         response.IsAuthenticated.ShouldBeFalse();
         response.IsLockedOut.ShouldBe(true);
         response.LockedOutEnd.ShouldBe(new DateTime(2026, 1, 2, 3, 4, 5));
+        // DateTime equality ignores the kind; without it the JSON has no Z and a browser reads the end as local time
+        response.LockedOutEnd!.Value.Kind.ShouldBe(DateTimeKind.Utc);
     }
 
     private static (AccountSignInService<TestUser> Service, UserManager<TestUser> UserManager) Resolve(IServiceScope scope)

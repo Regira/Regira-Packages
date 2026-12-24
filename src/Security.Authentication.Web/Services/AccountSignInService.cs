@@ -329,8 +329,8 @@ public class AccountSignInService<TUser>(ITokenHelper tokenHelper, UserManager<T
         => new()
         {
             IsLockedOut = isLockedOut,
-            // datetime without timezone
-            LockedOutEnd = lockedOutEnd.HasValue ? new DateTime(lockedOutEnd.Value.Ticks) : null
+            // UTC, so the JSON carries a Z
+            LockedOutEnd = lockedOutEnd?.UtcDateTime
         };
 
     /// <summary>
