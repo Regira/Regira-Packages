@@ -1821,7 +1821,8 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
    `ObjectType`, so a second owner needs its own subclass, `DbSet`, controller (unless its endpoints are mapped, step 4)
    and registration. The startup line counts it as one more simple registration per owner, simple even when the owner is complex.
    Two kinds of files on one owner (a photo beside documents) share this one link type: tell them apart by a flag on the
-   link or a reserved folder in `FileName` (`photo/…`), and validate per kind, so a one-photo rule counts the photos only
+   link or a reserved folder in `FileName` (`photo/…`, which the name of a replacing file must carry again:
+   `PUT {objectId}/files/{id}` takes the new file's name), and validate per kind, so a one-photo rule counts the photos only
    ([`entities.patterns.md`](./entities.patterns.md) → *Mark one child as the primary / featured one*).
 2. Implement `IHasAttachments` and `IHasAttachments<TAttachment>` on the owning entity. The typed collection
    is the ordinary property; the **non-generic** one takes the explicit implementation, casting both ways.

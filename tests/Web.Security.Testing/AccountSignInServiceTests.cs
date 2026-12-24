@@ -262,7 +262,7 @@ public class AccountSignInServiceTests : IClassFixture<TestingWebApplicationFact
     [Fact]
     public void CreateFailedResponse_CarriesTheLockout()
     {
-        var response = AccountSignInService<TestUser>.CreateFailedResponse(true, new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+        var response = AccountSignInService<TestUser>.CreateFailedResponse(true, new DateTimeOffset(2026, 1, 2, 5, 4, 5, TimeSpan.FromHours(2)));
 
         response.IsAuthenticated.ShouldBeFalse();
         response.IsLockedOut.ShouldBe(true);
