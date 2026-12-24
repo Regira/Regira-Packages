@@ -15,7 +15,8 @@ namespace Regira.Entities.Web.Validation;
 /// read back as the input DTO by member name, without the mapper: an input member the entity does not have by that name,
 /// or hides with <c>[JsonIgnore]</c>, is empty unless the client sends it, and what it maps to is cleared with a 200.
 /// Judged for every surface that serves <c>PATCH</c>, whichever mapper runs; an entity with its own entity-to-input map
-/// (the <c>toInput</c> of <c>UseMapping</c>) is left out. Only the entity's own members are compared: the merge is one level deep.
+/// (the <c>toInput</c> of <c>UseMapping</c>) is left out, and so is a collection of objects: a related collection that is
+/// <c>null</c> reads as "not sent", and its rows stay. Only the entity's own members are compared: the merge is one level deep.
 /// </summary>
 internal sealed class PatchInputDtoValidator(ApplicationPartManager? partManager = null, EntityEndpointRegistry? registry = null) : IEntityRegistrationValidator
 {
@@ -36,8 +37,8 @@ internal sealed class PatchInputDtoValidator(ApplicationPartManager? partManager
                 "PATCH merges into the stored entity's JSON and reads the result back as the input DTO by member name, without the mapper, " +
                 "and the entity has no member of that name in its JSON. " +
                 "ACTION: give the input member the entity member's name; under UseManualMapping(), pass the entity-to-input map as the third argument of " +
-                "e.UseMapping<TDto, TInputDto>(toDto, toEntity, toInput); or leave PATCH out with e.Endpoints(o => o.Exclude(EntityEndpoint.Patch)). " +
-                "This warning can be ignored for a member that maps to nothing stored.");
+                "e.UseMapping<TDto, TInputDto>(toDto, toEntity, toInput); or, on mapped endpoints, leave PATCH out with e.Endpoints(o => o.Exclude(EntityEndpoint.Patch)). " +
+                "This warning can be ignored for a member that maps to nothing stored, or to a related entity.");
         }
     }
 
@@ -68,7 +69,7 @@ internal sealed class PatchInputDtoValidator(ApplicationPartManager? partManager
     {
         var stored = JsonMembers(entityType).Where(p => p.GetMethod?.IsPublic == true).Select(JsonName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return JsonMembers(inputDtoType)
-            .Where(p => IsRead(p, inputDtoType) && !stored.Contains(JsonName(p)))
+            .Where(p => IsRead(p, inputDtoType) && !IsObjectCollection(p.PropertyType) && !stored.Contains(JsonName(p)))
             .Select(p => p.Name);
     }
 
@@ -78,6 +79,13 @@ internal sealed class PatchInputDtoValidator(ApplicationPartManager? partManager
 
     private static string JsonName(PropertyInfo property)
         => property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property.Name;
+
+    // not a string, a byte[] or a list of values: those are columns
+    private static bool IsObjectCollection(Type type)
+        => type != typeof(string) && new[] { type }.Concat(type.GetInterfaces())
+            .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            .Select(i => i.GetGenericArguments()[0])
+            .Any(item => item.IsClass && item != typeof(string));
 
     // what a client can send: a member with a public setter, or one a constructor takes
     private static bool IsRead(PropertyInfo property, Type type)

@@ -173,6 +173,7 @@ Save(inputDto) -> SaveResult
 > - The merge goes by property name, without the mapper: a `TInputDto` property named differently from its `TEntity`
 >   property is **cleared** by a patch that leaves it out. Use the entity's name, or, with
 >   [hand-written maps](mapping.md#hand-written-maps), pass `toInput`. Startup validation warns about such a property.
+>   A related collection under another name is not cleared: left out, it reads "absent".
 > - The merged input is validated against `TInputDto`'s DataAnnotations before the save: a failure answers the **400**
 >   of a validator's refusal, `errorDetails` included (below). The save then runs the validators as a `PUT` does.
 > - A body that is no JSON object answers that 400 too, under the empty key — on a controller also a body that is not

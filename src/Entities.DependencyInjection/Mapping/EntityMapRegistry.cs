@@ -63,5 +63,9 @@ internal sealed class EntityMapRegistry : IEntityMapConfigurator
         return null;
     }
 
-    private static bool IsLink(Type type) => typeof(IEntityAttachment<int, int, int, Attachment>).IsAssignableFrom(type);
+    /// <summary>Whether the app passed a map of its own.</summary>
+    public bool HasMaps => !_maps.IsEmpty;
+
+    /// <summary>Whether the library maps the type's default attachment DTOs: the <c>int</c>-keyed link shape.</summary>
+    public static bool IsLink(Type type) => typeof(IEntityAttachment<int, int, int, Attachment>).IsAssignableFrom(type);
 }

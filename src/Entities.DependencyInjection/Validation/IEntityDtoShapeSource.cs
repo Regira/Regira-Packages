@@ -12,4 +12,6 @@ namespace Regira.Entities.DependencyInjection.Validation;
 internal interface IEntityDtoShapeSource
 {
     IEnumerable<EntityMappingRegistration> GetDtoShapes();
+    /// <summary>The shapes the attachment routes bind, by link type; apart, since the other DTO checks judge owners only.</summary>
+    IEnumerable<EntityMappingRegistration> GetAttachmentDtoShapes() => [];
 }

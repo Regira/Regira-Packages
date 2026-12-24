@@ -57,6 +57,7 @@ public record ManualVariantDto(int Id, string? Name);
 public record ManualProductDto(int Id, string? Name, string? Origin, IReadOnlyList<ManualVariantDto>? Variants, IReadOnlyList<EntityAttachmentDto>? Attachments);
 public record ManualProductInputDto(int Id, string? Name, string? Origin, IReadOnlyList<ManualVariantDto>? Variants, IReadOnlyList<EntityAttachmentInputDto>? Attachments);
 
+public record ManualRenamedInputDto(int Id, string? Name, string? Origin, IReadOnlyList<ManualVariantDto>? Options);
 public record CaptionedAttachmentDto : EntityAttachmentDto
 {
     public string? Caption { get; set; }
@@ -253,6 +254,51 @@ public class ManualMappingTests
         Assert.Equal(("Mallet", null), (cleared.GetProperty("name").GetString(), cleared.GetProperty("origin").GetString()));
         Assert.Single(cleared.GetProperty("variants").EnumerateArray());
         Assert.Empty(host.Issues(PatchLoss));
+    }
+
+    [Fact]
+    public async Task Without_An_Input_Map_A_Patch_Clears_A_Renamed_Column_And_Keeps_A_Renamed_Collection()
+    {
+        await using var host = await Host.Start(e => e.UseMapping(
+            (ManualProduct p) => ManualProductMaps.ToDto(p),
+            (ManualRenamedInputDto i) => new ManualProduct
+            {
+                Id = i.Id, Title = i.Name, Origin = i.Origin,
+                Variants = i.Options?.Select(v => new ManualVariant { Id = v.Id, Name = v.Name }).ToList()
+            }), withController: false);
+        var id = (await Item(await host.Client.PostAsJsonAsync(Mapped, new { name = "Hammer", origin = "BE", options = new[] { new { id = 0, name = "S" } } }))).GetProperty("id").GetInt32();
+
+        var patched = await Item(await host.Client.PatchAsJsonAsync($"{Mapped}/{id}", new { origin = "NL" }));
+
+        Assert.Equal(JsonValueKind.Null, patched.GetProperty("name").ValueKind);
+        Assert.Single(patched.GetProperty("variants").EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData(Controller)]
+    [InlineData(Mapped)]
+    public async Task An_Update_Keeps_Reorders_And_Drops_Attachments(string route)
+    {
+        await using var host = await StartMapped(route);
+        var created = await Item(await host.Client.PostAsJsonAsync(route, new
+        {
+            name = "Hammer",
+            attachments = new[] { "a.txt", "b.txt", "c.txt" }.Select(f => new { newFileName = f, newBytes = "aGk=" })
+        }));
+        var id = created.GetProperty("id").GetInt32();
+        var stored = created.GetProperty("attachments").EnumerateArray()
+            .ToDictionary(a => a.GetProperty("attachment").GetProperty("fileName").GetString()!, a => (Id: a.GetProperty("id").GetInt32(), AttachmentId: a.GetProperty("attachmentId").GetInt32()));
+
+        var updated = await Item(await host.Client.PutAsJsonAsync($"{route}/{id}", new
+        {
+            name = "Hammer",
+            attachments = new[] { "c.txt", "a.txt" }.Select(f => new { id = stored[f].Id, objectId = id, attachmentId = stored[f].AttachmentId })
+        }));
+
+        var links = updated.GetProperty("attachments").EnumerateArray().OrderBy(a => a.GetProperty("sortOrder").GetInt32()).ToArray();
+        Assert.Equal(["c.txt", "a.txt"], links.Select(a => a.GetProperty("attachment").GetProperty("fileName").GetString()));
+        Assert.Equal([stored["c.txt"].Id, stored["a.txt"].Id], links.Select(a => a.GetProperty("id").GetInt32()));
+        Assert.Equal([0, 1], links.Select(a => a.GetProperty("sortOrder").GetInt32()));
     }
 
     [Fact]

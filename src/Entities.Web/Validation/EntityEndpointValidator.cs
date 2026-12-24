@@ -48,5 +48,8 @@ internal sealed class EntityEndpointDtoShapeSource(EntityEndpointRegistry regist
 {
     public IEnumerable<EntityMappingRegistration> GetDtoShapes()
         => registry.Entities.Select(m => new EntityMappingRegistration(m.EntityType, m.DtoType, m.InputDtoType));
+    public IEnumerable<EntityMappingRegistration> GetAttachmentDtoShapes()
+        => registry.Entities.Select(m => m.Attachments).OfType<MappedAttachments>()
+            .Select(a => new EntityMappingRegistration(a.AttachmentType, a.DtoType, a.InputDtoType));
 }
 #endif
