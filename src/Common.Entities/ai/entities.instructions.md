@@ -2322,7 +2322,7 @@ verbatim; everything around them is the wrapper:
 
 // GET /api/products/7/attachments — a List endpoint, so no "count"; the file metadata is NESTED
 { "items": [ { "id": 5, "objectId": 7, "attachmentId": 91, "objectType": "Product", "sortOrder": 0,
-               "uri": "https://localhost:5001/api/products/7/files/manual.pdf",
+               "uri": "https://localhost:5001/api/products/7/files/manual.pdf?inline=true",
                "attachment": { "id": 91, "fileName": "manual.pdf", "contentType": "application/pdf",
                                "length": 20481, "created": "2026-08-13T09:12:44Z" } } ],
   "duration": 4 }
