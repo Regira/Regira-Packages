@@ -53,7 +53,7 @@ Task<IMemoryFile> WriteFile(IEnumerable<T> items,  CsvOptions? options = null, C
 
 | Property | Type | Default | Description |
 |---|---|---|---|
-| `IgnoreBadData` | `bool` | `false` | Read a field with a stray quote as it stands instead of throwing `BadDataException` |
+| `IgnoreBadData` | `bool` | `false` | Read a field with a stray quote instead of throwing `BadDataException`. A quote inside a field stays (`tw"o`); a field that opens with a quote and never closes it takes in the lines after it, without an error |
 | `PreserveWhitespace` | `bool` | `false` | Keep leading/trailing whitespace in cell values |
 | `EscapeFormulas` | `bool` | `true` | Write a text cell starting with `=`, `+`, `-`, `@`, a tab or a CR as `'=…`, so a spreadsheet shows it as text instead of running it; a cell that reads as a number in the file's culture (`-5`), and a field of a numeric type, `bool`, a date or time type (`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`), `Guid` or an enum, nullable or not, is written as it is (any other type, a struct holding text among them, is escaped like text). The header row is escaped like any text cell. The `'` stays when the file is read back |
 
@@ -68,7 +68,7 @@ All three are public fields, read only from the options passed to the `CsvManage
 - First row is always treated as the header.
 - Non-generic `CsvManager` reads each row into `Dictionary<string, object>`.
 - For typed `CsvManager<T>`, column names must match property names (or use CsvHelper `[Name]` attributes on the POCO).
-- A typed read throws at the first field it cannot convert (CsvHelper's `TypeConverterException`) and returns no rows. To report bad lines one by one, read with the non-generic `CsvManager`, whose values are all strings, and convert and validate each row yourself.
+- A typed read throws at the first field it cannot convert (CsvHelper's `TypeConverterException`) and returns no rows. To report bad lines one by one, read with the non-generic `CsvManager`, whose values are all strings, and convert and validate each row yourself. Construct it with `IgnoreBadData = true`: without it, one stray quote fails the whole read. A field that opens with a quote and never closes it still swallows the lines after it, so compare the row count with the file when that matters.
 - `WriteFile` returns `IMemoryFile` with `ContentType = "text/csv"`.
 - Both managers escape formulas by default (`EscapeFormulas`, above), so an export needs no prefix of its own; `EscapeFormulas = false` writes them raw.
 

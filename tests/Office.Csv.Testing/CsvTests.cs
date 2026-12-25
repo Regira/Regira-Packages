@@ -1,5 +1,6 @@
 using System.Globalization;
 using Bogus;
+using CsvHelper;
 using NUnit.Framework.Legacy;
 using Office.Csv.Testing.Infrastructure;
 using Regira.IO.Extensions;
@@ -134,5 +135,48 @@ public class CsvTests
                 Assert.That(p2[key], Is.EqualTo(p1[key]?.ToString() ?? string.Empty));
             }
         }
+    }
+    [TestCase("Id,Name\n1,one\n2,tw\"o\n3,three\n4,four")]
+    [TestCase("Id,Na\"me\n1,one\n2,two")]
+    public async Task Read_Dic_Throws_On_A_Stray_Quote(string input)
+    {
+        var csvMgr = new CsvManager();
+        await Assert.ThatAsync(() => csvMgr.Read(input), Throws.InstanceOf<BadDataException>());
+    }
+    [Test]
+    public async Task Read_Dic_IgnoreBadData_Keeps_Every_Row()
+    {
+        var csvMgr = new CsvManager(new CsvHelperOptions { IgnoreBadData = true });
+        var rows = await csvMgr.Read("Id,Name\n1,one\n2,tw\"o\n3,three\n4,four");
+
+        Assert.That(rows.Select(r => r["Id"]), Is.EqualTo(new[] { "1", "2", "3", "4" }));
+        Assert.That(rows.Select(r => r["Name"]), Is.EqualTo(new[] { "one", "tw\"o", "three", "four" }));
+    }
+    [Test]
+    public async Task Read_Dic_IgnoreBadData_An_Unclosed_Quote_Takes_In_The_Next_Lines()
+    {
+        var csvMgr = new CsvManager(new CsvHelperOptions { IgnoreBadData = true });
+        var rows = await csvMgr.Read("Id,Name\n1,\"open\n2,two\n3,three");
+
+        Assert.That(rows, Has.Count.EqualTo(1));
+        Assert.That(rows[0]["Name"], Does.Contain("3,three"));
+    }
+    [Test]
+    public async Task Read_Dic_Uneven_Rows()
+    {
+        var rows = await new CsvManager().Read("Id,Name,City\n1,one\n2,two,Ghent,extra\n3,,Bruges");
+
+        Assert.That(rows, Has.Count.EqualTo(3));
+        // a short row has no key for the cells it lacks
+        Assert.That(rows[0].Keys, Is.EqualTo(new[] { "Id", "Name" }));
+        Assert.That(rows[1].Values, Is.EqualTo(new[] { "2", "two", "Ghent" }));
+        Assert.That(rows[2]["Name"], Is.EqualTo(string.Empty));
+        Assert.That(rows[2]["City"], Is.EqualTo("Bruges"));
+    }
+    [TestCase("")]
+    [TestCase("Id,Name")]
+    public async Task Read_Dic_Without_Rows(string input)
+    {
+        Assert.That(await new CsvManager().Read(input), Is.Empty);
     }
 }

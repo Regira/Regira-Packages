@@ -54,7 +54,7 @@ Task<IMemoryFile> WriteFile(IEnumerable<T> items, CsvOptions? options = null, Ca
 
 | Member | Type | Default | Description |
 |--------|------|---------|-------------|
-| `IgnoreBadData` | `bool` (public field) | `false` | Read a field with a stray quote as it stands instead of throwing `BadDataException` |
+| `IgnoreBadData` | `bool` (public field) | `false` | Read a field with a stray quote instead of throwing `BadDataException`. A quote inside a field stays (`tw"o`); a field that opens with a quote and never closes it takes in the lines after it, without an error |
 | `PreserveWhitespace` | `bool` (public field) | `false` | Keep leading/trailing whitespace in cell values |
 | `EscapeFormulas` | `bool` (public field) | `true` | Write a text cell starting with `=`, `+`, `-`, `@`, a tab or a CR as `'=…`, so a spreadsheet shows it as text instead of running it as a formula. A cell that reads as a number in the file's culture (`-5`, `+3`), and a field of a numeric type, `bool`, a date or time type (`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`), `Guid` or an enum, nullable or not, is written as it is (any other type, a struct holding text among them, is escaped like text), so `CsvManager<T>` reads its own export back. The header row is escaped like any text cell. The `'` stays in the text when the file is read back; turn it off for a file only another program reads |
 
