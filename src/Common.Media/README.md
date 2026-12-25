@@ -28,7 +28,8 @@ Regira Drawing is a .NET image processing library that provides a **consistent a
 services.AddSingleton<IImageService, Regira.Drawing.SkiaSharp.Services.ImageService>();
 
 // Use
-using var image   = (await imageService.Parse(inputBytes))!;
+using var image   = await imageService.Parse(inputBytes);
+if (image == null) return null;   // not an image
 var size          = await imageService.GetDimensions(image);
 using var resized = size.Width > 200 || size.Height > 200   // Resize also enlarges
     ? await imageService.Resize(image, new ImageSize(200, 200))
@@ -139,6 +140,8 @@ Task<IImageFile?> Parse(byte[]? bytes)
 Task<IImageFile?> Parse(byte[] rawBytes, ImageSize size, ImageFormat? format = null)
 Task<IImageFile?> Parse(IMemoryFile file)
 ```
+
+Check the result before using it: for content it cannot decode, such as an uploaded file that is not an image, the SkiaSharp backend returns `null` and the GDI backend throws `ArgumentException`.
 
 The raw-pixels overload takes 4 bytes per pixel in B, G, R, A order, rows from top to bottom with no padding between them: exactly `width × height × 4` bytes (`RawPixelUtility.RequiredLength(size)`, `Regira.Media.Drawing.Utilities`), with straight alpha, as Docnet's `GetImage()` renders a page. Both backends check that length before they read a byte: another length, a width or height that is not positive, or a size whose bytes no array can hold throws `ArgumentException` naming the numbers; an implementation of your own calls `RawPixelUtility.EnsureLength` first. Take the width, height and bytes from one source, never pixels from a request with a size from elsewhere. The backends agree on opaque pixels only: GDI keeps the straight alpha, SkiaSharp reads it as premultiplied and draws onto white, so its image is opaque and a semi-transparent pixel (an anti-aliased edge of coloured text) comes out lighter than it is.
 

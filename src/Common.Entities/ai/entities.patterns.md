@@ -368,7 +368,7 @@ transition writes it, so guard it on the transition instead of on create (§Role
 **See:** `get_package(id: "Regira.Entities", section: "patterns", heading: "Bulk insert / update")`.
 
 ### Workflow / state transitions
-<!-- how_to: key=state-transitions aliases=workflow,state-machine,transition,transitions,approve,approval,reject,submit,append-only,immutable,history,trusted-writer -->
+<!-- how_to: key=state-transitions aliases=workflow,state-machine,transition,transitions,approve,approval,reject,submit,append-only,immutable,history,trusted-writer,race,simultaneous -->
 A state change (submit → approve → close) is a **domain action**: a second controller on the entity's route
 (`POST {id}/approve`) that loads with `Details(id)`, decides, writes through `IEntityService` and answers
 with a re-read in the generated endpoints' shape:
@@ -711,12 +711,14 @@ never asked.
 ```csharp
 using Microsoft.AspNetCore.Http;               // IHttpContextAccessor
 using Regira.Entities.Services.Abstractions;   // IArchivedReadPolicy, ArchivedReadPolicy
+using Regira.Security.Authentication.Jwt.Extensions;   // FindRoles() — package Regira.Security.Authentication
 
 services.AddHttpContextAccessor();
 services.AddSingleton<IArchivedReadPolicy>(sp =>
 {
     var http = sp.GetRequiredService<IHttpContextAccessor>();
-    return new ArchivedReadPolicy((entityType, archived) => http.HttpContext?.User.IsInRole("Admin") == true);
+    return new ArchivedReadPolicy((entityType, archived)
+        => http.HttpContext?.User.FindRoles().Contains("Administrator", StringComparer.OrdinalIgnoreCase) == true);
 });
 ```
 
@@ -1164,6 +1166,9 @@ public class CreditRequestWorkflowController(IEntitySender sender) : ControllerB
   same scope's `DbContext`: a `SaveCommand` for the new row, `IEntityService.Modify` followed by `SaveChanges()` for
   the transition, and a transaction around them when they must succeed together (*Several sends in one transaction*).
   Hold the trusted-writer flag around the `Modify` only: a create sent while it is set keeps whatever its input carries.
+- **Two deciders at once** — both load the pending row, both pass the state check, and the later save overwrites the
+  first decision. Give the entity a concurrency token and compare the client's before the state check
+  (*Workflow / state transitions* → *A race on the state*), so the loser gets a 409.
 
 ⚠️ **Gate the transition set, not only the fields.** The guard decides *who writes the fields*; which role may
 reach which **state** is a second rule. When a generic action (`POST {id}/transitions` taking the target state)
@@ -1178,7 +1183,7 @@ path), and its controller exposes no `DELETE` (override it to return `405`).
 
 ## Entity operations outside a controller
 
-<!-- how_to: key=entity-operations aliases=sender,ientitysender,mediator,mediatr,request,requests,handler,behavior,behaviour,minimal-api,operation,operations -->
+<!-- how_to: key=entity-operations aliases=sender,ientitysender,mediator,mediatr,request,requests,handler,behavior,behaviour,minimal-api,operation,operations,transaction,transactions -->
 
 *Opt-in — reach for it when code outside a controller needs what an endpoint answers, or the app already runs
 MediatR.* Every generated endpoint sends a request through `IEntitySender` (package `Regira.Entities.Mediator`,
@@ -1690,7 +1695,7 @@ it. On PostgreSQL an exclusion constraint refuses the overlap without code (`ent
 An `IEntityPipelineBehavior<,>` registered as an open generic runs around every request sent through `IEntitySender` —
 caching, or a log of the operation itself, reads and refused attempts included. What the endpoint refuses before it
 sends the request is not seen: a 401 or 403 from an authorization policy, a controller's automatic 400 for an
-invalid body, a request that does not bind, and an upload refused by `AcceptFile` or `MaxUploadSize`; to log a refused file type, check it in a validator on the attachment link instead of `AcceptFile`. A
+invalid body, a request that does not bind, a download by file name (`{objectId}/files/{fileName}`) up to the link it names (it looks the link up first, so a name without one answers 404 unseen), and an upload refused by `AcceptFile` or `MaxUploadSize`; to log a refused file type, check it in a validator on the attachment link instead of `AcceptFile`. A
 write through `IEntityService` (a seeder, a job) passes it by too; a repository override sees those
 (`entities.instructions` → *Seeing every read and write once*):
 
@@ -2616,7 +2621,9 @@ e.ReactMany(
 ```
 
 The reactor runs after the child's commit, in a scope of its own, so the parent's save is a second commit: a
-failure there is logged and the child's save stands. With it registered, seeding needs no second pass over the
+failure there is logged and the child's save stands. When both must commit together, send an empty `PatchCommand` for
+each parent the change touches, the old one too when the FK moved, after the child's save and in one transaction
+(*Several sends in one transaction*), instead of the reactor. With the reactor registered, seeding needs no second pass over the
 parents: seed the parents first, and each child wave settles them. The batch form matters here: a wave of a
 hundred lines is one call, which re-saves each of their invoices once, where a reactor per row (`e.React`) would
 re-save an invoice for every line. A flag the seeder sets in its own scope never reaches the reactor, which runs in

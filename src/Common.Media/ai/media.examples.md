@@ -26,9 +26,10 @@ using Regira.Media.Drawing.Dimensions;             // ImageSize
 using Regira.Media.Drawing.Enums;                  // ImageFormat
 using Regira.Media.Drawing.Services.Abstractions;  // IImageService
 
-public async Task<byte[]> ProcessProductImage(byte[] uploadedBytes)
+public async Task<byte[]?> ProcessProductImage(byte[] uploadedBytes)
 {
-    using var original = (await _imageService.Parse(uploadedBytes))!;
+    using var original = await _imageService.Parse(uploadedBytes);
+    if (original == null) return null;   // not an image: refuse the upload (the GDI backend throws ArgumentException)
     var size = await _imageService.GetDimensions(original);
     // Resize scales up as well as down: only shrink an image larger than 800×800
     using var resized  = size.Width > 800 || size.Height > 800
@@ -43,9 +44,10 @@ public async Task<byte[]> ProcessProductImage(byte[] uploadedBytes)
 
 <!-- no-compile -->
 ```csharp
-public async Task<byte[]> CreateThumbnail(byte[] imageBytes)
+public async Task<byte[]?> CreateThumbnail(byte[] imageBytes)
 {
-    using var img       = (await _imageService.Parse(imageBytes))!;
+    using var img       = await _imageService.Parse(imageBytes);
+    if (img == null) return null;   // not an image
     var size            = await _imageService.GetDimensions(img);
     if (size.Width <= 120 && size.Height <= 120) return img.GetBytes()!;   // Resize also enlarges
     using var thumbnail = await _imageService.Resize(img, new ImageSize(120, 120));
@@ -57,9 +59,10 @@ public async Task<byte[]> CreateThumbnail(byte[] imageBytes)
 
 <!-- no-compile -->
 ```csharp
-public async Task<byte[]> AddWatermark(byte[] imageBytes)
+public async Task<byte[]?> AddWatermark(byte[] imageBytes)
 {
-    using var photo = (await _imageService.Parse(imageBytes))!;
+    using var photo = await _imageService.Parse(imageBytes);
+    if (photo == null) return null;   // not an image
 
     using var result = await new ImageBuilder(_imageService, _imageCreators)
         .SetBaseLayer(photo)

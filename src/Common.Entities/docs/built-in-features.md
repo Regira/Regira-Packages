@@ -696,12 +696,14 @@ gets `DefaultArchivedFilter` without asking, and the application's own service c
 ```csharp
 using Microsoft.AspNetCore.Http;               // IHttpContextAccessor
 using Regira.Entities.Services.Abstractions;   // IArchivedReadPolicy, ArchivedReadPolicy
+using Regira.Security.Authentication.Jwt.Extensions;   // FindRoles() — package Regira.Security.Authentication
 
 services.AddHttpContextAccessor();
 services.AddSingleton<IArchivedReadPolicy>(sp =>
 {
     var http = sp.GetRequiredService<IHttpContextAccessor>();
-    return new ArchivedReadPolicy((entityType, archived) => http.HttpContext?.User.IsInRole("Admin") == true);
+    return new ArchivedReadPolicy((entityType, archived)
+        => http.HttpContext?.User.FindRoles().Contains("Administrator", StringComparer.OrdinalIgnoreCase) == true);
 });
 ```
 
