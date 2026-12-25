@@ -215,6 +215,7 @@ public class IdLookupTests
         yield return ("GET", c => c.GetAsync($"/{path}/{id}"));
         yield return ("PATCH", c => c.PatchAsync($"/{path}/{id}", JsonContent.Create(new { title = "patched" })));
         yield return ("PUT", c => c.PutAsJsonAsync($"/{path}/{id}", Body(path, id, "written")));
+        yield return ("POST", c => c.PostAsJsonAsync($"/{path}", Body(path, id, "written")));
         yield return ("POST save", c => c.PostAsJsonAsync($"/{path}/save", Body(path, id, "written")));
         yield return ("DELETE", c => c.DeleteAsync($"/{path}/{id}"));
     }

@@ -1211,7 +1211,7 @@ IEntityService<Order, int, OrderSearchObject, OrderSortBy, OrderIncludes>       
 | `POST` | `/list` | List (body, batch) | **Complex only** ¹ |
 | `POST` | `/search` | Search (body, batch) | **Complex only** ¹ |
 | `POST` | `/save` | Save (upsert) | All |
-| `POST` | `/` | Create — by default the same upsert as `/save`: a body carrying a stored `Id` updates that row ³ | All |
+| `POST` | `/` | Create — by default the same upsert as `/save`: a body carrying a stored `Id` updates that row, and one carrying an `Id` no row has answers 404 ³ | All |
 | `PUT` | `/{id}` | Modify — full update, all fields required | All |
 | `PATCH` | `/{id}` | Patch — partial update (JSON Merge Patch, RFC 7386) | All |
 | `DELETE` | `/{id}` | Delete — ⚠️ **soft-delete on `IArchivable`** ² | All |

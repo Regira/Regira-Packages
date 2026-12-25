@@ -103,7 +103,7 @@ public abstract class EntityControllerBase<TEntity, TKey, TSearchObject, TDto, T
     // Add
     [HttpPost]
     public virtual async Task<ActionResult<SaveResult<TDto>>> Create([FromBody] TInputDto model)
-        => (await this.Save<TEntity, TKey, TDto, TInputDto>(model, default, CreateOnly))!;
+        => await this.Save<TEntity, TKey, TDto, TInputDto>(model, default, CreateOnly) ?? NotFound();
     // Modify
     [HttpPut("{id}")]
     public virtual async Task<ActionResult<SaveResult<TDto>>> Modify([FromRoute] TKey id, [FromBody] TInputDto model)
@@ -198,7 +198,7 @@ public abstract class EntityControllerBase<TEntity, TKey, TSo, TSortBy, TInclude
     // Add
     [HttpPost]
     public virtual async Task<ActionResult<SaveResult<TDto>>> Create([FromBody] TInputDto model)
-        => (await this.Save<TEntity, TKey, TDto, TInputDto>(model, default, CreateOnly))!;
+        => await this.Save<TEntity, TKey, TDto, TInputDto>(model, default, CreateOnly) ?? NotFound();
     // Modify
     [HttpPut("{id}")]
     public virtual async Task<ActionResult<SaveResult<TDto>>> Modify([FromRoute] TKey id, [FromBody] TInputDto model)
