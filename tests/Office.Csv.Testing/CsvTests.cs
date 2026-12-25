@@ -153,6 +153,15 @@ public class CsvTests
         Assert.That(rows.Select(r => r["Name"]), Is.EqualTo(new[] { "one", "tw\"o", "three", "four" }));
     }
     [Test]
+    public async Task Read_Dic_IgnoreBadData_An_Unclosed_Quote_Takes_In_The_Next_Lines()
+    {
+        var csvMgr = new CsvManager(new CsvHelperOptions { IgnoreBadData = true });
+        var rows = await csvMgr.Read("Id,Name\n1,\"open\n2,two\n3,three");
+
+        Assert.That(rows, Has.Count.EqualTo(1));
+        Assert.That(rows[0]["Name"], Does.Contain("3,three"));
+    }
+    [Test]
     public async Task Read_Dic_Uneven_Rows()
     {
         var rows = await new CsvManager().Read("Id,Name,City\n1,one\n2,two,Ghent,extra\n3,,Bruges");
