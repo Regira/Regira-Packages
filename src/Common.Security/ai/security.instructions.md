@@ -1184,8 +1184,10 @@ when it returns null.
 **A minimal-API host** maps its own sign-in endpoints (there is no endpoint mapper) and reuses what the controller
 decides through `AccountSignInService<TUser>` (`Regira.Security.Authentication.Web.Services`), the class
 `AccountControllerBase` delegates to: `IsAllowedAudience(clientApp)` before the user is looked up (answer `400` when it
-is `false`), `CanSignIn(user)` after the password check, `CreateSuccessResponse(claims,
-clientApp, user.Id)` for the token after the credential checks (it begins a refresh-token family when they are on),
+is `false`), `CanSignIn(user)` after the password check, then `userManager.ResetAccessFailedCountAsync(user)`
+(`CreateSuccessResponse` does not clear the failed-access count, so without it separate typos add up to a lockout),
+`CreateSuccessResponse(claims, clientApp, user.Id)` for the token after the credential checks (it begins a
+refresh-token family when they are on),
 `CreateRenewalResponse(User, claimsResolver)` for a renewal from a still-valid bearer token, never
 `CreateSuccessResponse`, with a resolver that returns the user's token claims or null for a user who is gone or may not
 sign in (null: answer `401`),
