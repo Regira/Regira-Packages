@@ -411,6 +411,9 @@ var supplierService = scope.ServiceProvider.GetRequiredService<IEntityService<Su
 
 ## Order + OrderLine entities
 
+A complex registration, end to end: `For<>()` with a SearchObject and an Includes enum of its own and the default
+`EntitySortBy`. *Product entity* shows a SortBy enum of its own.
+
 <!-- no-compile -->
 ```csharp
 // Entities/Orders/OrderStatus.cs

@@ -1487,7 +1487,9 @@ public static class ShopConfiguration
 
 Each send saves on its own, in EF's own transaction. A unit of work spanning several sends — an assignment that
 updates the asset and adds an assignment row — is the application's: open the transaction on the request's
-`DbContext`, inside the execution strategy, and send inside it.
+`DbContext`, inside the execution strategy, and send inside it. A row no client may send, such as a history row
+written with every save of its parent, is written by the parent's prepper instead (*Writing to a related entity from a
+prepper*).
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -1523,6 +1525,8 @@ attempt's rows: clear it first, as above.
 
 The handlers resolve their services from the scope the sender came from, so every send writes through that same
 `DbContext` and joins its transaction — and a later send's preppers and validators see the rows an earlier one saved.
+A value every send must carry but no client may set (a series id) comes from a scoped context the caller sets and a
+prepper reads, or from an `ExecuteUpdate` after the sends in the same transaction (*Role-gated transitions*).
 A `PatchCommand` in such a unit takes the app's JSON options, which merge the patch into the stored row. Those options
 leave nulls out, so serialize the patch itself with options that write them, or a `null` meant to clear a field sends
 nothing:
@@ -2351,7 +2355,7 @@ e.Prepare(async (order, dbContext) =>
 - ⚠️ A throw from a prepper takes back the rows the write started tracking, a product it loaded here among them, but not an edit to a row the scope already tracked — an earlier order of the same batch may have loaded that product ([§Validators — refusing a write](./entities.instructions.md#validators--refusing-a-write), *What a refusal leaves behind*). A decrement made before the throw would then be saved by the scope's next `SaveChanges()`, so apply stock changes only after every line has passed, as above.
 - On **update** the decrement would compound — diff against the original quantities (prepper-with-original, or a primer branching on `EntityState.Modified`) and apply only the delta.
 - ⚠️ Two concurrent orders can read the same stock and lose a decrement; where that matters, give `Product` `IHasConcurrencyToken` so the losing save answers 409 (§Optimistic concurrency (stale-write detection)).
-- To insert a related row on update, `dbContext.Add(row)` with its FK set; it is saved with the parent and taken back if a validator refuses the write or a prepper throws.
+- To insert a related row (a history row) on update, `dbContext.Add(row)` with its FK set. On a create the parent has no key yet: set the row's navigation to the entity and track the row alone, with `dbContext.Entry(row).State = EntityState.Added`; `Add(row)` would also track everything the entity reaches as new. Either way it is saved with the parent and taken back if a validator refuses the write or a prepper throws.
 
 ## Server-owned / immutable fields on update
 
