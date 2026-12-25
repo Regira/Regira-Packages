@@ -249,6 +249,18 @@ public class PersonControllerTests : IClassFixture<ContosoApiFactory>, IDisposab
         Assert.Contains("givenName", problem!.Errors.Keys);
         Assert.True(problem.Extensions.ContainsKey("errorDetails"));
     }
+    [Theory]
+    [InlineData("/persons")]
+    [InlineData("/persons/save")]
+    public async Task Post_With_An_Id_No_Row_Has_404(string url)
+    {
+        using var client = _factory.CreateClient();
+
+        await CreateTestItems(_dbContext);
+
+        var response = await client.PostAsJsonAsync(url, new PersonInputDto { Id = 99, GivenName = "Lost", LastName = "Edit" });
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
     [Fact]
     public async Task Patch_404()
     {

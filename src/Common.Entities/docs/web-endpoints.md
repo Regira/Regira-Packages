@@ -149,7 +149,8 @@ services.UseEntities<AppDbContext>(options =>
 
 <!-- no-compile -->
 ```csharp
-// POST /{entities} - Create; an upsert unless CreateOnly (then a body with any Id answers 400)
+// POST /{entities} - Create; an upsert unless CreateOnly (then a body with any Id answers 400).
+// As with save, an Id no row has answers 404
 Create(inputDto) -> SaveResult
 
 // PUT /{entities}/{id} - Full update
