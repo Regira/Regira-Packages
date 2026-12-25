@@ -68,7 +68,7 @@ All three are public fields, read only from the options passed to the `CsvManage
 - First row is always treated as the header.
 - Non-generic `CsvManager` reads each row into `Dictionary<string, object>`.
 - For typed `CsvManager<T>`, column names must match property names (or use CsvHelper `[Name]` attributes on the POCO).
-- A typed read throws at the first field it cannot convert (CsvHelper's `TypeConverterException`) and returns no rows. To report bad lines one by one, read with the non-generic `CsvManager`, whose values are all strings, and convert and validate each row yourself.
+- A typed read throws at the first field it cannot convert (CsvHelper's `TypeConverterException`) and returns no rows. To report bad lines one by one, read with the non-generic `CsvManager`, whose values are all strings, and convert and validate each row yourself. Construct it with `IgnoreBadData = true`: without it, one stray quote fails the whole read.
 - `WriteFile` returns `IMemoryFile` with `ContentType = "text/csv"`.
 - Both managers escape formulas by default (`EscapeFormulas`, above), so an export needs no prefix of its own; `EscapeFormulas = false` writes them raw.
 
