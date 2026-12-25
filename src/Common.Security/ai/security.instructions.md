@@ -1168,7 +1168,8 @@ override that counts in a store of its own makes sure its write is not lost the 
 lets parallel guesses through. Once the credential checks,
 `await CanSignIn(user)` applies the `SignIn.RequireConfirmed*` options, as `POST auth` does: refuse with
 `StatusCode(401, CreateFailedResponse(false) with { IsNotAllowed = true })` when it is `false`. On success,
-`return Ok(await CreateSuccessResponse((await claimsFactory.CreateAsync(user)).Claims, clientApp, user.Id));` (the
+`await userManager.ResetAccessFailedCountAsync(user)` (`CreateSuccessResponse` does not clear the failed-access count),
+then `return Ok(await CreateSuccessResponse((await claimsFactory.CreateAsync(user)).Claims, clientApp, user.Id));` (the
 three-argument overload, which also issues a refresh token when they are on); on failure,
 `Unauthorized(CreateFailedResponse(false))`, for a blocked account as well, unless the controller's `RevealsLockout` is
 `true` (then `CreateFailedResponse(true, await userManager.GetLockoutEndDateAsync(user))`). Allow it only for the roles
