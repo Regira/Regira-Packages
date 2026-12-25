@@ -1,0 +1,72 @@
+name: Docs site
+
+# Builds the GitHub Pages site (https://regira.github.io/Regira-Packages/) with the Jekyll build Pages uses for a
+# branch, and deploys it only for a release: `main` holds changes that are not on nuget.org yet.
+#
+#   - release.yml calls it with the tag of the newest release.
+#   - Actions -> Run workflow deploys the ref you give: a release tag, or a commit on a branch cut from one, for a
+#     docs fix that cannot wait for the next release. Start the run from `main`.
+#   - A push to `main` that touches the docs only builds, so a page Liquid cannot read shows up on the change that
+#     made it.
+#
+# Pages has to be set to "GitHub Actions" (Settings -> Pages -> Source).
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Tag or commit to deploy"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Release tag to deploy, e.g. v6.7.2, or a commit on a branch cut from one"
+        required: true
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - "**/*.md"
+      - "_includes/**"
+      - ".github/workflows/deploy-docs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # Without an input (a push) this is the pushed commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
+        with:
+          source: ./
+          destination: ./_site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: ${{ inputs.ref != '' }}
+        with:
+          path: ./_site
+
+  # The test is on the input, not on the event: a called workflow sees the event of its caller, which is `push` too
+  # when a release tag was pushed by hand.
+  deploy:
+    if: ${{ inputs.ref != '' }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    # Allow one deployment at a time; don't cancel one in progress.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

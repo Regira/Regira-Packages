@@ -1,9 +1,10 @@
 name: Release
 
-# Creates the git tag and the GitHub release page for a Regira Packages version.
+# Creates the git tag and the GitHub release page for a Regira Packages version, then deploys the docs site from
+# that tag (deploy-docs.yml).
 #
 # This workflow does NOT publish to nuget.org. Packages are packed and pushed by the release
-# tooling, which runs against `release/<version>` before the release PR is merged. By the time this workflow
+# tooling, which runs against `main` before the version is tagged. By the time this workflow
 # runs the versions are already live on nuget.org and immutable — the tag records which commit
 # on `main` they were built from, it is not the act of publishing.
 #
@@ -22,7 +23,7 @@ on:
         required: true
         type: string
       commit:
-        description: "Commit to tag. Defaults to the tip of main; set it only to backfill an older release."
+        description: "Commit to tag. Defaults to the tip of main; set it when main has moved on since the publish, or to backfill an older release."
         required: false
         type: string
       skip_nuget_check:
@@ -43,6 +44,9 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      latest: ${{ steps.notes.outputs.latest }}
     steps:
       # Full history: the ancestry guard has to reach main, and a backfill needs old commits.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (the v7 tag on 2026-12-19)
@@ -75,9 +79,8 @@ jobs:
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           echo "Releasing $VERSION from $COMMIT"
 
-      # The heading must already be dated. The Unreleased block is dated on the release branch before the merge,
-      # so an undated heading here means the release PR carried a stale changelog onto main and the
-      # release notes would come out empty.
+      # The heading must already be dated. The Unreleased block is dated on main after the publish, before the
+      # tag, so an undated heading here means that commit is missing and the release notes would come out empty.
       - name: Guard — CHANGELOG.md has a dated heading for this version
         env:
           VERSION: ${{ steps.resolve.outputs.version }}
@@ -93,7 +96,7 @@ jobs:
             exit 1
           fi
 
-      # A tag on a commit only the release branch holds is stranded when the release PR is squashed or rebased, taking
+      # A tag on a commit only another branch holds is stranded when that branch is squashed or deleted, taking
       # the release page's source with it. The npm tag is held to the same reasoning.
       - name: Guard — the commit is on main
         env:
@@ -102,7 +105,7 @@ jobs:
           set -euo pipefail
           git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
           if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
-            echo "::error::$COMMIT is not reachable from main — merge the release PR first. Tagging a commit of the release branch strands the tag when the PR is squashed or rebased." >&2
+            echo "::error::$COMMIT is not reachable from main — tag a commit on main. A fix released from a branch of its own is merged into main first, with a merge commit." >&2
             exit 1
           fi
 
@@ -181,3 +184,16 @@ jobs:
             gh release create "v$VERSION" --title "v$VERSION" --notes-file notes.md --latest="$LATEST" --verify-tag
             echo "Created release v$VERSION."
           fi
+
+  # The site describes the newest release, so a backfilled version leaves it alone. Called here because the tag
+  # above is pushed with GITHUB_TOKEN, which starts no other workflow.
+  docs:
+    needs: release
+    if: ${{ needs.release.outputs.latest == 'true' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-docs.yml
+    with:
+      ref: v${{ needs.release.outputs.version }}

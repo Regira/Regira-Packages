@@ -154,7 +154,7 @@ nuget.org** — never overwritten or reused.
 - **The tag and GitHub release come last, from this repo.** `.github/workflows/release.yml` tags a `main`
   commit and publishes the release page with notes from that version's `CHANGELOG.md` block. It publishes
   nothing to nuget.org, so it refuses a version the registry lacks, an undated changelog heading, and a
-  commit not on `main`.
+  commit not on `main`. It then deploys the docs site from that tag (`deploy-docs.yml`).
 
 ---
 
@@ -163,22 +163,21 @@ nuget.org** — never overwritten or reused.
 Commit or push only when the user explicitly asks. Leave finished work in the working tree and report
 what is ready — a review verdict ("ready to commit") or a checklist step is not that ask.
 
-- **Work collects on `release/<version>`**, the branch of the planned release (`release/6.8.0`). It is cut from `main`
-  when the previous release is out, and deleted once its own release is in `main`. While two are open, a change goes
-  into the oldest one it has to ship in, and that branch is merged into the newer one. The name never is `v<version>`:
-  the release tag has that name.
-- **One branch and one pull request per self-contained change, into the release branch.** Cut the branch from the latest
-  `origin/release/<version>` (`fix/…`, `feat/…`, `docs/…`) and put the tests, guide text and changelog bullet in the same PR.
-- **A direct commit to the release branch is possible but discouraged.** Keep it for a small edit that needs no review, such as
-  a line in this file or a typo in a guide. A change to package code gets a PR. Never push to `main` directly.
-- **The owner approves and merges.** Open the PR and stop there; merge only when the user names that PR. A PR into
-  the release branch is squashed, so each change is one commit that can be reverted.
-- **The release branch goes into `main` only for its release**, as one squashed PR, so `main` holds one commit per
-  release. The commit of each change stays on the release PR's page. A branch still open after that is rebased onto
-  the next release branch.
+- **Work collects on `main`**, which stays releasable: unfinished work stays on its own branch. A release is a tag on
+  `main`, so the code and the READMEs there can be ahead of nuget.org. The docs site is not: it is deployed from the
+  tag of the newest release.
+- **One branch and one pull request per self-contained change, into `main`.** Cut the branch from the latest
+  `origin/main` (`fix/…`, `feat/…`, `docs/…`) and put the tests, guide text and changelog bullet in the same PR.
+- **A direct commit to `main` is possible but discouraged.** Keep it for a small edit that needs no review, such as
+  a line in this file or a typo in a guide. A change to package code gets a PR. Never force-push `main`.
+- **The owner approves and merges.** Open the PR and stop there; merge only when the user names that PR. A PR is
+  squashed, so each change is one commit that can be reverted.
+- **A fix that cannot wait for what is on `main`** is released from a temporary `release/<version>` branch, cut from the
+  last tag. That branch is merged into `main` with a merge commit before the version is tagged: a squash would leave
+  the tagged commit off `main`, and the release workflow refuses it.
 - **Work in a worktree of your own** when another session may be using the checkout.
-- **Two PRs that both add a bullet under *Unreleased* conflict in `CHANGELOG.md`.** Merge `origin/release/<version>`
-  into the branch and keep both bullets.
+- **Two PRs that both add a bullet under *Unreleased* conflict in `CHANGELOG.md`.** Merge `origin/main` into the
+  branch and keep both bullets.
 
 ---
 

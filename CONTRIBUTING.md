@@ -10,7 +10,7 @@ Bug reports and feature requests go through [GitHub issues](https://github.com/R
 
 - **Welcome**: documentation fixes, small bug fixes with a test, broken-link/typo corrections.
 - **By arrangement**: new features or API changes — open an issue first so we can align before you invest time.
-- **Into the release branch**: cut your branch from the open `release/<version>` branch (the lowest version when there are two) and open the pull request against it. `main` only receives releases.
+- **Into `main`**: cut your branch from `main` and open the pull request against it. `main` can be ahead of the released packages; each release is a `v<version>` tag.
 
 By submitting a pull request you agree that your contribution is licensed under the repository's [Apache-2.0 license](LICENSE); contributions touching the commercially licensed packages (see [licensing.md](licensing.md)) are licensed to Regira bv for distribution under the [Regira Commercial License](legal/REGIRA-COMMERCIAL-LICENSE.md).
 
@@ -105,12 +105,15 @@ Two layers that never refer to each other: `ai/` for AI agents, `README.md` + `d
   `projects.json`. Mark a genuine fragment with a `<!-- no-compile -->` line directly above its fence,
   never in the info string: Kramdown (the Pages parser) only accepts a single-token info string, so
   ```` ```csharp no-compile ```` stops being a fence and swallows the prose after it.
-- **Liquid:** the Pages site is a legacy Jekyll build of `main` that runs Liquid over every `.md` file
+- **Liquid:** the Pages site is a Jekyll build that runs Liquid over every `.md` file
   before Kramdown, even inside backticks or a fence. A Liquid opener — two opening curly braces, or an
   opening curly brace followed by `%` — makes a template placeholder vanish, and an unknown tag fails the
   whole site build. A page that shows either wraps everything below its H1 in a `raw` block hidden in
   HTML comments — copy the second and the last line of `src/Common.Web/README.md`; this file cannot spell
   them out for the same reason. The H1 stays the file's first line (no BOM): Pages takes the title from it.
+- **Deployment:** `.github/workflows/deploy-docs.yml` deploys the site from the tag of the newest release, so a page
+  can describe a change before it ships. A push to `main` that touches a page only builds the site. A docs fix that
+  cannot wait is deployed by running that workflow with a commit cut from the release tag.
 - **Diagrams** are ```` ```mermaid ```` fences in a `docs/` page: github.com renders them natively and
   `_includes/head-custom.html` renders them on the Pages site. Keep them out of a README, whose fence nuget.org shows
   as source. In a label, type arguments in angle brackets read as HTML and vanish, so write `IEntityService`, not
