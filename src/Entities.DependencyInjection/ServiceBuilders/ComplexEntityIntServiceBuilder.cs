@@ -5,6 +5,7 @@ using Regira.Entities.Processing.Abstractions;
 using Regira.Entities.EFcore.QueryBuilders;
 using Regira.Entities.QueryBuilders.Abstractions;
 using Regira.Entities.EFcore.Services;
+using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
 using Regira.Entities.Reactors.Abstractions;
 using Regira.Entities.Services.Abstractions;
@@ -122,6 +123,14 @@ public class ComplexEntityIntServiceBuilder<TContext, TEntity, TSearchObject, TS
     public new ComplexEntityIntServiceBuilder<TContext, TEntity, TSearchObject, TSortBy, TIncludes> SortBy(Func<IQueryable<TEntity>, TSortBy?, IQueryable<TEntity>> sortByFunc)
     {
         base.SortBy(sortByFunc);
+        return this;
+    }
+
+    // Read behavior
+    /// <inheritdoc cref="ComplexEntityServiceBuilder{TContext,TEntity,TKey,TSearchObject,TSortBy,TIncludes}.SetReadBehavior(RefetchAfterSave,TIncludes)" />
+    public new ComplexEntityIntServiceBuilder<TContext, TEntity, TSearchObject, TSortBy, TIncludes> SetReadBehavior(RefetchAfterSave refetchAfterSave, TIncludes includes)
+    {
+        base.SetReadBehavior(refetchAfterSave, includes);
         return this;
     }
 

@@ -153,6 +153,10 @@ public abstract class AttachmentControllerBase(IEntityService<Attachment, int> s
         file.ToNamedFile().ToAttachment(item);
         await service.Save(item);
         var affected = await service.SaveChanges();
+        if (UnwrittenItems.IsLost(item, affected))
+        {
+            return NotFound();
+        }
         var savedModel = mapper.Map<AttachmentDto>(item);
         return this.SaveResult(savedModel, affected, false);
     }

@@ -10,7 +10,7 @@
 
 | Namespace | Types |
 |---|---|
-| `Regira.Entities.Models` | `SearchObject<>`, `EntitySortBy`, `EntityInputException<>`, `EntityForbiddenException`, `EntityNotFoundException`, `EntityConstraintException`, `EntityConcurrencyException`, `EntityIncludes`, `ArchivedFilter` *(`Excluded`/`Included`/`Only` — `ISearchObject.Archived`, bound from `?archived=`)* |
+| `Regira.Entities.Models` | `SearchObject<>`, `EntitySortBy`, `EntityInputException` *(the non-generic base: the one to `catch`)*, `EntityInputException<>`, `EntityForbiddenException`, `EntityNotFoundException`, `EntityConstraintException`, `EntityConcurrencyException`, `EntityIncludes`, `RefetchAfterSave`, `EntityReadOptions`, `EntityListOptions`, `ArchivedFilter` *(`Excluded`/`Included`/`Only` — `ISearchObject.Archived`, bound from `?archived=`)* |
 | `Regira.Entities.Models.Abstractions` | `IEntity<>`, `IEntityWithSerial`, `ISearchObject<>`, `IHasTimestamps`, `IHasCreated`, `IHasLastModified`, `IHasTitle`, `IHasNormalizedTitle`, `IHasDescription`, `IHasCode`, `IHasNormalizedContent`, `IHasLastNormalized`, `IArchivable`, `IHasConcurrencyToken`, `ISortable`, `IHasObjectId<>`, `IHasAggregateKey`, `IHasDefault<>`, `IHasParentEntity<>`, `IHasPassword`, `IHasEncryptedPassword`, `IHasSlug`, `IHasStartDate`, `IHasEndDate`, `IHasStartEndDate`, `IHasUri`, `IHasUserId` |
 
 ---
@@ -131,6 +131,8 @@
 |---|---|---|
 | `Regira.Entities.Mapping.Mapster` | `UseMapsterMapping()` | **Default** mapping provider |
 | `Regira.Entities.Mapping.AutoMapper` | `UseAutoMapper()` | Alternative mapping provider |
+| `Regira.Entities.DependencyInjection.Mapping` | `UseManualMapping()`, `AddMapping<>()`, `AddAfterMapper<>()`, `AfterMap<,>()` (on `EntityServiceCollectionOptions`) | `UseManualMapping()`: the app's own maps, no mapping package |
+| `Regira.Entities.Mapping` | `ToDto()` on `Attachment` and an attachment link, `ToEntity<TEntityAttachment>()` on `EntityAttachmentInputDto` | For an owner's hand-written maps |
 | `Regira.Entities.Mapping.Abstractions` | `IEntityMapper`, `IEntityAfterMapper<>`, `IEntityMapConfigurator`, `EntityAfterMapperBase<>`, `EntityAfterMapper<>` |  |
 | `Regira.Entities.Mapping.Models` | `EntityAttachmentDto`, `EntityAttachmentInputDto`, `AttachmentDto`, `AttachmentInputDto` — the `int`-keyed records the guides use — and their generic bases `EntityAttachmentDto<,,>`, `EntityAttachmentInputDto<,,>`, `AttachmentDto<>`, `AttachmentInputDto<>` | DTO records for mapping |
 | `Regira.Entities.Attachments.Mapping.Abstractions` | `IEntityAttachmentInput` (`int`-keyed), `IEntityAttachmentInput<,>`, `IEntityAttachmentInput<,,>` | Attachment input contracts |

@@ -11,7 +11,7 @@
 | `Entities.Web` | `Regira.Entities.Web` | ASP.NET Core Endpoints |
 | `Entities.DependencyInjection` | `Regira.Entities.DependencyInjection` | `UseEntities()` / `.For<>()` DI builder |
 | `Entities.Mapping.Mapster` | `Regira.Entities.Mapping.Mapster` | Mapster integration |
-| *`Entities.Mapping.AutoMapper`* | *`Regira.Entities.Mapping.AutoMapper`* | *AutoMapper integration (deprecated)* |
+| *`Entities.Mapping.AutoMapper`* | *`Regira.Entities.Mapping.AutoMapper`* | *AutoMapper integration, for an app that already uses AutoMapper* |
 | `Entities.Validation.FluentValidation` | `Regira.Entities.Validation.FluentValidation` | FluentValidation rules in the write pipeline (§Step 8 → Validators) |
 | `Entities.Mediator` | `Regira.Entities.Mediator` | The requests the endpoints send through `IEntitySender`, for any other caller too (brought by `Regira.Entities.Web`) |
 
@@ -211,12 +211,12 @@ The table below lists the optional steps; the required steps (1–6, 11–15) fo
 
 | Step | Default | Add it when |
 |---|---|---|
-| 7. Processors | Skip by default | You need to fill `[NotMapped]` or other derived values after fetching from the database |
+| 7. Processors | Skip by default | You need to fill `[NotMapped]` members after fetching from the database |
 | 8. Preppers & Validators | Skip by default | A **prepper**: you must compute totals/codes/FKs or manage child collections before the entity reaches EF Core. A **validator**: a write must be refused with a field-level 400 — a referenced row that must exist (a 400 instead of the database's 409), a status transition, a rule on delete |
 | 9. Primers & Reactors | Skip by default | A **primer**: you need EF Core interceptor behavior during `SaveChanges()` or transaction-aware stamping across modified entities. A **reactor**: a side effect must follow a committed change — mail, a background job, a follow-up workflow when a status changes |
-| 10. Mapping & AfterMappers | Skip extra mapping config by default | DTO enrichment needs an after-mapper (`UseMapping<…>().After(...)`; the entity's own DTO only — a value also shown where the DTO is nested is a `[NotMapped]` getter, Step 10), or a nested/child type whose shape differs from its entity needs a mapping rule (`UseMapsterMapping(config => …)`, Step 10) |
+| 10. Mapping & AfterMappers | Skip extra mapping config by default | DTO enrichment needs an after-mapper (`UseMapping<…>().After(...)`; the entity's own DTO only — a value also shown where the DTO is nested is a `[NotMapped]` getter, Step 10), or a nested/child type whose shape differs from its entity needs a mapping rule (`UseMapsterMapping(config => …)`, Step 10), or the app writes every map itself (`UseManualMapping()`, Step 10) |
 
-**Mnemonic:** Preppers run synchronously inside `Add()` / `Modify()` / `Save()`, *before* the change tracker — so computed values (totals, codes, FKs) are set the moment `await service.Add(item)` returns. Validators run right after the last prepper (and inside `Remove`), and refuse the write before the entity itself is tracked (its incoming `Related()` rows already are). Primers run later, in the `SaveChanges` interceptor, and can inspect every entity in the transaction. Reactors run last, once the transaction is committed.
+**Mnemonic:** Preppers run synchronously inside `Add()` / `Modify()` / `Save()`, *before* the change tracker — so computed values (totals, codes, FKs) are set the moment `await service.Add(item)` returns. Validators run right after the last prepper (and inside `Remove`), and refuse the write before the entity itself is tracked (its incoming `Related()` rows already are; a refusal takes them back). Primers run later, in the `SaveChanges` interceptor, and can inspect every entity in the transaction. Reactors run last, once the transaction is committed.
 
 ---
 
@@ -316,7 +316,7 @@ public record SearchObject<TKey> : ISearchObject<TKey>
   ✅ `if (includes?.HasFlag(OrderIncludes.Lines) == true) query = query.Include(x => x.Lines);`
   ❌ `if (includes == null || includes.Value.HasFlag(OrderIncludes.Lines))` — the `null` branch loads the collection on **every list row**, which is the heavy list this gating exists to prevent.
 
-- **A to-one shown on every list row loads unconditionally; a collection is flag-gated.** This is the whole includes decision, and it holds on **both** tiers — the simple/complex split changes only whether a client can opt in per request, never which navigations belong in which bucket. A flag on a to-one that every row renders is dead code (it always has to be on); an unconditional collection is a Cartesian row explosion waiting on Details.
+- **A to-one shown on every list row loads unconditionally; a collection is flag-gated.** This is the whole includes decision, and it holds on **both** tiers — the simple/complex split changes only whether a client can opt in per request, never which navigations belong in which bucket. A flag on a to-one that every row renders is dead code (it always has to be on); an unconditional collection is a Cartesian row explosion waiting on Details. One exception, on a complex entity: a to-one that a save's response must leave out is flag-gated too (§What a save answers with).
 
 - **Order (and further filter) *inside* an include** — EF Core's filtered include composes fine in the `Includes(...)` lambda: `.Include(x => x.Components!.OrderBy(c => c.SortOrder))` and `query.Include(x => x.Facets!.Where(f => f.IsPublic)).ThenInclude(f => f.Facet)`. **Archived children need no hand-written predicate**: the archived filter is an EF query filter, so it propagates into every `Include()` and archived rows stay out of nested collections by default ([`entities.patterns.md`](./entities.patterns.md) → Soft Delete).
 
@@ -412,6 +412,7 @@ public record SearchObject<TKey> : ISearchObject<TKey>
 > | Stamp the field even when a raw-`DbContext` writer creates the row (`Created`) | a **primer** — but it also *reverts* such a writer's updates (§Step 9) |
 > | Mint a sequential code that a refused create must not use up (it can still skip on a rollback; gapless numbers need a counter table) | a **primer**: the mint and preppers run before the validators, so a create they refuse has already used its number ([`entities.patterns.md`](./entities.patterns.md) → Server-generated sequential codes) |
 > | Only a gated domain action may set or change it (`Status` on approve) | a **prepper** that restores it unless a scoped trusted-writer flag is set — [`entities.patterns.md`](./entities.patterns.md) → Role-gated transitions (server-owned state) |
+> | The system itself writes it (a job, a webhook, a domain service), and no client may | `[ServerOwned]`, the field left off `TInputDto` (the attribute protects updates only), and the write on the `DbContext`: preppers do not run there, so nothing restores the stored value. A write through `IEntityService` is reverted, your own code's included |
 > | A counter a public action bumps (views, likes) | `[ServerOwned]`, so an edit keeps it, and the bump as one statement on the `DbContext`: `await db.Products.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.ViewCount, x => x.ViewCount + 1), token)` — atomic; no prepper, primer or reactor runs, so the concurrency token stays and an open edit is not made stale. Repeat the read's scope in the `Where` (global filters do not run on `db`). An edit writes every column, so a bump during one is lost: a count that must be exact goes on a row of its own |
 >
 > Owner-stamp from the claim, computed totals, and the primer form:
@@ -473,7 +474,7 @@ public record SearchObject<TKey> : ISearchObject<TKey>
 
 ### Step 7: Processors — `IEntityProcessor<TEntity, TIncludes>` (Optional)
 
-A processor fills values after a read — `[NotMapped]` fields, computed totals — by implementing
+A processor fills `[NotMapped]` members after a read (a computed total, a count) by implementing
 `IEntityProcessor<TEntity, TIncludes>` (`Regira.Entities.Processing.Abstractions`), or by deriving from
 `EntityProcessor<TEntity, TIncludes>` (`Regira.Entities.EFcore.Processing`), which takes the work as a delegate or
 as an override of its virtual `Process`.
@@ -481,7 +482,11 @@ There is no `EntityProcessorBase`.
 
 ⚠️ **A processor runs only in its OWN entity's read pipeline.** It is invoked on the materialized root result of that entity's `Details`/`List` — it never walks into navigation properties. So a `Session` row arriving nested inside `GET /events/1?includes=Sessions` is materialized by **Event**'s read service and never enters `IEntityProcessor<Session, …>`: its `[NotMapped]` values are `null` there, while the same row fetched from `/sessions` carries them. Don't render such a field as `0` on a nested row — check for `null` and show nothing, or fetch the child list separately.
 
-The same scoping applies to **after-mappers** (Step 10): `IEntityAfterMapper` is dispatched against the root source only, so a DTO produced inside another entity's projection does not get its after-mapper fields either.
+⚠️ **Never change a stored column in a processor** (a mask, a translation, a converted value). Processors also run on the rows a write reads: `PATCH` builds its input from one and `[ServerOwned]` restores from one, so the changed value is saved over the stored one, with a 200. Fill `[NotMapped]` members only.
+
+**Hiding a stored value** (a bank number, a token): leave the column out of every DTO. To show a mask, give it a member of its own, a `[NotMapped]` getter on the entity (`public string? IbanMask => Iban == null ? null : "****";`) and `IbanMask` on the DTO: it is mapped wherever the entity is, nested in another entity's response too. ⚠️ Do not put the column on the DTO and blank it in an after-mapper: that runs for the root only, so the nested DTO carries the real value. A `PUT` of what was read does not carry the column, so on the input DTO it would be cleared: keep it off, mark it `[ServerOwned]` (§Step 5), and set it from an action of its own through the `DbContext`. ⚠️ Global filters (tenant, owner) do not run on it: repeat their predicate in that action's query and answer 404 when no row matches, or a caller can overwrite another tenant's value.
+
+The scoping to its own entity applies to **after-mappers** (Step 10) too: `IEntityAfterMapper` is dispatched against the root source only, so a DTO produced inside another entity's projection does not get its after-mapper fields either.
 
 > **→ See:** [`entities.examples.md`](./entities.examples.md) — Category entity (CategoryProcessor) / Additional Patterns > Inline processor
 
@@ -571,7 +576,7 @@ A validator checks the entity a write is about to save or remove, and refuses th
 inside `Add` / `Modify` / `Save` after **every** prepper — the global ones and the `Related()` sync included,
 whatever the registration order — and inside `Remove`, where no prepper runs. Every validator in scope runs and
 adds to one list; when any error was added, the write service throws one `EntityInputException<TEntity>` of the
-entity it saves, before the entity itself is tracked (its incoming `Related()` rows already are), and the client gets
+entity it saves, before the entity itself is tracked (its incoming `Related()` rows already are; a refusal takes them back), and the client gets
 every error in one **400** (§Error Handling).
 Validators read and never write: `ctx.Item` is the instance that gets saved, so a value a validator sets is still
 written — changing the entity is a prepper's job. A capacity, quota or duplicate rule counts the pending rows of the same save too (the ⚠️ cap rule above).
@@ -622,9 +627,9 @@ options.AddValidator<TenantValidator>();   // global — an EntityValidatorBase<
   runs no validator and answers `null` (not found), so `Original` is never `null` on a `Modify`.
 - `Operation` — `EntityWriteOperation.Add`, `Modify` or `Remove`. A soft delete of an `IArchivable` is a `Remove`.
 - `AddError(key, message, args?)` — `key` is the property path (`CustomerId`, `Lines[0].Quantity`), `""` for the
-  entity as a whole; a key may carry several messages. `Errors` holds what every validator of this write added so
-  far, so a later one can skip an expensive check: no point querying for the customer when `CustomerId` already
-  failed.
+  entity as a whole; a key may carry several messages. `Errors` (`IReadOnlyList<EntityInputError>`) holds what every
+  validator of this write added so far, so a later one can skip an expensive check: no point querying for the customer
+  when `ctx.Errors.Any(e => e.Key == nameof(Order.CustomerId))`.
 
 **A refusal that is no input error answers 403 or 404.** `AddError` is a 400: the input is wrong and the client can
 fix it. A rule about *who* may write a row is no input error; throw `EntityForbiddenException` (403) for a row the
@@ -715,8 +720,10 @@ back what its preppers marked, every row the write started tracking: the rows a 
 deleted, and a row a prepper added with `dbContext.Add` or loaded with tracking, its edits with it. It also leaves the
 item itself untracked, even one the job loaded with tracking and edited. A prepper's plain edit to another row the scope
 already tracked stays, since EF notices it only at `SaveChanges()`: keep a prepper to the item and its own children, or
-make such an edit only once nothing after it can throw. A `Modify` whose stored row is not found runs its preppers and
-no validator, answers `null`, and takes nothing back: a prepper that throws there leaves what it marked. A refused
+make such an edit only once nothing after it can throw. A `Modify` whose stored row is not found runs no prepper and no
+validator, starts tracking nothing and answers `null`, so the rest of a batch still saves; an item the job itself loaded
+with tracking stays tracked: detach it, or its edits fail the `SaveChanges()` (a deleted row) or are saved after all (a
+row a global filter hides). A refused
 `Remove` is checked before anything is marked. A batch (a seeder, an import) can catch the `EntityInputException` of one
 item and go on with the next in the same scope.
 
@@ -901,6 +908,38 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
 - On **every** `SaveChanges()` — the `IEntityService` path and raw `DbContext` writers, sync and async alike.
   Wired by `UseDefaults()` (`DbContextWiring.Reactors`); à la carte, add that flag to `options.WireDbContext(...)` on
   the `UseEntities` options.
+- **Pause them for one call** — an import or a seeder that must not react sets a flag of the app's own, which
+  `CanReact` checks. Make it an `AsyncLocal`: a singleton or static flag is shared by every request, so an import
+  would silence the reactions to everyone else's saves too. Keep it set until the commit, since reactors run there.
+  `Pause()` is not async and is called in the method that saves: a value set inside an awaited helper is lost when
+  that helper returns. Work started inside the pause and not awaited there (`Task.Run`) keeps it after the block ends,
+  so wrap the save, not code that starts background work.
+
+<!-- no-compile -->
+```csharp
+public static class Reactions
+{
+    private static readonly AsyncLocal<bool> Off = new();
+    public static bool Paused => Off.Value;
+    public static IDisposable Pause()
+    {
+        var before = Off.Value;
+        Off.Value = true;
+        return new Restore(before);
+    }
+    private sealed class Restore(bool before) : IDisposable
+    {
+        public void Dispose() => Off.Value = before;
+    }
+}
+
+// in the reactor
+public override bool CanReact(IEntityChange<Order> change) => !Reactions.Paused && change.ChangedTo(x => x.Status, OrderStatus.Shipped);
+
+// in the import or the seeder
+using (Reactions.Pause())
+    await orders.SaveChanges();
+```
 
 > **→ See:** [`entities.examples.md`](./entities.examples.md) — Additional Patterns > Reactors
 
@@ -912,7 +951,7 @@ e.ReactMany(change => change.ChangedTo(x => x.Status, OrderStatus.Shipped), (cha
   - `.After(...)` — enrich the output DTO after `Entity→DTO` mapping (computed properties, URLs)
   - `.AfterInput(...)` — modify the entity after `InputDto→Entity` mapping
   - `.After<TAfterMapper>()` — separate class when DI is needed; `options.AddAfterMapper<T>()` registers a global one. The class-based overload returns the **untyped** builder (drops `TDto`/`TInputDto`), so `.AfterInput(...)` no longer compiles after it (CS1061) — chain the typed `.After(...)`/`.AfterInput(...)` inline when you need both (e.g. a renamed DTO collection — see [`entities.patterns.md`](./entities.patterns.md) — Renamed DTO property)
-- **`AddMapping<TSource, TTarget>()`** — registers one more (usually nested/child) type pair with the mapping engine, **without a member rule**. AutoMapper needs it for every nested pair (each call is a `CreateMap`). With Mapster the pair maps by convention either way: the call only makes it explicit, which `RequireExplicitMapping` asks for and `Compile()` checks at startup, and it **does not change** what the pair maps to. It is **not** required to project nested related collections.
+- **`AddMapping<TSource, TTarget>()`** — registers one more (usually nested/child) type pair with the mapping engine, **without a member rule**. AutoMapper needs it for every nested pair without a rule (each call is a `CreateMap`). With Mapster the pair maps by convention either way: the call only makes it explicit, which `RequireExplicitMapping` asks for and `Compile()` checks at startup, and it **does not change** what the pair maps to. It is **not** required to project nested related collections.
 - **A child type whose shape differs from its entity** (a renamed or computed member) needs a **rule** in the engine's own configuration. The rule applies wherever the pair is mapped, nested inside another DTO included, where an after-mapper runs for the read root only:
 
 <!-- no-compile -->
@@ -921,6 +960,123 @@ options.UseMapsterMapping(config => config.ForType<OrderLine, OrderLineDto>()
     .Map(dto => dto.Qty, line => line.Quantity));
 // AutoMapper: options.UseAutoMapper((sp, cfg) => cfg.CreateMap<OrderLine, OrderLineDto>()
 //     .ForMember(dto => dto.Qty, o => o.MapFrom(line => line.Quantity)));
+```
+
+  ⚠️ **AutoMapper:** a pair with a rule gets no `UseMapping`/`AddMapping`. That call is a later, plain `CreateMap` of the same pair, which replaces the rule without an error. The input pair of a skipped `UseMapping` then goes in the callback too, and mapped endpoints (`MapEntityEndpoints`) need the entity's DTOs declared with `e.Endpoints(o => o.UseDtos<TDto, TInputDto>())`: with neither `UseMapping` nor `UseDtos`, mapping them throws.
+
+#### Hand-written maps, without a mapping library
+
+`options.UseManualMapping()` (`using Regira.Entities.DependencyInjection.Mapping;`, no extra package) maps with the app's own code only. Choose it when the app wants every mapping explicit in the entity configuration, or wants compile-time generated maps; otherwise keep Mapster. It is one mapper for the whole app: nothing maps by convention, so **every** entity with DTOs passes its maps.
+
+```csharp
+using Regira.Entities.DependencyInjection.Extensions;
+using Regira.Entities.DependencyInjection.Mapping;
+
+public class Order : IEntity<int>
+{
+    public int Id { get; set; }
+    public string? Title { get; set; }
+    public ICollection<OrderLine>? Lines { get; set; }
+}
+public class OrderLine : IEntity<int>
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public int Quantity { get; set; }
+}
+
+public record OrderLineDto(int Id, int Quantity);
+public record OrderDto(int Id, string? Name, IReadOnlyList<OrderLineDto>? Lines);
+public record OrderInputDto(int Id, string? Name, IReadOnlyList<OrderLineDto>? Lines);
+
+public static class OrderMaps
+{
+    public static OrderDto ToDto(Order order)
+        => new(order.Id, order.Title, order.Lines?.Select(ToDto).ToList());
+    public static OrderLineDto ToDto(OrderLine line)
+        => new(line.Id, line.Quantity);
+
+    // a new entity: set the Id and every member the input carries
+    public static Order ToEntity(OrderInputDto input) => new()
+    {
+        Id = input.Id,
+        Title = input.Name,
+        Lines = input.Lines?.Select(l => new OrderLine { Id = l.Id, Quantity = l.Quantity }).ToList()
+    };
+
+    // what a PATCH merges into; needed here because Name is called Title on the entity
+    public static OrderInputDto ToInput(Order order)
+        => new(order.Id, order.Title, order.Lines?.Select(ToDto).ToList());
+}
+
+public class ShopContext(DbContextOptions<ShopContext> options) : DbContext(options)
+{
+    public DbSet<Order> Orders => Set<Order>();
+}
+
+public static class OrderRegistration
+{
+    public static IServiceCollection AddOrders(this IServiceCollection services)
+    {
+        services
+            .UseEntities<ShopContext>(o =>
+            {
+                o.UseDefaults();
+                o.UseManualMapping();
+            })
+            .For<Order>(e =>
+            {
+                e.UseMapping<OrderDto, OrderInputDto>(OrderMaps.ToDto, OrderMaps.ToEntity, OrderMaps.ToInput);
+                e.Related(x => x.Lines);
+            });
+        return services;
+    }
+}
+```
+
+- **Nested DTOs are written out in the entity's own map**; no `AddMapping` for them. Lists map item by item; a map for an entity also serves its derived types.
+- ⚠️ **`toEntity` sets `Id` and every member the input carries.** A forgotten member is saved as its default on every `PUT` and `PATCH` (unless `[ServerOwned]`), and a forgotten `Id` makes `POST /save` insert. The compiler reports neither.
+- **`toInput`** (third argument, optional) is what a `PATCH` merges into. Pass it when an input member has another name than its entity member: without it that member is cleared by a `PATCH` that leaves it out (a related collection is not: `null` reads as "not sent"). ⚠️ Set every other member in it: one `toInput` forgets is cleared by each `PATCH` that leaves it out, and passing `toInput` turns the startup warning off for the entity. The row it receives is read with no includes flag, so build a reference from its foreign key (`order.CustomerId`), not from the navigation.
+- **Attachments:** the default DTOs of `int`-keyed attachments are mapped by the library, `Uri` included; a link with another key type needs maps of the app's own. In an owner's map use `a.ToDto()` and `i.ToEntity<OrderAttachment>()` (`using Regira.Entities.Mapping;`). App-specific attachment DTOs: `a.UseMapping<TDto, TInputDto>(toDto, toEntity)` on the attachment builder.
+- `.After(...)` / `.AfterInput(...)` chain as with an engine. `e.AddMapping<TSource, TTarget>(map)` serves a pair the app maps through `IEntityMapper` itself; `Map(source, target)` onto an existing object throws `NotSupportedException`.
+- Passing a map without `UseManualMapping()` throws at registration. A DTO pair without a map is a startup-validation **error**, and so is a mapping engine registered after `UseManualMapping()` (the last mapper runs for every entity, so the maps never would). An `IEntityMapper` that decorates the manual one by replacing its registration turns both checks off.
+
+**Generated maps (Mapperly):** add `Riok.Mapperly` to the project holding the mapper and pass its static methods. It warns at build time for each unmapped member (RMG012, RMG020), the check hand-written maps lack:
+
+```csharp
+using Riok.Mapperly.Abstractions;
+
+public class Category : IEntity<int>
+{
+    public int Id { get; set; }
+    public string? Title { get; set; }
+}
+public class CategoryDto
+{
+    public int Id { get; set; }
+    public string? Name { get; set; }
+}
+public class CategoryInputDto
+{
+    public int Id { get; set; }
+    public string? Name { get; set; }
+}
+
+[Mapper]
+public static partial class CategoryMapper
+{
+    [MapProperty(nameof(Category.Title), nameof(CategoryDto.Name))]
+    public static partial CategoryDto ToDto(Category category);
+    [MapProperty(nameof(CategoryInputDto.Name), nameof(Category.Title))]
+    public static partial Category ToEntity(CategoryInputDto input);
+    [MapProperty(nameof(Category.Title), nameof(CategoryInputDto.Name))]
+    public static partial CategoryInputDto ToInput(Category category);
+}
+```
+
+<!-- no-compile -->
+```csharp
+e.UseMapping<CategoryDto, CategoryInputDto>(CategoryMapper.ToDto, CategoryMapper.ToEntity, CategoryMapper.ToInput);
 ```
 
 > ⚠️ **An after-mapper runs for the read root only** (§Step 7): the same DTO nested inside another entity's projection is mapped without it. So a computed field that must also appear on, say, a `PersonCoreDto` carried by every `TicketDto` cannot come from an after-mapper — put it on the entity as a `[NotMapped]` getter and let Mapster project it. The failure is silent in the worst way: the field populates on `/people` and is blank on every ticket row, board card and comment, and nothing — compiler, DI validation, or a single-page smoke test — reports it.
@@ -1056,7 +1212,7 @@ IEntityService<Order, int, OrderSearchObject, OrderSortBy, OrderIncludes>       
 | `POST` | `/list` | List (body, batch) | **Complex only** ¹ |
 | `POST` | `/search` | Search (body, batch) | **Complex only** ¹ |
 | `POST` | `/save` | Save (upsert) | All |
-| `POST` | `/` | Create — by default the same upsert as `/save`: a body carrying a stored `Id` updates that row ³ | All |
+| `POST` | `/` | Create — by default the same upsert as `/save`: a body carrying a stored `Id` updates that row, and one carrying an `Id` no row has answers 404 ³ | All |
 | `PUT` | `/{id}` | Modify — full update, all fields required | All |
 | `PATCH` | `/{id}` | Patch — partial update (JSON Merge Patch, RFC 7386) | All |
 | `DELETE` | `/{id}` | Delete — ⚠️ **soft-delete on `IArchivable`** ² | All |
@@ -1073,7 +1229,7 @@ or an `[Authorize(Policy = …)]` on the overridden controller action.
 
 > **Response envelope.** Responses are wrapped, not bare DTOs: Details → `{ "item": {…} }`; List → `{ "items": [...] }`; Search → `{ "items": [...], "count": N }` (each also carries `duration` in ms). Unwrap `item`/`items` client-side.
 
-> **PATCH vs PUT:** Use `PUT` when the client has the full entity. Use `PATCH` when only a subset of fields should change. The PATCH implementation deserializes the incoming JSON Merge Patch into `TInputDto`, so only fields declared on the input model can be modified. `TInputDto` property names must match `TEntity` property names (camelCase in JSON, PascalCase in C#, which is the STJ default). Related collections absent from the body are left intact while the entity declares them uninitialized (Step 1) and the merge base leaves them out: the entity is read with no includes flag, so a collection `Includes()` loads on every read is part of the merge base, and a PATCH saves it again through the child input DTO — a child column that DTO leaves out, and not `[ServerOwned]`, is cleared. Gate such an include behind a flag (`includes?.HasFlag(…) == true`), or keep every child column on the child input DTO or `[ServerOwned]`. A scalar field **declared on `TInputDto`** but omitted from a PATCH body is preserved too — Merge Patch writes only the keys you send. The merge is one level deep: a nested object in the body replaces the stored one whole, so a field it leaves out is cleared, not kept — send the whole object. The merged input is validated against `TInputDto`'s DataAnnotations first: a failure answers the 400 of a validator's refusal, `errorDetails` included (§Error Handling). A body that is no JSON object answers that 400 too, under the empty key — on a controller also a body that is not JSON at all. The trap is the opposite case: a field the DTO **never declares** maps as `null`/default on every PATCH *and* PUT — see ⚠️ below.
+> **PATCH vs PUT:** Use `PUT` when the client has the full entity. Use `PATCH` when only a subset of fields should change. The PATCH implementation deserializes the incoming JSON Merge Patch into `TInputDto`, so only fields declared on the input model can be modified. `TInputDto` property names must match `TEntity` property names (camelCase in JSON, PascalCase in C#, which is the STJ default): the merge does not run the mapper, so a renamed member (`Name` ↔ `Title`) is **cleared** by a `PATCH` that leaves it out, whatever rule maps it (a renamed related collection is not: it reads as "not sent"); under `UseManualMapping()` a `toInput` map lifts this (Step 10). Related collections absent from the body are left intact while the entity declares them uninitialized (Step 1) and the merge base leaves them out: the entity is read with no includes flag, so a collection `Includes()` loads on every read is part of the merge base, and a PATCH saves it again through the child input DTO — a child column that DTO leaves out, and not `[ServerOwned]`, is cleared. Gate such an include behind a flag (`includes?.HasFlag(…) == true`), or keep every child column on the child input DTO or `[ServerOwned]`. A scalar field **declared on `TInputDto`** but omitted from a PATCH body is preserved too — Merge Patch writes only the keys you send. The merge is one level deep: a nested object in the body replaces the stored one whole, so a field it leaves out is cleared, not kept — send the whole object. The merged input is validated against `TInputDto`'s DataAnnotations first: a failure answers the 400 of a validator's refusal, `errorDetails` included (§Error Handling). A body that is no JSON object answers that 400 too, under the empty key — on a controller also a body that is not JSON at all. The trap is the opposite case: a field the DTO **never declares** maps as `null`/default on every PATCH *and* PUT — see ⚠️ below.
 
 > **⚠️ A field absent from `TInputDto` maps as `null`/default on PATCH *and* PUT.** Server-owned/immutable
 > values (`OwnerId` FKs, generated codes, computed totals) silently reset — a `[Required]` column 500s, a
@@ -1134,12 +1290,12 @@ Rows scoped to a user/tenant, or endpoints gated by role? One more check applies
 > **Three traps:** name the token — `List(null, token: token)` — or it binds as the *search object* and filters nothing; `SaveChanges()` clears the change tracker (saved entities detach); `e.Related()` owned/join rows have no service of their own.
 
 - **Seed between `builder.Build()` and `app.Run()`.** `app.Run()` blocks until shutdown, so seeding code placed after it never executes — and the app looks empty with no error anywhere.
-- **Reactors fire for seeded rows too** — every committed save runs them, so a reactor that mails on create mails every seeded row. There is no built-in switch: a singleton flag the seeder sets around its waves, checked in the reactor's `CanReact` (`change => !seeding.IsRunning && …`), keeps the side effects out. A job and a seeder run outside a request, in the host's culture; a reactor runs in the culture of whatever saved — the request's for an API save, the host's during seeding. Set `CultureInfo.DefaultThreadCurrentCulture` at startup, or pass a culture to `ToString`, when they format dates or numbers (HTML for a PDF or a mail included).
+- **Reactors fire for seeded rows too** — every committed save runs them, so a reactor that mails on create mails every seeded row. There is no built-in switch: pause them around the seeder's `SaveChanges()`, as *Pause them for one call* (§Reactors) shows. A job and a seeder run outside a request, in the host's culture; a reactor runs in the culture of whatever saved — the request's for an API save, the host's during seeding. Set `CultureInfo.DefaultThreadCurrentCulture` at startup, or pass a culture to `ToString`, when they format dates or numbers (HTML for a PDF or a mail included).
 - Every `.For<>()` registers `IEntityService<TEntity, TKey>` — resolve that shape (e.g. `IEntityService<Product, int>`) in a scope for seeding/jobs, whatever the builder overload.
 - A job that wants one endpoint's answer — DTO in, re-read DTO out — sends that endpoint's request instead: [`entities.patterns.md`](./entities.patterns.md) → *Entity operations outside a controller*.
 - On that universal interface, `List`/`Count` take `object? so` **first** — a positionally-passed `CancellationToken` binds as the *search object* and silently filters nothing. Name the token: `List(null, token: token)`.
 - It does **not** auto-persist — call `await service.SaveChanges()` yourself.
-- Bulk: loop `await service.Add(item)` (⚠️ **preppers run per item**, so a DB-touching prepper makes the loop N+1 — batch its lookups), then `SaveChanges()` **once** — see [`entities.patterns.md`](./entities.patterns.md) → Bulk insert / update. Standard EF auto-increment rules apply, so flush a parent batch before assigning `child.ParentId = parent.Id`.
+- Bulk: loop `await service.Add(item)` (⚠️ **preppers and validators run per item**, so one that queries makes the loop N+1 — load its lookups once, through a scoped service), then `SaveChanges()` **once** — see [`entities.patterns.md`](./entities.patterns.md) → Bulk insert / update. Standard EF auto-increment rules apply, so flush a parent batch before assigning `child.ParentId = parent.Id`.
 - This `SaveChanges()` **clears the change tracker** (unlike stock EF Core) — saved entities detach. To touch an earlier wave again, re-`Modify()` it first.
 - ⚠️ **Re-read that earlier wave detached and without navigations** — `db.Invoices.AsNoTracking().ToListAsync()`, then `Modify` each. **`Details(id)` is the wrong reader here:** it applies every registered `Includes(...)`, so each row arrives carrying its own copy of a shared principal. The write reduces an undeclared reference to its key, but a copy reached through a `[WriteNested]` navigation is attached, and the second one throws *"The instance of entity type 'X' cannot be tracked because another instance with the same key value is already being tracked."* This is the natural last wave of any seed that has a derived aggregate to settle (§ Aggregates over a non-owned child collection), so it is where the crash lands.
 - **Reference earlier waves by foreign key, not by navigation object.** Those rows are detached once the tracker clears: the write reduces `item.Shopper = shopper` to its key, but through a `[WriteNested]` navigation it re-adds that instance as a *new* graph member and the wave dies on `UNIQUE constraint failed: Shoppers.Id`. Read the keys you need (`.AsNoTracking()`, select the id) and assign `item.ShopperId = id`. Reserve navigation objects for children genuinely created in the same wave.
@@ -1197,7 +1353,7 @@ derives from — so write one class per shape the app registers:
 |---|---|
 | `For<TEntity>()` (int key) | `EntityRepository<TEntity>`, or the 2-parameter class closed over `int` plus `IEntityRepository<TEntity>` (below) |
 | `For<TEntity, TKey>()` | `EntityRepository<TEntity, TKey>` |
-| `For<TEntity, TKey, TSearchObject>()`, `WithAttachments()` | `EntityRepository<TEntity, TKey, TSearchObject>` |
+| `For<TEntity, TKey, TSearchObject>()`, `WithAttachments()`, the link of each `HasAttachments()` | `EntityRepository<TEntity, TKey, TSearchObject>` |
 | `For<TEntity, TSearchObject, TSortBy, TIncludes>()` | `EntityRepository<TEntity, TSearchObject, TSortBy, TIncludes>` |
 | `For<TEntity, TKey, TSearchObject, TSortBy, TIncludes>()` | `EntityRepository<TEntity, TKey, TSearchObject, TSortBy, TIncludes>` |
 
@@ -1516,6 +1672,14 @@ in the Development environment by default. It catches, with actionable messages:
   only sets a foreign key or is refused (Step 5). Declare an output and an input DTO; a prototype or an internal tool that means it silences
   the warning with `UseEntities(o => o.ConfigureValidation(v => v.AllowEntityAsDto = true))`. Production never shows it,
   so check an existing app's controllers.
+- **Input member a `PATCH` clears** (warning) — a member of the input DTO that the entity does not have by that name, or
+  hides with `[JsonIgnore]`, on a surface that serves `PATCH`. A patch that leaves it out clears what it maps to. Give it
+  the entity member's name, pass `toInput` under `UseManualMapping()` (Step 10), or exclude `PATCH` from the mapped
+  endpoints. Collections of objects are not judged. A renamed reference (`Client` ↔ `Customer`) clears the foreign key too,
+  unless the input also carries that key by the entity's name. It can be ignored for a member that maps to nothing stored.
+- **DTO pair without a map** (error) — under `UseManualMapping()`, a pair of a `UseMapping` call, an entity or
+  attachment controller or a mapped endpoint that no map was passed for (Step 10).
+- **Maps that never run** (error) — a mapping engine registered after `UseManualMapping()` maps every entity instead.
 - **No id filter** (warning) — entities that no `FilterIdsQueryBuilder` applies to (no `UseDefaults()` or
   `AddDefaultGlobalQueryFilters()`; `AddDefaultGlobalQueryFilters<TKey>()` for another key type), so a route by id
   fails for them whenever more than the requested row is in scope, and takes the only row in scope for a `string` key
@@ -1653,6 +1817,7 @@ every search returns empty, at HTTP 200, with no error and no warning.
 public class Category : IEntity<int>, IHasNormalizedContent
 {
     public string Title { get; set; } = null!;
+    [MaxLength(512)]
     public string? Description { get; set; }
 
     [MaxLength(1024), Normalized(SourceProperties = [nameof(Title), nameof(Description)])]
@@ -1739,9 +1904,15 @@ options.AddGlobalFilterQueryBuilder<FilterHasNormalizedContentQueryBuilder>();
 > The global normalized-content filter already AND-s a `Q` predicate for every `IHasNormalizedContent`
 > entity, so a *second*, custom `Q` filter is AND-ed on top of it and silently narrows (or empties) the
 > result. The idiomatic fix is to make the parent's `NormalizedContent` already contain the searchable text
-> from the related entities — register a custom `EntityNormalizer` (or use
-> `[Normalized(SourceProperties = [...])]`) that includes those properties — so the single global filter
-> covers everything.
+> from the related entities — register a custom normalizer (`e.AddNormalizer<T>()`) that adds it — so the single
+> global filter covers everything. `[Normalized(SourceProperties = [...])]` cannot: it reads the entity's own
+> properties, not a related entity's.
+> - **⚠️ What a normalizer can read:** it runs inside the save, after the write reduced the references it does not
+>   save. `item.Customer` is `null` or holds only its key, also on an item loaded with its includes; a collection the
+>   save left out is `null`. The text is then missing and nothing reports it. Read it by the foreign key through the
+>   injected `DbContext`, once per save in `HandleNormalizeMany`, and with `AsNoTracking()`: a tracking query can
+>   return the key-only object instead of the stored row. Worked example:
+>   [`entities.examples.md`](./entities.examples.md) — Order + OrderLine entities.
 > - **Keep it fresh:** `NormalizedContent` is computed when the parent is saved, so re-normalize the parent
 >   whenever the related data it embeds changes (e.g. via a prepper/primer, or by re-saving the parent).
 > - **⚠️ Same-save timing:** if the normalizer queries related rows from the database, standard EF rules
@@ -1779,6 +1950,10 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
    **One subclass per owner entity** — the class *is* the join table, and its constructor pins a single
    `ObjectType`, so a second owner needs its own subclass, `DbSet`, controller (unless its endpoints are mapped, step 4)
    and registration. The startup line counts it as one more simple registration per owner, simple even when the owner is complex.
+   Two kinds of files on one owner (a photo beside documents) share this one link type: tell them apart by a flag on the
+   link or a reserved folder in `FileName` (`photo/…`, which the name of a replacing file must carry again:
+   `PUT {objectId}/files/{id}` takes the new file's name), and validate per kind, so a one-photo rule counts the photos only
+   ([`entities.patterns.md`](./entities.patterns.md) → *Mark one child as the primary / featured one*).
 2. Implement `IHasAttachments` and `IHasAttachments<TAttachment>` on the owning entity. The typed collection
    is the ordinary property; the **non-generic** one takes the explicit implementation, casting both ways.
    Both interfaces also require `HasAttachment` — a flag, not a column (on an entity that already maps it, the
@@ -1807,7 +1982,7 @@ DbContext options; without `UseDefaults()`, select `e.WireDbContext(DbContextWir
    modelBuilder.Entity<ProductAttachment>().HasOne(x => x.Attachment).WithMany().HasForeignKey(x => x.AttachmentId);
    modelBuilder.Entity<Product>().HasMany(x => x.Attachments).WithOne().HasForeignKey(x => x.ObjectId).HasPrincipalKey(x => x.Id);
    ```
-6. Register **two** things: `.WithAttachments(_ => new BinaryFileService(...))` for the shared `Attachment` entity + file store + bytes→file primer + `AttachmentFileReactor` (removes a replaced or deleted attachment's file after the commit), **and** `.For<Product>(e => e.HasAttachments<AppDbContext, Product, ProductAttachment>(x => x.Attachments))` for the typed per-owner services + link prepper + DTO mapping. `HasAttachments` is an extension on the **base** `EntityServiceBuilder`, so it chains on every `For<>()` tier — a complex owner registers it exactly like the simple one shown here. The bytes `Details` loads are the stored file, not new content, so saving a rename or another metadata edit leaves the file where it is; bytes or a stream set in their place replace it, stored under the file name's extension. Call `WithAttachments` once per attachment type: a second call for the same type, from another context, replaces the first one's file store and adds a file reactor that reads the other database. **Files follow the rows** — a replaced or deleted attachment's file is removed after the commit, by `AttachmentFileReactor`, once the attachment's own row no longer names it. A save that fails, a rollback — to a savepoint too — and a context without the reactor wiring leave a file no row names; an app that needs a clean store sweeps it against the stored `Path` values:
+6. Register **two** things: `.WithAttachments(_ => new BinaryFileService(...))` for the shared `Attachment` entity + file store + bytes→file primer + `AttachmentFileReactor` (removes a replaced or deleted attachment's file after the commit), **and** `.For<Product>(e => e.HasAttachments<AppDbContext, Product, ProductAttachment>(x => x.Attachments))` for the typed per-owner services + link prepper + DTO mapping. `HasAttachments` is an extension on the **base** `EntityServiceBuilder`, so every `For<>()` tier has it — a complex owner registers it exactly like the simple one shown here. It returns the **link's** builder, not the owner's: give it a statement of its own, or put it last in a chain. The bytes `Details` loads are the stored file, not new content, so saving a rename or another metadata edit leaves the file where it is; bytes or a stream set in their place replace it, stored under the file name's extension. Call `WithAttachments` once per attachment type: a second call for the same type, from another context, replaces the first one's file store and adds a file reactor that reads the other database. **Files follow the rows** — a replaced or deleted attachment's file is removed after the commit, by `AttachmentFileReactor`, once the attachment's own row no longer names it. A save that fails, a rollback — to a savepoint too — and a context without the reactor wiring leave a file no row names; an app that needs a clean store sweeps it against the stored `Path` values:
    - New bytes go under a key of their own, so a refused save or a rolled-back transaction leaves the stored file as it was.
    - A failed save leaves the file it wrote; the attachment keeps naming it, so a retry of the same instance saves that file instead of writing another.
    - The reactor reads the attachment's row by key, past query filters, before it removes a file: a save an interceptor suppressed, or one a rollback to a savepoint undid, keeps the file the row still names. Only that row is read, so two attachment rows naming one path (one added with another's `Path` and no content of its own) share a file that deleting either removes.
@@ -2094,7 +2269,7 @@ Ready-to-copy **feature slices** (complete models + DbContext config + registrat
 
 - **Contact data & addresses** — phone/email rows and address lists as owned collections on any entity; interface + abstract base per shape, thin per-owner subclasses, folded into the owner's `Q`.
 - **Stakeholders** — parties (person/organization TPH) with contact data, addresses and typed party-to-party relations; polymorphic DTOs; optional user-account link. Includes *When you don't need the full party model* — child collections on an existing entity, or one flat `Contact` table.
-- **EntityLabels** — free-form label/tag rows on any entity (per-owner subclass tables), searchable via the owner's `Q`.
+- **EntityLabels** — free-form title/value labels on any entity (per-owner subclass tables), searchable via the owner's `Q`. Tags shared between rows and filtered on are a `Tag` entity with a join (*Many-to-Many Relations*).
 - **Multi-tenancy** — `IHasTenantId` marker + one global filter (scope every read) + one primer (stamp every write); tenant claim in the JWT.
 - **Recursive entities** — whole-subtree filters (`AncestorId`/`OffspringId`) via mapped recursive-CTE table-valued functions, plus tree endpoints with `Regira.TreeList`.
 - **Identity users as entities** — a custom `IEntityRepository` over `UserManager<TUser>` so users get the standard entity endpoints.
@@ -2148,7 +2323,7 @@ verbatim; everything around them is the wrapper:
 
 // GET /api/products/7/attachments — a List endpoint, so no "count"; the file metadata is NESTED
 { "items": [ { "id": 5, "objectId": 7, "attachmentId": 91, "objectType": "Product", "sortOrder": 0,
-               "uri": "https://localhost:5001/api/products/7/files/manual.pdf",
+               "uri": "https://localhost:5001/api/products/7/files/manual.pdf?inline=true",
                "attachment": { "id": 91, "fileName": "manual.pdf", "contentType": "application/pdf",
                                "length": 20481, "created": "2026-08-13T09:12:44Z" } } ],
   "duration": 4 }
@@ -2164,6 +2339,29 @@ missing key as "this entity has no such field".
 off a nested `StatusCoreDto` gets `undefined`, with no error — and on the front end `fromPool` rehydrates it
 into the real model *class*, so it looks right in a debugger. Widen the nested DTO, or load that entity's
 own endpoint.
+
+### What a save answers with
+
+After a save, `POST`, `PUT`, `PATCH` and `POST save` read the row again through the entity service's `Details(id)` and answer what `GET /{id}` would, except for what a `DetailsQuery` handler of the app's own adds: the re-read does not run it ([`entities.patterns.md`](./entities.patterns.md) → *Replacing one operation for one entity*). Keep that default unless the re-read loads heavy related data the client does not use after a save. `e.SetReadBehavior(...)` changes it for one entity, `o.RefetchAfterSave` in `UseEntities()` for all:
+
+| Setting | The response |
+|---|---|
+| `RefetchAfterSave.Always` (default) | the row, re-read with every include |
+| `Always` with includes, complex `For<…, TSortBy, TIncludes>()` only | the row, re-read with the named includes |
+| `WhenProcessorsRegistered` | as `Always` when the entity has a processor, otherwise as `Never` |
+| `Never` | the saved input, mapped to the DTO |
+
+<!-- no-compile -->
+```csharp
+// using Regira.Entities.Models;   ← RefetchAfterSave
+// a form that edits the lines: the response leaves out the order's long event history
+e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines | OrderIncludes.LineProducts);
+```
+
+- **Named includes** are loaded on top of what `Includes(...)` loads without a flag, and the processors receive those flags. `0` re-reads the row without flagged includes. So a relation the response must leave out is flag-gated in `Includes(...)`, a to-one too (the exception to §Step 4's rule), and list rows that show it ask for it: `?includes=Customer`, in a `regira` SPA `baseQueryParams: { includes: ["Customer"] }`. A navigation left out is absent from the response, not empty: the client must not store it as "none", and calls `GET /{id}` when it needs the rest. A `regira` SPA form takes the response as its item, so it loses that navigation unless the slice's service keeps it: `regira_modules.vue.entities` → `entities.signatures` → *A save whose answer leaves relations out*. Name the navigations a processor or an after-mapper reads too, or it counts and sums what was not loaded. With `WhenProcessorsRegistered` they count only when it re-reads; with `Never` the call throws `ArgumentException`.
+- ⚠️ **With named includes, an override of `Details` does not run for the re-read**: it goes through the service's `List` with includes. A repository or wrapping service that adds data in `Details` fills it in a processor when it is `[NotMapped]`; one that hides a stored value follows §Step 7. Or keep the default.
+- ⚠️ **`Never` answers with what was sent.** Generated keys and computed columns are there. Missing are references (`customer` next to `customerId`), collections the client did not send, values a database trigger writes and values a processor fills in. An after-mapper still runs.
+- The last call defines the entity's whole behaviour. The attachment routes do not use this setting.
 
 > **→ See:** [`entities.signatures.md`](./entities.signatures.md) — Response Types
 
@@ -2248,7 +2446,7 @@ Generated endpoints ship **anonymous** — no controller base carries `[Authoriz
 - **What a scoping filter cannot do:** validate **create** (the client supplies the FK — stamp/verify `OwnerId` from the claim in a prepper, never trust the body) or guard **direct `IEntityService` calls** in custom code, which bypass the controller's filtered existence checks. Two variants of the create hole bite hardest:
   - ⚠️ **An owner's row scope does not reach its attachments.** The per-owner link entity (`ProductAttachment`) has no owner column and no navigation back, so a filter that scopes the owner never runs on it. Every attachment route — `GET attachments`, `attachments/{id}`, `{objectId}/attachments`, both downloads (`files/{id}`, `{objectId}/files/{name}`), and the link's `PUT` and `DELETE` — then reads across owners: any signed-in user lists, downloads, edits and deletes every user's files. Give a row-scoped owner with attachments a second global filter, on the **link** entity, that reruns the owner's scope through the owner's `DbSet` (`db.Products.Any(p => p.Id == link.ObjectId && p.OwnerId == userId)`) with the same exemptions, registered app-wide beside the owner's — the shape is in [`entities.examples.md`](./entities.examples.md) → Attachments. With it, those routes answer 404 for another owner's file; check one by id as a second user.
   - ⚠️ **An attachment upload is a create no filter sees, the link filter included.** `POST /{owner}/{id}/files` takes the owner id from the **route**, stamps it on a new link row and saves — no query runs, so no global filter applies, and any authenticated caller can attach a file to a row they cannot read. Add a validator on the **link** entity (registered on its `HasAttachments` builder: §Attachments, the link-rule callout after step 7) that re-runs the owner's scope over the owner's `DbSet` on `Add` and throws `EntityNotFoundException` when it resolves nothing, so the upload answers **404**, as the read path does for a foreign row (§Error Handling); a row the caller reads but may not change throws `EntityForbiddenException` (403).
-  - ⚠️ **A row scope does not reach an `Include`.** A global filter runs on its own entity's queries only: `Include(x => x.Comments)` on the parent loads every child row, the ones the child's filter hides included (internal notes, another tenant's rows). Keep a scoped child off the parent's DTO and includes and read it through its own endpoint, or repeat the predicate in a filtered include. A to-one is no exception: a scoped reference that another entity includes on every row (a staff-only Employee as a ticket's Assignee) reaches every caller of that entity with each column its DTO maps, so map it to a narrow core DTO (Id, Name) there.
+  - ⚠️ **A row scope does not reach an `Include`.** A global filter runs on its own entity's queries only: `Include(x => x.Comments)` on the parent loads every child row, the ones the child's filter hides included (internal notes, another tenant's rows). Keep a scoped child off the parent's DTO and includes and read it through its own endpoint, or repeat the predicate in a filtered include. When it depends on the caller (staff see the notes, a customer does not), write the includes as an `IIncludableQueryBuilder<TEntity, TKey, TIncludes>` class that takes the current-user service in its constructor, registered with `e.AddIncludes<T>()` (complex `For<…, TSortBy, TIncludes>()` only): the inline `Includes(...)` lambda gets no services. A to-one is no exception: a scoped reference that another entity includes on every row (a staff-only Employee as a ticket's Assignee) reaches every caller of that entity with each column its DTO maps, so map it to a narrow core DTO (Id, Name) there.
   - ⚠️ **Read scope is not write scope.** The write endpoints' existence checks run the *same* filter, so a read scope you widened deliberately — a manager who may see their reports' rows — silently grants that manager `PATCH`/`DELETE` on them too. When the two differ, keep the filter at read width and put the ownership check in a validator, which runs on a delete too (no prepper does).
 - **Scope before any early return.** The idiomatic query-builder shape opens with `if (so == null) return query;` — for a security filter that is a hole, because every read that hands the filter a null search object would skip the scoping entirely: `List()` and `Count()` called without one, `POST /{entity}/list` or `/search` with the body `[]` (an empty list filters as one null search object), and every query of an entity whose key type is not the filter's, `Details(id)` included — a search object of another key type reaches the filter as null, and `GlobalFilteredQueryBuilderBase<TEntity>` is the int-keyed variant. Derive from `GlobalFilteredQueryBuilderBase<TEntity>` (it runs on every query and takes no search object; override `Build(IQueryable<TEntity> query, ISearchObject<int>? so)` — a worked one is [`entities.blueprints.md`](./entities.blueprints.md) → Read scope — the owner and its links), apply the ownership predicate unconditionally, and return `query.Where(_ => false)` when no identity resolves — an anonymous or stale-token call must see nothing, not everything. A seeder or hosted job has no request either, so its `IEntityService` reads see nothing too — and so does `Modify`, whose re-read of the stored row then finds none and saves nothing: give it an explicit identity through a context it sets (the shape of `WritableTenantContext` in [`entities.blueprints.md`](./entities.blueprints.md) → Multi-tenancy — IHasTenantId + global filter + primer). Its reads may go to the `DbContext` directly, as §Seeding via IEntityService reads keys, but its writes still go through the service, and a `Modify` there needs the identity. Don't equate "no `HttpContext`" with "system": work started from inside a request inherits that request's context.
 - **Multiple global filters accumulate (AND).** Every registered filter whose `TEntity` the entity satisfies runs, and their predicates compose — so an `IHasUserId`-wide filter and a `ShoppingList`-specific one both apply. `TEntity` may be an interface, a base class, **or the concrete entity type**. The one case that does *not* stack is the key variants of a single filter family (`FilterArchivablesQueryBuilder` vs `<Guid>`): one variant runs, preferring the key-matching one. Two filters deriving separately from `GlobalFilteredQueryBuilderBase<>` are always distinct families and never suppress each other. A filter scoped to a type **no registered entity satisfies** never runs at all — startup validation warns about this, which is your signal that a security filter is inert.
@@ -2277,7 +2475,7 @@ Generated endpoints ship **anonymous** — no controller base carries `[Authoriz
 | `?q=` returns nothing although the text is clearly in the row | `NormalizedContent` holds raw text while the query term is normalized — punctuation the normalizer deletes never matches | Write `NormalizedContent` through `[Normalized]` or `INormalizer.Normalize(...)` (§Normalizing — the normalize contract) |
 | A computed / `[NotMapped]` field is `null` on a row nested inside another entity's response, but filled on the entity's own endpoint | Processors and after-mappers run only in their **own** entity's read pipeline — never inside another entity's projection | Expected. Render `null` as empty (not `0`), or fetch the child list from its own endpoint (§Step 7) |
 | A row vanished after `DELETE` and no payload brings it back | The entity is `IArchivable`: the row is archived, lists hide it and `GET /{id}` 404s | Keep `IsArchived` on `TInputDto` and send `false`; read the row with `?archived=included` (or list the recycle bin with `?archived=only`) ([`entities.patterns.md`](./entities.patterns.md) → Soft Delete) |
-| Mapping errors | Mapster/AutoMapper not configured or property name mismatch | Ensure `options.UseMapsterMapping()` is called; check DTO property names |
+| Mapping errors | Mapster/AutoMapper not configured or property name mismatch | Ensure `options.UseMapsterMapping()` is called; check DTO property names. `No map from X to Y`: under `UseManualMapping()` pass that map (Step 10) |
 
 ### Troubleshooting — writes: not persisting, or silently overwritten
 

@@ -11,7 +11,7 @@
     <AssemblyName>Regira.System.Hosting</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.1</Version>
+    <Version>6.7.2</Version>
     <Description>Generic Host extensions for Regira: host options, background task queues, in-process job scheduling (run now, once at a time, or on a cron schedule) and Windows Service support.</Description>
     <PackageTags>regira;system;hosting;windowsservice;generichost;scheduling;cron;jobs</PackageTags>
   </PropertyGroup>

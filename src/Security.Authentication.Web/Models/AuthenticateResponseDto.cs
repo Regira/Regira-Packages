@@ -19,6 +19,7 @@ public record AuthenticateResponseDto
     public DateTimeOffset? ExpiresAt { get; set; }
 
     public bool? IsLockedOut { get; set; }
+    /// <summary>When the lockout ends, in UTC. Set only where the host tells a locked-out account from a wrong password.</summary>
     public DateTime? LockedOutEnd { get; set; }
 
     /// <summary>

@@ -17,13 +17,71 @@ foreach (var product in products)
 await service.SaveChanges();      // one round-trip flushes the whole batch
 ```
 
-> ⚠️ **Writes batch; preppers and validators do not.** `Add()` issues no round-trip while nothing is registered against the entity — a prepper or validator that queries the `DbContext` (an existence check, a price lookup, a per-row `FindAsync`) runs **inside the loop**, once per item. A 500-row seed wave against an entity with a two-query prepper issues ~1,000 round-trips before the single flush, and nothing in the code shape shows it. Hoist the lookup into a dictionary built once before the loop.
+> ⚠️ **Writes batch; preppers and validators do not.** `Add()` issues no round-trip while nothing is registered against the entity — a prepper or validator that queries the `DbContext` (an existence check, a price lookup, a per-row `FindAsync`) runs **inside the loop**, once per item. A 500-row seed wave against an entity with a two-query prepper issues ~1,000 round-trips before the single flush, and nothing in the code shape shows it. Read the lookup once, before the loop: §Read a validator's lookups once per batch.
 
 Two timing facts drive how you order a bulk run:
 
 - **Auto-increment `Id` is populated at `SaveChanges()`, not at `Add()`.** For `IEntityWithSerial` entities `product.Id` is `0` until the batch is saved. When a later step needs a parent's generated `Id` — whether as a foreign key (`child.ParentId = parent.Id`) **or as a dictionary/lookup key** (`map[parent.Id] = …`) — save the parents first, then read their `Id`s. Keying a lookup on `parent.Id` *inside* the insert loop collapses every not-yet-saved row onto `0`.
 - **The change tracker is cleared after every `SaveChanges()`.** Entities saved in an earlier flush are detached; mutating one and calling `SaveChanges()` again persists nothing. Split very large runs into waves, and re-attach anything you touch in a later wave with `await service.Modify(entity)` before saving again.
 - **Pre-set `Created`/`LastModified` survive — no SQL back-dating needed.** `HasCreatedDbPrimer` stamps `Created` only when it is `DateTime.MinValue`, and `HasLastModifiedDbPrimer` stamps only on update. Assign historical dates before the first `SaveChanges()` to seed realistic timelines.
+
+### Read a validator's lookups once per batch
+
+The caller cannot move a validator's query out of the loop: it runs inside `Add` / `Modify`. Put the lookup in a **scoped**
+service that both use. The caller loads it before the loop, the validator asks it, and the rule stays in the validator.
+The same works for a prepper.
+
+<!-- no-compile -->
+```csharp
+public class CustomerLookup(AppDbContext db)
+{
+    private readonly HashSet<int> _known = [];
+
+    // the batch calls this before its loop: one query per 500 ids
+    public async Task Load(IEnumerable<int> ids, CancellationToken token = default)
+    {
+        foreach (var chunk in ids.Distinct().Chunk(500))
+        {
+            var keys = chunk.ToList();
+            _known.UnionWith(await db.Customers.Where(c => keys.Contains(c.Id)).Select(c => c.Id).ToListAsync(token));
+        }
+    }
+
+    // a single save loads nothing and queries as before; so does an id the load did not find
+    public async Task<bool> Exists(int id, CancellationToken token = default)
+        => _known.Contains(id) || await db.Customers.AnyAsync(c => c.Id == id, token);
+}
+
+public class OrderCustomerValidator(CustomerLookup customers) : EntityValidatorBase<Order>
+{
+    public override async Task Validate(IEntityValidatorContext<Order> ctx, CancellationToken token = default)
+    {
+        if (ctx.Operation != EntityWriteOperation.Remove && !await customers.Exists(ctx.Item.CustomerId, token))
+            ctx.AddError(nameof(Order.CustomerId), $"Customer {ctx.Item.CustomerId} does not exist.");
+    }
+}
+
+// registration
+services.AddScoped<CustomerLookup>();
+e.AddValidator<OrderCustomerValidator>();   // in For<Order>()
+
+// the import: both services from the same scope
+var customers = scope.ServiceProvider.GetRequiredService<CustomerLookup>();
+var service = scope.ServiceProvider.GetRequiredService<IEntityService<Order, int>>();
+
+await customers.Load(orders.Select(x => x.CustomerId));
+foreach (var order in orders)
+    await service.Add(order);
+await service.SaveChanges();
+```
+
+- **Scoped, never singleton**: what one import loaded must not answer another request.
+- **The answers are as old as the load.** Load right before the loop, and keep the foreign key or unique index that
+  refuses what changed in between.
+- **A "not taken yet" rule** (a unique code) passes when the value is *absent* from the loaded set, so load every value the
+  batch could collide with, and add each value the batch queues, or two rows of one batch both pass. A value queued by
+  `Add` counts as taken whatever its id: every new row still has id 0, so "another id has this value" compares 0 with 0
+  and lets the second row through.
 
 ### Multi-wave seeding
 
@@ -197,6 +255,11 @@ public class LinkPhotoPrepper(IPhotoShrinker photos) : EntityPrepperBase<IEntity
   `Bytes` of a new `Attachment` the link carries: the sync leaves `NewBytes` on the link, as the owner's prepper shrank
   them. On a new link, set the value or clear it: a link sent as new is a create, whose values the guard leaves alone.
 
+In a `regira` SPA the browser can shrink a picture before it is uploaded:
+`regira_modules.io` → `io.examples` → *Resize an image before upload*, applied to each staged `row.attachment._file` in
+the owner service's `insert` and `update`, before the files are sent. A client can skip that, so a limit every upload
+must keep stays in the preppers.
+
 **See:** `get_package(id: "Regira.Entities", section: "instructions", heading: "Write-pipeline order")`.
 
 ### Download an owner's attachments as one ZIP
@@ -271,6 +334,8 @@ await service.SaveChanges();       // one round-trip flushes the whole batch
   assign child FKs.
 - The change tracker is cleared after every `SaveChanges()`; re-attach with `Modify` before
   touching an already-saved entity in a later wave.
+- ⚠️ Preppers and validators run per item, so one that queries costs a query per row. Give it a scoped lookup
+  service, loaded once before the loop: §Read a validator's lookups once per batch.
 
 **See:** `get_package(id: "Regira.Entities", section: "patterns", heading: "Bulk insert / update")`.
 
@@ -303,7 +368,7 @@ transition writes it, so guard it on the transition instead of on create (§Role
 **See:** `get_package(id: "Regira.Entities", section: "patterns", heading: "Bulk insert / update")`.
 
 ### Workflow / state transitions
-<!-- how_to: key=state-transitions aliases=workflow,state-machine,transition,transitions,approve,approval,reject,submit,append-only,immutable,history,trusted-writer -->
+<!-- how_to: key=state-transitions aliases=workflow,state-machine,transition,transitions,approve,approval,reject,submit,append-only,immutable,history,trusted-writer,race,simultaneous -->
 A state change (submit → approve → close) is a **domain action**: a second controller on the entity's route
 (`POST {id}/approve`) that loads with `Details(id)`, decides, writes through `IEntityService` and answers
 with a re-read in the generated endpoints' shape:
@@ -484,6 +549,7 @@ few explicit columns*). Otherwise the attribute goes on the **property**, naming
 ```csharp
 public class Article : IEntity<int>, IHasNormalizedContent
 {
+    // short sources only, no body text
     [MaxLength(1024), Normalized(SourceProperties = [nameof(Title), nameof(Description)])]
     public string? NormalizedContent { get; set; }
 }
@@ -645,12 +711,14 @@ never asked.
 ```csharp
 using Microsoft.AspNetCore.Http;               // IHttpContextAccessor
 using Regira.Entities.Services.Abstractions;   // IArchivedReadPolicy, ArchivedReadPolicy
+using Regira.Security.Authentication.Jwt.Extensions;   // FindRoles() — package Regira.Security.Authentication
 
 services.AddHttpContextAccessor();
 services.AddSingleton<IArchivedReadPolicy>(sp =>
 {
     var http = sp.GetRequiredService<IHttpContextAccessor>();
-    return new ArchivedReadPolicy((entityType, archived) => http.HttpContext?.User.IsInRole("Admin") == true);
+    return new ArchivedReadPolicy((entityType, archived)
+        => http.HttpContext?.User.FindRoles().Contains("Administrator", StringComparer.OrdinalIgnoreCase) == true);
 });
 ```
 
@@ -752,7 +820,7 @@ This is the sanctioned shape, not a deviation — but keep it **read-only**, and
 - ⚠️ It **bypasses the entity pipeline** — no processors, no normalizers, no `?includes=`, and none of the
   query builders. **`IGlobalFilteredQueryBuilder` row security (tenant/owner) does not apply unless you repeat
   the predicate in this query**, which on a multi-tenant or row-scoped app makes the omission a data leak
-  rather than a missing feature. Archived rows are the one thing you get for free — but only on `net10.0`,
+  rather than a missing feature. Archived rows are the one thing you get for free — but only on `net10.0` and later,
   where the archived filter is a real EF query filter; on `net8.0` no such filter exists and archived rows
   reach the aggregate, so add `.Where(x => !x.IsArchived)` there.
 - ⚠️ No write path here. An aggregate endpoint that also mutates re-creates the dual-write problem the
@@ -782,7 +850,7 @@ This is the sanctioned shape, not a deviation — but keep it **read-only**, and
   month included), `AddDays`/`AddHours`, `g.Count(pred)`, a conditional `g.Sum(x => cond ? 1 : 0)`,
   `g.Select(x => x.OtherId).Distinct().Count()`, and `DateOnly` comparisons and `.Month`.
 - ⚠️ **A decimal on SQLite depends on the target.** Decimal `Sum` and `Average`, grouped too, translate on every
-  target. Decimal `Min`, `Max` and `OrderBy` (ordering by a grouped sum included) translate on `net10.0` only; EF Core 9
+  target. Decimal `Min`, `Max` and `OrderBy` (ordering by a grouped sum included) translate on `net10.0` and later; EF Core 9
   throws `NotSupportedException`, so order the grouped rows after `ToListAsync()`.
 - On the client this is a plain `useAxios()` call with its own `useFeedback()` — not a slice, not a pooled
   store. See the front-end `entities.patterns` → *Custom endpoints on a service* and *Feedback for custom
@@ -797,8 +865,8 @@ search object from the query and call `List(IList<TSearchObject?>, IList<TSortBy
 returns every matching row; no paging loop. A mediator `ListQuery` is clamped to `MaxPageSize`, so send no
 `ListQuery` for an export. Uncapped also means unbounded: keep such an endpoint behind authorization, or, where a
 caller can reach it anonymously, require a filter or pass `new PagingInfo { PageSize = max }`. Write the file with the
-CSV package (`office.csv.instructions`): `ICsvService<T>` quotes each field as CSV needs, but it does not escape
-formulas, so prefix user-supplied text as that guide's *Notes* say.
+CSV package (`office.csv.instructions`): `ICsvService<T>` quotes each field as CSV needs, and
+`CsvManager` writes text a spreadsheet would run as a formula with a leading `'` (`EscapeFormulas`, on by default).
 
 ```csharp
 using Microsoft.AspNetCore.Mvc;
@@ -831,13 +899,9 @@ public class ProductExportController(
     public async Task<IActionResult> Export([FromQuery] ProductSearchObject so, [FromQuery] ProductSortBy[]? sortBy, CancellationToken token)
     {
         var rows = await products.List([so], sortBy ?? [], pagingInfo: null, token: token);
-        var text = await csv.Write(rows.Select(x => new ProductCsvRow(x.Id, NoFormula(x.Title), x.Price)), cancellationToken: token);
+        var text = await csv.Write(rows.Select(x => new ProductCsvRow(x.Id, x.Title, x.Price)), cancellationToken: token);
         return File(System.Text.Encoding.UTF8.GetBytes(text), "text/csv", "products.csv");
     }
-
-    // a spreadsheet opens text that starts with = + - @, a tab or a carriage return as a formula
-    static string? NoFormula(string? value)
-        => value is { Length: > 0 } && "=+-@\t\r".Contains(value[0]) ? "'" + value : value;
 }
 ```
 
@@ -1102,6 +1166,9 @@ public class CreditRequestWorkflowController(IEntitySender sender) : ControllerB
   same scope's `DbContext`: a `SaveCommand` for the new row, `IEntityService.Modify` followed by `SaveChanges()` for
   the transition, and a transaction around them when they must succeed together (*Several sends in one transaction*).
   Hold the trusted-writer flag around the `Modify` only: a create sent while it is set keeps whatever its input carries.
+- **Two deciders at once** — both load the pending row, both pass the state check, and the later save overwrites the
+  first decision. Give the entity a concurrency token and compare the client's before the state check
+  (*Workflow / state transitions* → *A race on the state*), so the loser gets a 409.
 
 ⚠️ **Gate the transition set, not only the fields.** The guard decides *who writes the fields*; which role may
 reach which **state** is a second rule. When a generic action (`POST {id}/transitions` taking the target state)
@@ -1116,7 +1183,7 @@ path), and its controller exposes no `DELETE` (override it to return `405`).
 
 ## Entity operations outside a controller
 
-<!-- how_to: key=entity-operations aliases=sender,ientitysender,mediator,mediatr,request,requests,handler,behavior,behaviour,minimal-api,operation,operations -->
+<!-- how_to: key=entity-operations aliases=sender,ientitysender,mediator,mediatr,request,requests,handler,behavior,behaviour,minimal-api,operation,operations,transaction,transactions -->
 
 *Opt-in — reach for it when code outside a controller needs what an endpoint answers, or the app already runs
 MediatR.* Every generated endpoint sends a request through `IEntitySender` (package `Regira.Entities.Mediator`,
@@ -1152,6 +1219,8 @@ public class PriceImporter(IEntitySender sender)
   sort and includes types too; `SaveCommand`, `PatchCommand` and `DeleteCommand` never do, so a simple and a complex
   controller send the same write list. A list that matches no `For<>()` registration fails at its first send, naming what
   was registered.
+- **The re-read is the endpoint's too:** `SetReadBehavior(...)` decides what `Item` carries here as well
+  ([`entities.instructions.md`](./entities.instructions.md) → What a save answers with).
 - **`null` means not found.** A refused write throws, as the write pipeline does: `EntityInputException`,
   `EntityForbiddenException`, `EntityNotFoundException`, `EntityConstraintException`, `EntityConcurrencyException`.
 - **`SaveCommand` checks the input DTO first**, by the rules MVC judges a request body by — DataAnnotations and
@@ -1220,6 +1289,10 @@ public static class ProductOperations
   `SaveCommand<…>` of the same type list resolves to — the override, when one is registered — with
   `ValidateInput: false`. It is called, not sent, so the behaviours run once, around the patch. A change to how an
   entity saves overrides `SaveCommand<…>` alone; a `PatchCommand<…>` override is for what only a patch does.
+- **A save does not run the `DetailsQuery` handler.** Its re-read calls the entity service, so what the handler adds is
+  missing from the response of a save (`Stock` above is 0 there). When a save must answer it too, override
+  `SaveCommand<…>` as well; that covers `PATCH`. How an SPA form keeps the value otherwise:
+  `regira_modules.vue.entities` → `entities.signatures` → *A save whose answer leaves relations out*.
 - **One type list each.** The sender resolves the exact type list a surface sends, so a handler for another one is
   never reached by the endpoints. Startup validation warns for such a handler of `DetailsQuery`, `ListQuery`,
   `SearchQuery`, `SaveCommand`, `PatchCommand` or `DeleteCommand`; an attachment request (*Changing an attachment
@@ -1414,7 +1487,9 @@ public static class ShopConfiguration
 
 Each send saves on its own, in EF's own transaction. A unit of work spanning several sends — an assignment that
 updates the asset and adds an assignment row — is the application's: open the transaction on the request's
-`DbContext`, inside the execution strategy, and send inside it.
+`DbContext`, inside the execution strategy, and send inside it. A row no client may send, such as a history row
+written with every save of its parent, is written by the parent's prepper instead (*Writing to a related entity from a
+prepper*).
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -1450,6 +1525,8 @@ attempt's rows: clear it first, as above.
 
 The handlers resolve their services from the scope the sender came from, so every send writes through that same
 `DbContext` and joins its transaction — and a later send's preppers and validators see the rows an earlier one saved.
+A value every send must carry but no client may set (a series id) comes from a scoped context the caller sets and a
+prepper reads, or from an `ExecuteUpdate` after the sends in the same transaction (*Role-gated transitions*).
 A `PatchCommand` in such a unit takes the app's JSON options, which merge the patch into the stored row. Those options
 leave nulls out, so serialize the patch itself with options that write them, or a `null` meant to clear a field sends
 nothing:
@@ -1620,9 +1697,11 @@ it. On PostgreSQL an exclusion constraint refuses the overlap without code (`ent
 ### Behaviours around every operation
 
 An `IEntityPipelineBehavior<,>` registered as an open generic runs around every request sent through `IEntitySender` —
-caching, or a log of the operation itself, reads and refused attempts included. A write through `IEntityService` (a
-seeder, a job) passes it by; a repository override sees those too (`entities.instructions` → *Seeing every read and
-write once*):
+caching, or a log of the operation itself, reads and refused attempts included. What the endpoint refuses before it
+sends the request is not seen: a 401 or 403 from an authorization policy, a controller's automatic 400 for an
+invalid body, a request that does not bind, a download by file name (`{objectId}/files/{fileName}`) up to the link it names (it looks the link up first, so a name without one answers 404 unseen), and an upload refused by `AcceptFile` or `MaxUploadSize`; to log a refused file type, check it in a validator on the attachment link instead of `AcceptFile`. A
+write through `IEntityService` (a seeder, a job) passes it by too; a repository override sees those
+(`entities.instructions` → *Seeing every read and write once*):
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -1708,7 +1787,8 @@ public static class ProductDeleteLogging
   (`IServiceScopeFactory.CreateAsyncScope()`, so its own `DbContext`), not the request's. A save refused at
   `SaveChanges()`, a 409, leaves the request's `DbContext` tracking the refused change, so a `SaveChanges()` there
   sends it again: the audit row fails with it, and a raw `DbContext.SaveChangesAsync()` turns the 409 into a 500. (A
-  400 from a validator or a prepper is taken back before anything is tracked.) Its own scope also keeps the audit row of an
+  400 from a validator or a prepper takes back what the write tracked: `entities.instructions` → *What a refusal leaves
+  behind*.) Its own scope also keeps the audit row of an
   operation that failed, which is usually what an audit is for.
 
 ### Dispatching through a mediator library
@@ -2159,8 +2239,9 @@ public class EntityWriteAuthorizationHandler(ILogger<EntityWriteAuthorizationHan
 `e.Endpoints(o => o.AllowAnonymous(EntityEndpoint.List, EntityEndpoint.Search, EntityEndpoint.Details))`, plus `Download`
 for its images; its writes stay under the policy. ⚠️ Keep `RequireAuthenticatedUser()` in the policy: the handler
 succeeds every read, so without it every mapped entity's reads are anonymous. A write endpoint of the app's own on the group carries no entity metadata
-and is refused: gate it with a policy of its own, or give it `.WithMetadata(new EntityEndpointMetadata(typeof(CreditRequest),
-EntityEndpoint.Modify))` to share the entity's entry.
+and is refused, a policy of its own or not, since the group's policy applies too: give it
+`.WithMetadata(new EntityEndpointMetadata(typeof(CreditRequest), EntityEndpoint.Modify))` to share the entity's entry, and
+`.RequireAuthorization("…")` as well to narrow it further. Mapped on `app`, outside the group, a policy of its own is enough.
 
 ## Owned children that are both sortable and individually togglable
 
@@ -2274,7 +2355,7 @@ e.Prepare(async (order, dbContext) =>
 - ⚠️ A throw from a prepper takes back the rows the write started tracking, a product it loaded here among them, but not an edit to a row the scope already tracked — an earlier order of the same batch may have loaded that product ([§Validators — refusing a write](./entities.instructions.md#validators--refusing-a-write), *What a refusal leaves behind*). A decrement made before the throw would then be saved by the scope's next `SaveChanges()`, so apply stock changes only after every line has passed, as above.
 - On **update** the decrement would compound — diff against the original quantities (prepper-with-original, or a primer branching on `EntityState.Modified`) and apply only the delta.
 - ⚠️ Two concurrent orders can read the same stock and lose a decrement; where that matters, give `Product` `IHasConcurrencyToken` so the losing save answers 409 (§Optimistic concurrency (stale-write detection)).
-- To insert a related row on update, `dbContext.Add(row)` with its FK set; it is saved with the parent and taken back if a validator refuses the write or a prepper throws.
+- To insert a related row (a history row) on update, `dbContext.Add(row)` with its FK set. On a create the parent has no key yet: set the row's navigation to the entity and track the row alone, with `dbContext.Entry(row).State = EntityState.Added`; `Add(row)` would also track everything the entity reaches as new. Either way it is saved with the parent and taken back if a validator refuses the write or a prepper throws.
 
 ## Server-owned / immutable fields on update
 
@@ -2544,7 +2625,9 @@ e.ReactMany(
 ```
 
 The reactor runs after the child's commit, in a scope of its own, so the parent's save is a second commit: a
-failure there is logged and the child's save stands. With it registered, seeding needs no second pass over the
+failure there is logged and the child's save stands. When both must commit together, send an empty `PatchCommand` for
+each parent the change touches, the old one too when the FK moved, after the child's save and in one transaction
+(*Several sends in one transaction*), instead of the reactor. With the reactor registered, seeding needs no second pass over the
 parents: seed the parents first, and each child wave settles them. The batch form matters here: a wave of a
 hundred lines is one call, which re-saves each of their invoices once, where a reactor per row (`e.React`) would
 re-save an invoice for every line. A flag the seeder sets in its own scope never reaches the reactor, which runs in

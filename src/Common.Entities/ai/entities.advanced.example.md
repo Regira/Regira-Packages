@@ -73,7 +73,7 @@ public class Project : IEntityWithSerial, IHasCode, IHasDescription, IHasStartEn
     public string? Title { get; set; }
     [Required, MaxLength(64)]
     public string? Slug { get; set; }
-    [MaxLength(1024)]
+    [MaxLength(512)]
     public string? Description { get; set; }
     public DateTime? StartDate { get; set; }
     public DateTime? EndDate { get; set; }
@@ -257,7 +257,7 @@ public class ProjectInputDto
     public string? Code { get; set; }
     [Required, MaxLength(64)]
     public string? Title { get; set; }
-    [MaxLength(1024)]
+    [MaxLength(512)]
     public string? Description { get; set; }
     public DateTime? StartDate { get; set; }
     public DateTime? EndDate { get; set; }
@@ -381,7 +381,7 @@ public class ProjectNormalizer(ProjectsContext dbContext, INormalizer? normalize
 
         var dbOwnerIds = ownerIds.Where(id => !pendingStakeholders.ContainsKey(id)).ToList();
         var dbStakeholders = dbOwnerIds.Count > 0
-            ? await dbContext.Set<Stakeholder>().Where(o => dbOwnerIds.Contains(o.Id)).ToListAsync(token)
+            ? await dbContext.Set<Stakeholder>().AsNoTracking().Where(o => dbOwnerIds.Contains(o.Id)).ToListAsync(token)
             : [];
 
         _owners = [.. pendingStakeholders.Values, .. dbStakeholders];

@@ -26,7 +26,8 @@ if (!string.IsNullOrWhiteSpace(result.Text))   // no text detected is an empty s
 ```csharp
 public async Task<string?> ReadCroppedRegion(byte[] imageBytes)
 {
-    using var img     = (await _imageService.Parse(imageBytes))!;
+    using var img     = await _imageService.Parse(imageBytes);
+    if (img == null) return null;   // not an image (the GDI backend throws ArgumentException)
     using var cropped = await _imageService.CropRectangle(img, new ImageEdgeOffset(top: 50, left: 30, bottom: 50, right: 30));
     using var gray    = await _imageService.MakeOpaque(cropped);
 

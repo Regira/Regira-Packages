@@ -48,7 +48,9 @@ public async Task ResizeAndStore(IFileService storage, IImageService images, str
     var bytes = await storage.GetBytes(path);
     if (bytes == null) return;
 
-    using var image   = (await images.Parse(bytes))!;
+    using var image   = await images.Parse(bytes);
+    if (image == null) return;   // not an image (the GDI backend throws ArgumentException)
+
     using var resized = await images.Resize(image, new ImageSize(800, 800));
     using var webp    = await images.ChangeFormat(resized, ImageFormat.Webp);
 

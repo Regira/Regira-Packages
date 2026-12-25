@@ -1168,11 +1168,13 @@ override that counts in a store of its own makes sure its write is not lost the 
 lets parallel guesses through. Once the credential checks,
 `await CanSignIn(user)` applies the `SignIn.RequireConfirmed*` options, as `POST auth` does: refuse with
 `StatusCode(401, CreateFailedResponse(false) with { IsNotAllowed = true })` when it is `false`. On success,
-`return Ok(await CreateSuccessResponse((await claimsFactory.CreateAsync(user)).Claims, clientApp, user.Id));` (the
+`await userManager.ResetAccessFailedCountAsync(user)` (`CreateSuccessResponse` does not clear the failed-access count),
+then `return Ok(await CreateSuccessResponse((await claimsFactory.CreateAsync(user)).Claims, clientApp, user.Id));` (the
 three-argument overload, which also issues a refresh token when they are on); on failure,
 `Unauthorized(CreateFailedResponse(false))`, for a blocked account as well, unless the controller's `RevealsLockout` is
 `true` (then `CreateFailedResponse(true, await userManager.GetLockoutEndDateAsync(user))`). Allow it only for the roles
-that need it, and rate-limit the action.
+that need it, and rate-limit the action. SPA side: `regira_modules.vue.auth` → `auth.instructions` → *A sign-in endpoint
+of your own*.
 
 **A renewal of the subclass's own**, an override of `Refresh` included, never calls `CreateSuccessResponse`: that
 begins a new refresh-token family on every call. It calls the protected `CreateRenewalResponse()`, which renews the
@@ -1183,8 +1185,10 @@ when it returns null.
 **A minimal-API host** maps its own sign-in endpoints (there is no endpoint mapper) and reuses what the controller
 decides through `AccountSignInService<TUser>` (`Regira.Security.Authentication.Web.Services`), the class
 `AccountControllerBase` delegates to: `IsAllowedAudience(clientApp)` before the user is looked up (answer `400` when it
-is `false`), `CanSignIn(user)` after the password check, `CreateSuccessResponse(claims,
-clientApp, user.Id)` for the token after the credential checks (it begins a refresh-token family when they are on),
+is `false`), `CanSignIn(user)` after the password check, then `userManager.ResetAccessFailedCountAsync(user)`
+(`CreateSuccessResponse` does not clear the failed-access count, so without it separate typos add up to a lockout),
+`CreateSuccessResponse(claims, clientApp, user.Id)` for the token after the credential checks (it begins a
+refresh-token family when they are on),
 `CreateRenewalResponse(User, claimsResolver)` for a renewal from a still-valid bearer token, never
 `CreateSuccessResponse`, with a resolver that returns the user's token claims or null for a user who is gone or may not
 sign in (null: answer `401`),
@@ -1420,7 +1424,7 @@ count only, so a policy that counts failures in a store of its own lets them exp
 a blocked account answer as a wrong password does (`isLockedOut: false`), and the refusal of a blocked account is logged
 with Identity's lockout end. A client that tells its user when to try again overrides `protected virtual bool
 RevealsLockout` to return `true`: a blocked account then answers `isLockedOut: true` with Identity's `lockedOutEnd`
-(empty unless Identity locked it), which tells any caller that the name has an account. An unknown name and a blocked
+in UTC (empty unless Identity locked it), which tells any caller that the name has an account. An unknown name and a blocked
 account check the password against a hash no password matches, so every refusal costs one password hash and the
 response time does not tell them apart from a wrong password. Rate-limit `auth` by client all the same.
 

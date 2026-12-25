@@ -46,10 +46,11 @@ internal sealed class EntityEndpointRegistry
 
 /// <summary>
 /// One mapped entity; <c>Attachments</c> is the link served under its route, with its DTO pair, or <c>null</c>.
-/// <c>Requests</c> are the closed entity requests its endpoints send, for the handler-override check.
+/// <c>Requests</c> are the closed entity requests its endpoints send, for the handler-override check,
+/// an excluded endpoint's included; <c>ServesPatch</c> is whether <c>PATCH</c> is mapped.
 /// </summary>
 internal sealed record MappedEntity(Type EntityType, string Route, Type DtoType, Type InputDtoType, MappedAttachments? Attachments,
-    IReadOnlyList<Type> Requests);
+    IReadOnlyList<Type> Requests, bool ServesPatch);
 
 internal sealed record MappedAttachments(Type AttachmentType, Type DtoType, Type InputDtoType);
 

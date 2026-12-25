@@ -149,6 +149,9 @@ Task<IImageFile?> Parse(byte[] rawBytes, ImageSize size, ImageFormat? format = n
 Task<IImageFile?> Parse(IMemoryFile file)
 ```
 
+**Check the result before using it.** For content it cannot decode, such as an uploaded file that is not an image, the
+SkiaSharp backend returns `null` and the GDI backend throws `ArgumentException`.
+
 The raw-pixels overload takes 4 bytes per pixel in B, G, R, A order, rows from top to bottom with no padding between
 them: exactly `width × height × 4` bytes (`RawPixelUtility.RequiredLength(size)`, `Regira.Media.Drawing.Utilities`),
 with straight alpha, as Docnet's `GetImage()` renders a page. Both backends check that length before they read a byte:
@@ -348,7 +351,7 @@ Use `Color.Transparent` as background when compositing over another image.
 
 ---
 
-## Simple DI Registration
+## Dependency Injection: register the image service, IImageService (SkiaSharp or GDI)
 
 <!-- no-compile -->
 ```csharp
@@ -365,7 +368,8 @@ services.AddSingleton<IImageService, Regira.Drawing.GDI.Services.ImageService>()
 
 <!-- no-compile -->
 ```csharp
-using var image   = (await imageService.Parse(inputBytes))!;
+using var image   = await imageService.Parse(inputBytes);
+if (image == null) return null;   // not an image
 var size          = await imageService.GetDimensions(image);
 using var resized = size.Width > 200 || size.Height > 200   // Resize also enlarges
     ? await imageService.Resize(image, new ImageSize(200, 200))

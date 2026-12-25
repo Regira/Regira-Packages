@@ -193,6 +193,11 @@ public static class EntityRowLookup
 {
     public static Task<TEntity?> FetchRow<TEntity, TKey>(this IEntityReadService<TEntity, TKey> service, TKey id,
         ArchivedFilter? archived = null, CancellationToken token = default) where TEntity : class, IEntity<TKey>;
+    // with the related data the flags name (complex For<…, TSortBy, TIncludes>() services): List underneath, so
+    // processors run and an override of Details does not
+    public static Task<TEntity?> FetchRow<TEntity, TKey, TSearchObject, TSortBy, TIncludes>(
+        this IEntityReadService<TEntity, TKey, TSearchObject, TSortBy, TIncludes> service, TKey id, TIncludes includes,
+        ArchivedFilter? archived = null, CancellationToken token = default) where TEntity : class, IEntity<TKey> /* … */;
     public static TEntity? Requested<TEntity, TKey>(TKey id, IEnumerable<TEntity> rows) where TEntity : class, IEntity<TKey>;
     public static bool SameKey<TKey>(TKey stored, TKey requested);
     public static bool IsNone<TKey>(TKey? id);
@@ -800,6 +805,16 @@ public static EntityServiceCollectionOptions UseAutoMapper(
 
 <!-- no-compile -->
 ```csharp
+// package: Regira.Entities.DependencyInjection
+using Regira.Entities.DependencyInjection.Mapping;
+
+// the app's own maps, no mapping library: each entity passes them to UseMapping(toDto, toEntity, toInput)
+public static EntityServiceCollectionOptions UseManualMapping(
+    this EntityServiceCollectionOptions options);
+```
+
+<!-- no-compile -->
+```csharp
 using Regira.Entities.DependencyInjection.Mapping;
 
 public static EntityServiceCollectionOptions AddAfterMapper<TAfterMapper>(
@@ -1060,6 +1075,12 @@ public partial class EntityServiceBuilder<TContext, TEntity, TKey> : EntityServi
     MappedEntityServiceBuilder<TContext, TEntity, TKey, TDto, TInputDto>
         UseMapping<TDto, TInputDto>(Action<IEntityMapConfigurator>? mapAction = null);
 
+    // Under UseManualMapping() only (throws otherwise). toInput: what a PATCH merges into, for an input
+    // member named differently from its entity member (entities.instructions.md §Step 10).
+    MappedEntityServiceBuilder<TContext, TEntity, TKey, TDto, TInputDto>
+        UseMapping<TDto, TInputDto>(Func<TEntity, TDto> toDto, Func<TInputDto, TEntity> toEntity,
+            Func<TEntity, TInputDto>? toInput = null);
+
     // Registers one more type pair with the mapping engine, without a member rule: AutoMapper needs it
     // for every nested/child pair (a CreateMap); with Mapster it only makes the pair explicit
     // (RequireExplicitMapping, Compile()) and changes no result. A pair whose shape differs needs a rule
@@ -1067,6 +1088,8 @@ public partial class EntityServiceBuilder<TContext, TEntity, TKey> : EntityServi
     // NOT required to project nested DTOs / Related() collections; an empty nested collection is
     // usually a missing Includes, not a missing mapping.
     EntityServiceBuilder<TContext, TEntity, TKey> AddMapping<TSource, TTarget>();
+    // Under UseManualMapping() only: one more map, for a pair the app maps through IEntityMapper itself.
+    EntityServiceBuilder<TContext, TEntity, TKey> AddMapping<TSource, TTarget>(Func<TSource, TTarget> map);
 
     // Service registration
     // Registers the shape's default repository as IEntityService<TEntity, ...>: EntityRepository<…>, or the app's
@@ -1135,7 +1158,8 @@ public partial class EntityServiceBuilder<TContext, TEntity, TKey> : EntityServi
         int? defaultPageSize = null, int? maxPageSize = null);
 
     // Per-entity read-path override (fully replaces the global EntityReadOptions for this entity):
-    // whether save endpoints re-fetch the entity via Details(id) for the response.
+    // whether save endpoints re-fetch the entity via Details(id) for the response
+    // (entities.instructions → What a save answers with).
     EntityServiceBuilder<TContext, TEntity, TKey> SetReadBehavior(
         RefetchAfterSave refetchAfterSave = RefetchAfterSave.Always);
 
@@ -1404,6 +1428,10 @@ public partial class ComplexEntityServiceBuilder<TContext, TEntity, TKey, TSearc
     ComplexEntityServiceBuilder<...> Includes(
         Func<IQueryable<TEntity>, TIncludes?, IQueryable<TEntity>> addIncludes);
 
+    // NEW: re-fetch after a save with these includes only, through List instead of Details.
+    // RefetchAfterSave.Never throws ArgumentException
+    ComplexEntityServiceBuilder<...> SetReadBehavior(RefetchAfterSave refetchAfterSave, TIncludes includes);
+
     // NEW: typed processors
     ComplexEntityServiceBuilder<...> Process(Func<IList<TEntity>, TIncludes?, Task> process);
     ComplexEntityServiceBuilder<...> Process(Action<TEntity, TIncludes?> process);
@@ -1478,6 +1506,18 @@ public interface IEntityMapper
     TTarget Map<TTarget>(object source);
     TTarget Map<TSource, TTarget>(TSource source, TTarget target);
 }
+```
+
+### Attachment maps (for hand-written maps)
+
+<!-- no-compile -->
+```csharp
+using Regira.Entities.Mapping;
+
+public static AttachmentDto ToDto(this Attachment attachment);
+public static EntityAttachmentDto ToDto(this IEntityAttachment<int, int, int, Attachment> link);   // Uri is set after mapping
+public static TEntityAttachment ToEntity<TEntityAttachment>(this EntityAttachmentInputDto input)
+    where TEntityAttachment : class, IEntityAttachment<int, int, int, Attachment>, new();
 ```
 
 ### After Mappers
@@ -2375,13 +2415,18 @@ public class EntityQueryOptions
 
 // Read-path behavior. Global via UseEntities(o => { o.RefetchAfterSave = ...; }), or per-entity via
 // e.SetReadBehavior(...). Details(id) always loads all registered includes; the web save endpoints
-// re-fetch per RefetchAfterSave.
-public enum RefetchAfterSave { Always = 0, WhenProcessorsRegistered = 1, Never = 2 }  // Always = current default
+// re-fetch per RefetchAfterSave: Always = the row re-read, WhenProcessorsRegistered = re-read only when the entity has a
+// processor, Never = the saved input (no references, no unsent collections, no processors).
+public enum RefetchAfterSave { Always = 0, WhenProcessorsRegistered = 1, Never = 2 }  // Always = default
 public class EntityReadOptions
 {
     public RefetchAfterSave RefetchAfterSave { get; set; }
 }
-public class EntityReadOptions<TEntity> : EntityReadOptions where TEntity : class;  // per-entity override
+public class EntityReadOptions<TEntity> : EntityReadOptions where TEntity : class  // per-entity override
+{
+    // set by SetReadBehavior(refetchAfterSave, includes); (service, saved item, token) → the re-read row. null = Details(id)
+    public Func<object, TEntity, CancellationToken, Task<TEntity?>>? Refetch { get; set; }
+}
 
 // DTO wire-shape descriptor recorded by UseMapping<TDto, TInputDto>(); registered as a singleton so
 // endpoint scanners and other infrastructure can resolve the wire shape configured for an entity.

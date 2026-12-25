@@ -126,6 +126,33 @@ public class SharedAttachmentControllerTests : IClassFixture<ContosoApiFactory>,
         Assert.Single(logs.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("refuse every request") && e.Message.Contains(nameof(UnwarnedFilesController)));
     }
 
+    // --- a row that is gone by the time it is written -----------------------------------------------------------------
+
+    [Fact]
+    public async Task A_Put_Whose_Row_Is_Gone_Before_The_Write_Is_Not_Found()
+    {
+        var vanishing = new Vanishing();
+        using var client = Client<AllowingFilesController>(services =>
+        {
+            services.AddSingleton(vanishing);
+            services.AddGlobalFilterQueryBuilder<VanishingAttachments>();
+            services.AddGlobalFilterQueryBuilder<VanishingLinks>();
+        });
+        var link = await Upload(client, _visible, "kept.txt", "kept");
+        var before = Row(link.AttachmentId);
+
+        vanishing.AfterReads(1);
+        var shared = await client.PutAsync($"/attachments/{link.AttachmentId}", File("lost.txt", "lost"));
+        vanishing.AfterReads(1);
+        var file = await client.PutAsync($"/courses/{_visible.Id}/files/{link.Id}", File("lost.txt", "lost"));
+        vanishing.AfterReads(1);
+        var meta = await client.PutAsJsonAsync($"/courses/{_visible.Id}/attachments/{link.Id}", new { newFileName = "lost.txt" });
+        vanishing.AfterReads(null);
+
+        Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound], new[] { shared.StatusCode, file.StatusCode, meta.StatusCode });
+        Assert.Equal((before.Path, "kept.txt"), (Row(link.AttachmentId).Path, Row(link.AttachmentId).FileName));
+    }
+
     // --- what PUT writes, whatever the check -------------------------------------------------------------------------
 
     [Fact]
@@ -717,6 +744,22 @@ public class SharedAttachmentControllerTests : IClassFixture<ContosoApiFactory>,
     {
         public List<AttachmentAccess> Kinds { get; } = [];
         public List<List<IEntityAttachment<int, int, int, Attachment>>> Links { get; } = [];
+    }
+
+    /// <summary>Hides every row once a number of queries saw it, as a row deleted between two reads of one request is.</summary>
+    public sealed class Vanishing
+    {
+        private int? _reads;
+        public void AfterReads(int? reads) => _reads = reads;
+        public bool Hides() => _reads != null && _reads-- <= 0;
+    }
+    private sealed class VanishingAttachments(Vanishing vanishing) : GlobalFilteredQueryBuilderBase<Attachment>
+    {
+        public override IQueryable<Attachment> Build(IQueryable<Attachment> query, ISearchObject<int>? so) => vanishing.Hides() ? query.Where(x => false) : query;
+    }
+    private sealed class VanishingLinks(Vanishing vanishing) : GlobalFilteredQueryBuilderBase<CourseAttachment>
+    {
+        public override IQueryable<CourseAttachment> Build(IQueryable<CourseAttachment> query, ISearchObject<int>? so) => vanishing.Hides() ? query.Where(x => false) : query;
     }
 
     private sealed class CourseScope(HiddenCourses hidden) : GlobalFilteredQueryBuilderBase<Course>

@@ -5,6 +5,7 @@ using Regira.Entities.Preppers.Abstractions;
 using Regira.Entities.Extensions;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Services;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Validators;
 using Regira.Entities.Validators.Abstractions;
@@ -64,6 +65,7 @@ public class EntityWriteService<TContext, TEntity, TKey>(
 
     public virtual async Task Add(TEntity item, CancellationToken token = default)
     {
+        UnwrittenItems.Remove(item);
         var guarded = GuardNestedWrites(item);
 
         using (var marked = CanMarkAndFail(item) ? new ChangeTrackerLog(DbContext) : null)
@@ -93,8 +95,6 @@ public class EntityWriteService<TContext, TEntity, TKey>(
             item.Id = original.Id;
         }
 
-        Logger?.LogDebug("Modifying {EntityType} #{Id}{Original}", typeof(TEntity).FullName, item.Id, original == null ? "" : " with original");
-
         // Before the preppers, over the whole graph: a Related() sync attaches each child's graph, which reaches
         // this entity through a back-reference and every sibling through this entity — their fixup, which undoes
         // a foreign-key change, would otherwise run before TrackAsUpdateOf gets to check each of them.
@@ -105,27 +105,32 @@ public class EntityWriteService<TContext, TEntity, TKey>(
         // after that pass, which may drop a navigation the foreign key moved away from; on every path, found or not
         var guarded = GuardNestedWrites(item);
 
+        // no stored row: nothing is prepared, so no child row stays tracked to fail the next SaveChanges
+        if (original == null)
+        {
+            Logger?.LogDebug("{EntityType} #{Id} not found, nothing modified", typeof(TEntity).FullName, item.Id);
+            guarded?.NotFound(DbContext);
+            UnwrittenItems.Add(item);
+            return null;
+        }
+
+        UnwrittenItems.Remove(item);
+        Logger?.LogDebug("Modifying {EntityType} #{Id}", typeof(TEntity).FullName, item.Id);
+
         // The concurrency tokens the client sent, read before any prepper runs: a prepper may overwrite them
         // ([ServerOwned] restores from the stored row), and the check has to compare the client's value.
         var clientTokens = DbContext.CaptureClientTokens(item);
         // a required stamp the client left out refuses the update before a prepper marks anything
-        if (original != null)
-        {
-            ConcurrencyTokenExtensions.RequireSuppliedStamps(item, clientTokens);
-        }
+        ConcurrencyTokenExtensions.RequireSuppliedStamps(item, clientTokens);
 
-        // no stored row: no validator runs and Modify answers null (not found); this path keeps no log
-        using (var marked = original != null && CanMarkAndFail(item) ? new ChangeTrackerLog(DbContext) : null)
+        using (var marked = CanMarkAndFail(item) ? new ChangeTrackerLog(DbContext) : null)
         {
             await PrepareAndValidate(marked, item, original, EntityWriteOperation.Modify, guarded, token);
         }
 
         guarded?.BeforeTracking(DbContext);
-        if (original != null)
-        {
-            DbContext.TrackAsUpdateOf(item, original, clientTokens);
-            guarded?.AfterTracking(DbContext);
-        }
+        DbContext.TrackAsUpdateOf(item, original, clientTokens);
+        guarded?.AfterTracking(DbContext);
 
         return original;
     }
@@ -149,8 +154,8 @@ public class EntityWriteService<TContext, TEntity, TKey>(
         => NestedGraphGuard.Guard(DbContext, item, preppers.FindMatchingServices(item));
 
     /// <summary>
-    /// Runs <see cref="PrepareItem"/>, then <see cref="ValidateItem"/>, before the entity is tracked — the validators only
-    /// on <see cref="Add"/> and on a <see cref="Modify"/> that found its stored row. A <c>Related()</c> sync marks child rows
+    /// Runs <see cref="PrepareItem"/>, then <see cref="ValidateItem"/>, before the entity is tracked;
+    /// a <see cref="Modify"/> that found no stored row runs neither. A <c>Related()</c> sync marks child rows
     /// on the way, so a throw from either stage (a prepper's exception or the validators' refusal) takes back every row
     /// <paramref name="marked"/> saw tracked or change state, and stops tracking <paramref name="item"/> itself should the
     /// caller have tracked it. No log (<c>null</c>): neither a prepper nor a validator runs for the item.
@@ -162,10 +167,7 @@ public class EntityWriteService<TContext, TEntity, TKey>(
             await PrepareItem(item, original, token);
             // the key each reduced reference writes is settled before the validators judge it
             guarded?.AfterPreppers();
-            if (operation == EntityWriteOperation.Add || original != null)
-            {
-                await ValidateItem(item, original, operation, token);
-            }
+            await ValidateItem(item, original, operation, token);
         }
         catch when (marked != null)
         {

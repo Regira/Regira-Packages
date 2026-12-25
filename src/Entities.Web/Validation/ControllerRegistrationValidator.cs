@@ -49,7 +49,7 @@ public sealed class ControllerRegistrationValidator(ApplicationPartManager? part
         {
             yield return new EntityValidationIssue(EntityValidationSeverity.Error,
                 "Entity controllers map responses through IEntityMapper, but no mapper is registered. " +
-                "Configure one via UseEntities(o => o.UseMapsterMapping()) or o.UseAutoMapper().");
+                "Configure one via UseEntities(o => o.UseMapsterMapping()), o.UseAutoMapper() or o.UseManualMapping().");
         }
 
         // Mapping an attachment controller is the statement that clients download these files over HTTP, so a

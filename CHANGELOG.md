@@ -7,6 +7,48 @@ and leaves that package's `<Version>` higher than its last published version. At
 Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
 and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
+## 6.7.2 — 2026-12-25
+
+Every package is aligned at 6.7.2. Thirteen have changes of their own below. No package is new. Four ship only a dependency move: `Regira.Entities.Mapping.Mapster`, `Regira.Globalization.LibPhoneNumber`, `Regira.Office.Mail.MailKit` and `Regira.System.Scheduling.Quartz`. The other seventy-two are republished unchanged on the aligned number.
+
+### ⚠️ Upgrade notes
+
+- **`Regira.Entities.Mediator`, `Regira.Entities.Web`, `Regira.Entities.EFcore`, `Regira.Entities`:** A `PUT`, `PATCH` or `POST save` whose row disappears between the endpoint's check and the write answers 404 when the save wrote nothing else, on the attachment routes too. It answered 200 with `affected: 0`, or 409 when the entity has child rows. To act: a client handles this 404 as it does for a row that was never there. Code that sends `SaveCommand`, `PatchCommand` or an attachment update through `IEntitySender` checks for `null`, where it got a result with `Affected = 0`. A service whose `Save` inserts the missing row itself calls `Add`, or leaves the saving to `SaveChanges()`: a row it saves on its own is stored, but answered with a 404.
+- **`Regira.Entities.Web`, `Regira.Entities`:** On a controller, a `POST` to the entity's own route with an id no row has answers 404, as the other writes and the mapped endpoints do. It answered 204 and saved nothing. To act: a client that saves through `POST` handles the 404. A `POST` without an id, or with the id of a stored row, answers as before.
+- **`Regira.Entities.EFcore`:** `Modify` (and `Save`) on a row that is no longer stored runs no prepper and tracks nothing. Its child rows used to stay tracked, so the next `SaveChanges()` failed for the rest of the batch. It still answers `null`, and the check on nested writes still refuses first. To act: an app that inserted a missing row through its own prepper calls `Add` instead.
+- **`Regira.Security.Authentication.Web`:** `lockedOutEnd` in the answer of a refused sign-in is marked as UTC (it ends in `Z`), where a browser read it as local time. Only a host that reveals a lockout (`RevealsLockout`, or its own call to `CreateFailedResponse`) sends it. To act: a client that appended the `Z` or converted from UTC itself stops doing so.
+- **`Regira.Security`:** The guide's sign-in recipes for a minimal-API host and for a second credential clear the failed-access count after a successful sign-in, which `CreateSuccessResponse` does not do. An endpoint written from an earlier one never clears it, so separate typos add up to a lockout. To act: call `userManager.ResetAccessFailedCountAsync(user)` once the password and `CanSignIn(user)` pass.
+- **`Regira.Office.Csv.CsvHelper`:** The untyped `CsvManager.Read` throws CsvHelper's `BadDataException` for a stray quote in a column the header names, as `CsvManager<T>` does. It cut that row short and returned every later row empty, without an error. To act: an import catches the exception and refuses the file, or reads with `new CsvManager(new CsvHelperOptions { IgnoreBadData = true })`, which keeps a quote inside a field (`tw"o`) and every row; a field that opens with a quote and never closes it still takes in the lines after it.
+
+### New
+
+- `Regira.Entities`, `Regira.Entities.DependencyInjection`, `Regira.Entities.Mediator` — `e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines)` names the includes a save's response is re-read with, on a registration with its own includes enum. The re-read goes through the service's `List`, so an override of `Details` does not run for it. New `EntityRowLookup.FetchRow(id, includes)` reads one row with the named includes.
+- `Regira.Entities.DependencyInjection`, `Regira.Entities`, `Regira.Entities.Mediator`, `Regira.Entities.Web` — `UseEntities(o => o.UseManualMapping())` maps entities with the app's own code, without a mapping library: `e.UseMapping<TDto, TInputDto>(toDto, toEntity)` takes lambdas, static methods or the methods of a source generator such as Mapperly. An optional third map, `toInput`, is what a `PATCH` merges into, so an input member may be named differently from its entity member. A DTO pair without a map is a startup-validation error. The library maps the default DTOs of `int`-keyed attachments (`ToDto()`, `ToEntity<TEntityAttachment>()` in `Regira.Entities.Mapping`). Mapster and AutoMapper registrations are unchanged.
+- `Regira.Entities.Web` — startup validation (Development by default) warns for an input DTO member a `PATCH` clears when the client leaves it out: one the entity does not have by that name, or hides with `[JsonIgnore]`, whichever mapper runs. Collections of objects are not judged. Requests behave as before.
+
+### Fixes
+
+- `Regira.Entities` — an after-mapper for one DTO of an entity no longer throws `InvalidCastException` when the same entity is mapped to another DTO; it is skipped there.
+
+### Dependencies and security
+
+- `Regira.Office.OCR.PaddleOCR` — references YamlDotNet 18.1.2 itself, where `Sdcb.PaddleOCR` 3.3.2 brings 16.3.0 with a high advisory (NU1903, GHSA-r5w3-c3gf-w53h). The backend reads only its own embedded model files with it, never an uploaded image.
+- **Minor moves**, in the four packages named above: Mapster.DependencyInjection 10.0.16, libphonenumber-csharp 9.0.46, MailKit 5.2.0 and Quartz 4.10.1.
+
+### Guides
+
+- `Regira.Entities`:
+  - **Corrected examples:** pausing reactors for one call uses an `AsyncLocal` flag, since the singleton flag also silenced other requests' saves; the archived-records policy checks the role the guides create, `Administrator`, through `FindRoles()`; the order example's search text includes the customer's name; `Description` stays short enough for the normalized column; the sample attachment `uri` ends in `?inline=true`.
+  - **Saving:** what each `RefetchAfterSave` value answers with; leaving a to-one out of a save's response, and how an SPA form keeps it; validator and prepper lookups once per batch in a bulk insert, where a value queued earlier counts as taken; two people deciding on one row at once; settling a parent's total in the child's transaction; how the system writes a `[ServerOwned]` field; a row no client may send, such as a history row, is written by the parent's prepper, and how it does that on a create; a value every send of one transaction carries but no client may set.
+  - **Reading and searching:** hiding or masking a stored value, and why a processor never changes a stored column; filtering an include by the caller; a normalizer reads a related entity's text by its foreign key; SQLite decimals need no value converter, and sort and take `Min` and `Max` on `net10.0` and later; a search for “transaction” leads to its recipe, and one for a complex registration to the order example.
+  - **Attachments and labels:** two kinds of files on one owner share one link type; `UseRepository()` covers the link of each `HasAttachments()`, which returns the link's builder; resizing uploads in the browser; EntityLabels are title/value labels, and shared, filterable tags are a `Tag` entity with a join.
+  - **Pipeline, mapping and reference:** what a pipeline behaviour does not see (a policy's 401 or 403, an upload refused by type or size, the link lookup of a download by file name); an app's own write endpoint on an entity group needs the entity metadata, also with a policy of its own; hand-written and Mapperly maps; an AutoMapper pair with a rule in the callback gets no `UseMapping` or `AddMapping`, which would replace the rule without an error; the namespace reference lists `RefetchAfterSave`, `EntityReadOptions`, `EntityListOptions` and the non-generic `EntityInputException`, the one to catch.
+- `Regira.Security` — *A second credential* points to the SPA side of a sign-in endpoint of the app's own.
+- `Regira.Office`, `Regira.Entities` — the CSV notes and the Entities export example say that the CSV managers escape formulas by default (since 6.7.1).
+- `Regira.Media`, `Regira.Office` — the image and OCR examples check for a file that is not an image, where `Parse` answers `null` (SkiaSharp) or throws `ArgumentException` (GDI); the image example lists its `using` lines, and the registration heading names `IImageService`.
+- `Regira.Setup` — a `net10.0` app on a machine with only the .NET 11 runtime builds but does not start, and how to run it.
+- `Regira.Entities.Mapping.AutoMapper`, `Regira.Entities` — the AutoMapper adapter is a supported alternative for an app that already uses AutoMapper, and no longer marked deprecated. Mapster stays the default.
+
 ## 6.7.1 — 2026-12-19
 
 Every package is aligned at 6.7.1. This is a security release: most changes below tighten a default or add a limit, so read the upgrade notes before upgrading. No package is new. Fifty-five have changes of their own below. Two ship only dependency moves: `Regira.Entities.Mapping.Mapster` and `Regira.Office.Mail.MailKit`. The other thirty-two are republished unchanged on the aligned number. Nothing is published outside the aligned number.

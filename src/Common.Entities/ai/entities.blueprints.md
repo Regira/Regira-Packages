@@ -6,7 +6,7 @@ Ready-to-copy **feature slices** proven in the Regira reference applications. Ea
 |---|---|
 | [Contact data & addresses](#contact-data--addresses-on-any-entity) | Phone/email rows or an address list on any entity — no party model required |
 | [Stakeholders](#stakeholders--parties-contactdata-addresses) | People/organizations with contact data, addresses and typed relations (CRM-style) |
-| [EntityLabels](#entitylabels--free-form-labels-on-any-entity) | User-defined key/value tags on arbitrary entities, searchable via `Q` |
+| [EntityLabels](#entitylabels--free-form-labels-on-any-entity) | User-defined title/value labels on arbitrary entities, searchable via `Q` |
 | [Multi-tenancy](#multi-tenancy--ihastenantid--global-filter--primer) | Row-level tenant isolation: every query scoped, every write stamped |
 | [Recursive entities](#recursive-entities--whole-subtree-filtering-with-mapped-db-functions) | Ancestor/descendant filters and tree endpoints over self-referencing entities — **trees and multi-parent graphs alike** (the worked example is a category with several parents) |
 | [Identity users as entities](#identity-users-as-framework-entities) | Manage ASP.NET Identity users through the standard entity pipeline |
@@ -512,7 +512,7 @@ confirmed, or by a stored external login (`Regira.Security` → `security.instru
 
 ## EntityLabels — free-form labels on any entity
 
-User-defined `Title`/`Value` pairs ("IP address = 10.0.0.5", "serial = X-123") attached to an entity, editable inside the owner's form, orderable, and searchable through the owner's `Q`. **Not** a polymorphic single-table design: each owner gets its own thin label subclass and table — no `ObjectType` discriminator, no cross-owner queries to guard, cheap FKs. (The same abstract-base + per-owner-subclass shape as [Contact data & addresses](#contact-data--addresses-on-any-entity) — the three compose freely on one owner.)
+User-defined `Title`/`Value` pairs ("IP address = 10.0.0.5", "serial = X-123") attached to an entity, editable inside the owner's form, orderable, and searchable through the owner's `Q`. **Not** a polymorphic single-table design: each owner gets its own thin label subclass and table — no `ObjectType` discriminator, no cross-owner queries to guard, cheap FKs. (The same abstract-base + per-owner-subclass shape as [Contact data & addresses](#contact-data--addresses-on-any-entity) — the three compose freely on one owner.) For shared tags that lists filter on (`?tagId=`), model a `Tag` entity with an owned join instead: [`entities.instructions.md`](./entities.instructions.md) → Many-to-Many Relations.
 
 **Registrations:** none — labels are owned `Related()` children of entities you already registered.
 
@@ -1378,7 +1378,9 @@ Copy the **EntityLabels blueprint**: an abstract `EntityLabelBase` (`Title`/`Val
 collection — `e.Related(x => x.Labels, x => x.Labels?.SetSortOrder())` — behind an includes flag ordered by
 `SortOrder`. Search works by folding label text into the owner's `NormalizedContent` via one global
 `options.AddNormalizer<IEntityLabel, EntityLabelNormalizer>()` + the owner's normalizer. Needs no
-registrations of its own.
+registrations of its own. Shared, filterable tags (one tag list, `?tagId=`, related-by-tag) are not this
+blueprint: model a `Tag` lookup entity plus an owned join with `e.Related(x => x.Tags)`
+(`entities.instructions` → *Many-to-Many Relations*; `entities.examples` → *Product entity*).
 
 **See:** `get_package(id: "Regira.Entities", section: "blueprints", heading: "EntityLabels")`.
 

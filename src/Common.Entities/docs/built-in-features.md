@@ -439,17 +439,39 @@ Registers a set of commonly used features for typical applications, including:
 ```csharp
 services.UseEntities<AppDbContext>(o =>
 {
-    o.RefetchAfterSave = RefetchAfterSave.WhenProcessorsRegistered; // save endpoints re-fetch only when needed
+    o.RefetchAfterSave = RefetchAfterSave.WhenProcessorsRegistered; // re-read only for entities with a processor
 })
-.For<Product>(e => e.SetReadBehavior(RefetchAfterSave.Never)); // per entity — fully replaces the global options
+.For<Product>(e => e.SetReadBehavior(RefetchAfterSave.Never)) // per entity — fully replaces the global options
+.For<Order, OrderSearchObject, OrderSortBy, OrderIncludes>(e =>
+    e.SetReadBehavior(RefetchAfterSave.Always, OrderIncludes.Lines)); // re-read with these includes only
 ```
 
 - `Details(id)` always eager-loads every registered include (the OR of all `TIncludes` flags); gate each
   navigation behind its flag so `List`/`Search` stay lean while `Details` still loads the full graph.
-- **`RefetchAfterSave`** (`Always` default / `WhenProcessorsRegistered` / `Never`) — whether the web save
-  endpoints re-fetch the saved entity via `Details(id)` for the response.
+- **`RefetchAfterSave`** — what the save endpoints (`POST`, `PUT`, `PATCH`, `POST save`) answer with:
+  - `Always` (default): the row re-read via the service's `Details(id)`, as `GET /{id}` answers it, without what a `DetailsQuery` handler
+    of the app's own adds
+  - `WhenProcessorsRegistered`: the same when the entity has a processor, otherwise as `Never`
+  - `Never`: the saved input, mapped to the DTO. Generated keys and computed columns are there; references,
+    collections that were not sent, values a database trigger writes and values a processor fills in are not. An
+    after-mapper still runs
 - **`SetReadBehavior(...)`** — the per-entity override; when registered it fully replaces the global
   options for that entity.
+- **`SetReadBehavior(refetchAfterSave, includes)`** — on a registration with its own includes enum, the re-read
+  loads the named includes, plus what `Includes(...)` loads without a flag. Processors run and receive those flags.
+  - The row is read through the service's `List` with includes, so an override of `Details` does not run for it. Fill
+    `[NotMapped]` data it adds in a processor, and hide a stored value as described below, or leave the includes out
+  - `0` re-reads the row without flagged includes; combined with `Never` the call throws an `ArgumentException`
+- A processor must not change a stored column. Processors also run on the rows a write reads (the merge base of a
+  `PATCH`, the stored row `[ServerOwned]` restores from), so the changed value would be saved over the stored one.
+- To hide a stored value, leave the column out of every DTO. To show a mask, give it a `[NotMapped]` getter of its own on
+  the entity (`public string? IbanMask => Iban == null ? null : "****";`) and that member on the DTO: it is mapped wherever
+  the entity is, nested in another entity's response too. An after-mapper that blanks the column runs for the root only,
+  so a nested DTO would carry the real value. Keep the column off the input DTO and mark it `[ServerOwned]`: a `PUT` of
+  what was read does not carry it and would clear it. Set it from an action of its own, through the `DbContext`. Global
+  filters (tenant, owner) do not run on it: repeat their predicate in that action's query and answer 404 when no row
+  matches, or a caller can overwrite another tenant's value
+- The attachment routes do not use these settings.
 
 ### Startup validation
 
@@ -674,12 +696,14 @@ gets `DefaultArchivedFilter` without asking, and the application's own service c
 ```csharp
 using Microsoft.AspNetCore.Http;               // IHttpContextAccessor
 using Regira.Entities.Services.Abstractions;   // IArchivedReadPolicy, ArchivedReadPolicy
+using Regira.Security.Authentication.Jwt.Extensions;   // FindRoles() — package Regira.Security.Authentication
 
 services.AddHttpContextAccessor();
 services.AddSingleton<IArchivedReadPolicy>(sp =>
 {
     var http = sp.GetRequiredService<IHttpContextAccessor>();
-    return new ArchivedReadPolicy((entityType, archived) => http.HttpContext?.User.IsInRole("Admin") == true);
+    return new ArchivedReadPolicy((entityType, archived)
+        => http.HttpContext?.User.FindRoles().Contains("Administrator", StringComparer.OrdinalIgnoreCase) == true);
 });
 ```
 

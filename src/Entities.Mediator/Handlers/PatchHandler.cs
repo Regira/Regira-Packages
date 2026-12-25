@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 using Regira.DAL.Paging;
+using Regira.Entities.DependencyInjection.Mapping;
 using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Mediator.Requests;
 using Regira.Entities.Models;
@@ -58,7 +60,10 @@ public class PatchHandler<TEntity, TKey, TDto, TInputDto>(IServiceProvider servi
 
         var serializerOptions = request.SerializerOptions ?? DefaultSerializerOptions;
         // serializing TEntity and deserializing as TInputDto keeps TInputDto as the write boundary
-        var baseJson = JsonSerializer.Serialize(existing, serializerOptions);
+        // (or the input DTO the app maps the row to, whose members need not be named as the entity's)
+        var baseJson = Services.GetService<EntityInputMap<TEntity, TInputDto>>() is { } toInput
+            ? JsonSerializer.Serialize(toInput.Map(existing), serializerOptions)
+            : JsonSerializer.Serialize(existing, serializerOptions);
         var mergedJson = ApplyJsonMergePatch(baseJson, request.Patch, serializerOptions);
         TInputDto mergedInput;
         try

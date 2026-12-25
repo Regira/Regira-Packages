@@ -50,8 +50,8 @@ flowchart TB
 ```
 
 The highlighted boxes are the helper services an application registers, and the dashed one is the mapping engine it
-picks with `UseMapsterMapping()` or `UseAutoMapper()` — the engine's package supplies the `IEntityMapper`, which runs
-the AfterMappers once the engine has mapped. The others are the framework's defaults.
+picks with `UseMapsterMapping()` or `UseAutoMapper()`, or its own maps with `UseManualMapping()` — each supplies the
+`IEntityMapper`, which runs the AfterMappers once the entity is mapped. The others are the framework's defaults.
 The endpoints send their requests through `IEntitySender` ([Entity Operations](web-endpoints.md#entity-operations)),
 which adds what an endpoint answers — paging defaults, DTO mapping, the re-read after a save. Code that calls
 `IEntityService` directly gets the same filters, preppers and validators without those.
@@ -246,7 +246,8 @@ public interface IIncludableQueryBuilder<TEntity, TKey, TIncludes>
 
 ### Entity Processors
 
-- Processors modify/decorate entities after fetching from database
+- Processors fill `[NotMapped]` members of entities after fetching from database; they never change a stored column (see
+  [Read behavior](built-in-features.md#read-behavior))
 - Inline shortcut is available
 - Implement interface, no base class provided
 
@@ -353,8 +354,9 @@ skips that check; the validators run on every write path.
 - Inline shortcut is available: `e.Validate(ctx => …)` or `e.Validate(async ctx => …)`, and
   `e.Validate(async (ctx, db, token) => …)` with the `DbContext` and the write's cancellation token for its queries. The
   write awaits an async delegate, so an error added after an `await` still refuses it
-- A `Modify` whose stored row is not found runs its preppers and no validator, answers `null` (not found), and takes
-  nothing back: a prepper that throws there leaves what it marked
+- A `Modify` whose stored row is not found runs no prepper and no validator, starts tracking nothing and answers `null`
+  (not found), so the rest of a batch still saves. An item the caller itself loaded with tracking stays tracked:
+  detach it, or its edits fail the `SaveChanges()` (a deleted row) or are saved after all (a row a global filter hides)
 - An `Add` or `Modify` that a validator refuses, or that a prepper throws in, takes back what its preppers marked —
   the rows a `Related()` sync added, changed or deleted, and a row a prepper added or loaded with tracking, its edits
   with it — and leaves the item itself untracked, even when the caller tracked it. A prepper's plain edit to another
@@ -885,7 +887,8 @@ services.UseEntities<ShopDbContext>(o => o.UseDefaults())
 - `Save` routes to the wrapper's own `Add` or `Modify`, so logic around a create or an update goes there; the
   members a wrapper can override are listed under [Built-in Features → Wrapping service](built-in-features.md#wrapping-service)
 - An override of `Details(id)` on an `IArchivable` entity overrides `Details(id, archived)` too: a read with
-  `?archived=` and the re-read after a save go through the second
+  `?archived=` and the re-read after a save go through the second. With named includes the re-read goes through `List`
+  instead (see [Read behavior](built-in-features.md#read-behavior))
 - Implemented over another store — reference data in memory, a remote API — the class is an `IEntityService<…>` of its
   own, registered with `UseEntityService`; it runs no preppers or validators unless it calls them (see
   [Entity Validators](#entity-validators))
