@@ -512,7 +512,7 @@ confirmed, or by a stored external login (`Regira.Security` → `security.instru
 
 ## EntityLabels — free-form labels on any entity
 
-User-defined `Title`/`Value` pairs ("IP address = 10.0.0.5", "serial = X-123") attached to an entity, editable inside the owner's form, orderable, and searchable through the owner's `Q`. **Not** a polymorphic single-table design: each owner gets its own thin label subclass and table — no `ObjectType` discriminator, no cross-owner queries to guard, cheap FKs. (The same abstract-base + per-owner-subclass shape as [Contact data & addresses](#contact-data--addresses-on-any-entity) — the three compose freely on one owner.)
+User-defined `Title`/`Value` pairs ("IP address = 10.0.0.5", "serial = X-123") attached to an entity, editable inside the owner's form, orderable, and searchable through the owner's `Q`. **Not** a polymorphic single-table design: each owner gets its own thin label subclass and table — no `ObjectType` discriminator, no cross-owner queries to guard, cheap FKs. (The same abstract-base + per-owner-subclass shape as [Contact data & addresses](#contact-data--addresses-on-any-entity) — the three compose freely on one owner.) For shared tags that lists filter on (`?tagId=`), model a `Tag` entity with an owned join instead: [`entities.instructions.md`](./entities.instructions.md) → Many-to-Many Relations.
 
 **Registrations:** none — labels are owned `Related()` children of entities you already registered.
 
