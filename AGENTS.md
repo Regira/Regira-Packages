@@ -163,17 +163,22 @@ nuget.org** — never overwritten or reused.
 Commit or push only when the user explicitly asks. Leave finished work in the working tree and report
 what is ready — a review verdict ("ready to commit") or a checklist step is not that ask.
 
-- **One branch and one pull request per self-contained change, into `wip`.** Cut the branch from the latest
-  `origin/wip` (`fix/…`, `feat/…`, `docs/…`) and put the tests, guide text and changelog bullet in the same PR.
-- **A direct commit to `wip` is possible but discouraged.** Keep it for a small edit that needs no review, such as
+- **Work collects on `release/<version>`**, the branch of the planned release (`release/6.8.0`). It is cut from `main`
+  when the previous release is out, and deleted once its own release is in `main`. While two are open, a change goes
+  into the oldest one it has to ship in, and that branch is merged into the newer one. The name never is `v<version>`:
+  the release tag has that name.
+- **One branch and one pull request per self-contained change, into the release branch.** Cut the branch from the latest
+  `origin/release/<version>` (`fix/…`, `feat/…`, `docs/…`) and put the tests, guide text and changelog bullet in the same PR.
+- **A direct commit to the release branch is possible but discouraged.** Keep it for a small edit that needs no review, such as
   a line in this file or a typo in a guide. A change to package code gets a PR. Never push to `main` directly.
 - **The owner approves and merges.** Open the PR and stop there; merge only when the user names that PR. A PR into
-  `wip` is squashed, so each change is one commit that can be reverted.
-- **`wip` goes into `main` only for a release**, as one PR with a merge commit: a squash drops the separate
-  commits from `main` and leaves open branches on a history `main` does not have.
+  the release branch is squashed, so each change is one commit that can be reverted.
+- **The release branch goes into `main` only for its release**, as one squashed PR, so `main` holds one commit per
+  release. The commit of each change stays on the release PR's page. A branch still open after that is rebased onto
+  the next release branch.
 - **Work in a worktree of your own** when another session may be using the checkout.
-- **Two PRs that both add a bullet under *Unreleased* conflict in `CHANGELOG.md`.** Merge `origin/wip` into the
-  branch and keep both bullets.
+- **Two PRs that both add a bullet under *Unreleased* conflict in `CHANGELOG.md`.** Merge `origin/release/<version>`
+  into the branch and keep both bullets.
 
 ---
 
