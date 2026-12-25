@@ -6,7 +6,7 @@ Ready-to-copy **feature slices** proven in the Regira reference applications. Ea
 |---|---|
 | [Contact data & addresses](#contact-data--addresses-on-any-entity) | Phone/email rows or an address list on any entity — no party model required |
 | [Stakeholders](#stakeholders--parties-contactdata-addresses) | People/organizations with contact data, addresses and typed relations (CRM-style) |
-| [EntityLabels](#entitylabels--free-form-labels-on-any-entity) | User-defined key/value tags on arbitrary entities, searchable via `Q` |
+| [EntityLabels](#entitylabels--free-form-labels-on-any-entity) | User-defined title/value labels on arbitrary entities, searchable via `Q` |
 | [Multi-tenancy](#multi-tenancy--ihastenantid--global-filter--primer) | Row-level tenant isolation: every query scoped, every write stamped |
 | [Recursive entities](#recursive-entities--whole-subtree-filtering-with-mapped-db-functions) | Ancestor/descendant filters and tree endpoints over self-referencing entities — **trees and multi-parent graphs alike** (the worked example is a category with several parents) |
 | [Identity users as entities](#identity-users-as-framework-entities) | Manage ASP.NET Identity users through the standard entity pipeline |

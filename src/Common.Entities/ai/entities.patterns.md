@@ -2622,7 +2622,8 @@ e.ReactMany(
 
 The reactor runs after the child's commit, in a scope of its own, so the parent's save is a second commit: a
 failure there is logged and the child's save stands. When both must commit together, send an empty `PatchCommand` for
-the parent after the child's save, in one transaction (*Several sends in one transaction*), instead of the reactor. With it registered, seeding needs no second pass over the
+each parent the change touches, the old one too when the FK moved, after the child's save and in one transaction
+(*Several sends in one transaction*), instead of the reactor. With it registered, seeding needs no second pass over the
 parents: seed the parents first, and each child wave settles them. The batch form matters here: a wave of a
 hundred lines is one call, which re-saves each of their invoices once, where a reactor per row (`e.React`) would
 re-save an invoice for every line. A flag the seeder sets in its own scope never reaches the reactor, which runs in

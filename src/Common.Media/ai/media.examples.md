@@ -29,7 +29,7 @@ using Regira.Media.Drawing.Services.Abstractions;  // IImageService
 public async Task<byte[]?> ProcessProductImage(byte[] uploadedBytes)
 {
     using var original = await _imageService.Parse(uploadedBytes);
-    if (original == null) return null;   // not an image: refuse the upload
+    if (original == null) return null;   // not an image: refuse the upload (the GDI backend throws ArgumentException)
     var size = await _imageService.GetDimensions(original);
     // Resize scales up as well as down: only shrink an image larger than 800×800
     using var resized  = size.Width > 800 || size.Height > 800
