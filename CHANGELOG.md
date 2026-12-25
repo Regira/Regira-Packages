@@ -9,13 +9,14 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
 ## 6.7.2 — 2026-12-24
 
-Every package is aligned at 6.7.2. Twelve have changes of their own below. No package is new, and one moves an upstream dependency: `Regira.Office.OCR.PaddleOCR`. The other seventy-seven are republished unchanged on the aligned number.
+Every package is aligned at 6.7.2. Thirteen have changes of their own below. No package is new, and one moves an upstream dependency: `Regira.Office.OCR.PaddleOCR`. The other seventy-six are republished unchanged on the aligned number.
 
 ### ⚠️ Upgrade notes
 
 - **`Regira.Entities.Mediator`, `Regira.Entities.Web`, `Regira.Entities.EFcore`, `Regira.Entities`:** A `PUT`, `PATCH` or `POST save` whose row is gone when the write looks it up, after the endpoint found it, answers 404 when the save wrote nothing else, on the attachment routes too. It answered 200 with `affected: 0` and the input, or a 409 when the entity has child rows. To act: a client that saves a row someone else may delete handles the 404 as it does for a row that was never there. Code that sends `SaveCommand`, `PatchCommand` or an attachment update through `IEntitySender` gets `null`, the not-found answer, where it got a result with `Affected = 0`: check for it. A service whose `Save` inserts the missing row itself calls `Add`, or leaves the saving to `SaveChanges()`: a row it inserts through the `DbContext` and saves on its own is stored, but answered with a 404.
 - **`Regira.Entities.EFcore`:** `Modify` (and `Save`) on a row that is no longer stored runs no prepper and tracks nothing. Its child rows used to stay tracked, so the next `SaveChanges()` failed for every other row of the batch. It still answers `null`, and the check on nested writes still refuses first. To act: an app that inserted a missing row through its own prepper calls `Add` instead.
 - **`Regira.Security.Authentication.Web`:** `lockedOutEnd` in the answer of a refused sign-in is marked as UTC: the JSON ends in `Z`, where it had no time zone and a browser read it as local time. Only a host that reveals a lockout (`RevealsLockout`, or its own call to `CreateFailedResponse`) sends it. To act: a client that appended the `Z` itself, or converted the value from UTC, stops doing so.
+- **`Regira.Office.Csv.CsvHelper`:** The untyped `CsvManager.Read` throws CsvHelper's `BadDataException` for a field with a stray quote, as `CsvManager<T>` does and the guide says. It cut that row short and returned every later row empty, without an error. To act: an import catches the exception and refuses the file, or reads with `new CsvManager(new CsvHelperOptions { IgnoreBadData = true })`, which takes such a field as it stands and keeps every row.
 
 ### New
 

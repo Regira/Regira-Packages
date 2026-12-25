@@ -19,10 +19,10 @@ public class CsvManager(CsvHelperOptions? options = null) : CsvManager<IDictiona
         // headers
         var keys = new List<string>();
         await csvReader.ReadAsync();
-        int numberOfKeys = 0;
-        while (csvReader.TryGetField<string>(numberOfKeys++, out var header))
+        // GetField, not TryGetField: that one answers false on bad data too, and the reader then stays on that row
+        for (var i = 0; i < csvReader.Parser.Count; i++)
         {
-            keys.Add(header!);
+            keys.Add(csvReader.GetField(i)!);
         }
 
         var items = new List<IDictionary<string, object>>();
@@ -30,13 +30,11 @@ public class CsvManager(CsvHelperOptions? options = null) : CsvManager<IDictiona
         while (await csvReader.ReadAsync())
         {
             var dic = new Dictionary<string, object>();
-            for (var i = 0; i < keys.Count; i++)
+            // a short row has no key for the cells it lacks
+            var count = Math.Min(keys.Count, csvReader.Parser.Count);
+            for (var i = 0; i < count; i++)
             {
-                if (csvReader.TryGetField<string>(i, out var value))
-                {
-                    var key = keys[i];
-                    dic[key] = value!;
-                }
+                dic[keys[i]] = csvReader.GetField(i)!;
             }
             items.Add(dic);
         }
