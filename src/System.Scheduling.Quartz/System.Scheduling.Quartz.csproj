@@ -11,7 +11,7 @@
     <AssemblyName>Regira.System.Scheduling.Quartz</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
-    <Version>6.7.1</Version>
+    <Version>6.7.2</Version>
     <Description>Runs the Regira scheduling contract (IJobScheduler, IJobHandler) on a Quartz.NET 4 scheduler the application configures itself.</Description>
     <PackageTags>regira;system;scheduling;jobs;cron;quartz</PackageTags>
   </PropertyGroup>
