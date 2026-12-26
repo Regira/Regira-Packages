@@ -40,6 +40,11 @@ These categories are on the gated fixtures only. Nothing about the default run c
 one before you push. `Browser` marks the HTML-to-PDF fixtures that drive Chromium, which they download on their
 first run and start once per PDF; add `&TestCategory!=Browser` to leave them out too.
 
+### On GitHub
+
+The *Test* workflow builds the solution and runs the tests on Windows for every pull request and every push to `main`.
+It leaves out `Containers`, `MongoDb` and `Network`, so a green check does not replace the full run before a release.
+
 ### Test parallelism
 
 `dotnet test` already runs the test assemblies concurrently (the CLI hands MSBuild `-maxcpucount`), so the
