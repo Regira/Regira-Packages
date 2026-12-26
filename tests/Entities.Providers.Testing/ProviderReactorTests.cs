@@ -19,7 +19,6 @@ namespace Entities.Providers.Testing;
 /// keyed query of their own, with an IN list for a single key and an OR of key equalities for a composite key.
 /// </summary>
 [TestFixtureSource(typeof(ProviderFixtureSource))]
-[Category("Containers")]
 public class ProviderReactorTests(DbProvider provider)
 {
     private readonly List<IEntityChange<Widget>> _reacted = [];
