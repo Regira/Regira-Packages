@@ -39,9 +39,19 @@ public class ProviderLikeEscapeTests(DbProvider provider)
     [OneTimeTearDown]
     public async Task OneTimeTearDown()
     {
-        await _dbContext.DisposeAsync();
-        await _serviceProvider.DisposeAsync();
-        await _harness.DisposeAsync();
+        // Null when the container provider was skipped in OneTimeSetUp.
+        if (_dbContext is not null)
+        {
+            await _dbContext.DisposeAsync();
+        }
+        if (_serviceProvider is not null)
+        {
+            await _serviceProvider.DisposeAsync();
+        }
+        if (_harness is not null)
+        {
+            await _harness.DisposeAsync();
+        }
     }
 
     [TestCase("50%*", "50% off")]
