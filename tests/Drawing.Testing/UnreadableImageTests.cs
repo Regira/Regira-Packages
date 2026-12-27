@@ -44,13 +44,14 @@ public class UnreadableImageTests(IImageService service)
             yield return new TestCaseData(run, Text, true).SetArgDisplayNames(name, "text", "stream");
             yield return new TestCaseData(run, Array.Empty<byte>(), false).SetArgDisplayNames(name, "empty", "bytes");
             yield return new TestCaseData(run, Array.Empty<byte>(), true).SetArgDisplayNames(name, "empty", "stream");
+            yield return new TestCaseData(run, null, false).SetArgDisplayNames(name, "no content");
         }
     }
 
     [TestCaseSource(nameof(Operations))]
-    public async Task Is_Refused_With_ArgumentException(Func<IImageService, ImageFile, Task> run, byte[] content, bool asStream)
+    public async Task Is_Refused_With_ArgumentException(Func<IImageService, ImageFile, Task> run, byte[]? content, bool asStream)
     {
-        var file = asStream ? new ImageFile { Stream = new MemoryStream(content) } : new ImageFile { Bytes = content };
+        var file = asStream ? new ImageFile { Stream = new MemoryStream(content!) } : new ImageFile { Bytes = content };
         await Assert.ThrowsAsync<ArgumentException>(() => run(service, file));
     }
 }
