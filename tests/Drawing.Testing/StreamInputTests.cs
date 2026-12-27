@@ -20,7 +20,7 @@ public class StreamInputTests(IImageService service)
 
     private static readonly byte[] Png = TestImages.BlackPng(40, 20);
 
-    /// <summary>A stream that can only be read forward, such as an upload or a network response.</summary>
+    /// <summary>A stream that can only be read forward, such as an unbuffered request body or a network response.</summary>
     private sealed class ForwardOnlyStream(byte[] content) : MemoryStream(content)
     {
         public override bool CanSeek => false;

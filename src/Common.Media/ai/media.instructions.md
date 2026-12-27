@@ -43,8 +43,22 @@ version of `SkiaSharp` the app resolves. The `SkiaSharp` package brings it for W
 
 Both implement `IImageService` and are interchangeable.
 
-Neither backend applies a photo's EXIF orientation: read it with SkiaSharp's `SKCodec.Create(stream).EncodedOrigin` and
-turn the image before resizing. `Rotate` turns clockwise for positive degrees.
+Neither backend applies a photo's EXIF orientation: read it with SkiaSharp and turn the image before resizing. `Rotate`
+turns clockwise for positive degrees. `SKCodec.Create(stream)` closes the stream it is given; wrapping the stream in an
+`SKManagedStream` leaves it open:
+
+```csharp
+using SkiaSharp;
+using System.IO;
+
+using var stream = File.OpenRead("photo.jpg");
+SKEncodedOrigin? origin;
+using (var codec = SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false)))
+{
+    origin = codec?.EncodedOrigin; // null when the file is not an image
+}
+stream.Position = 0; // ready for Parse
+```
 
 ---
 
@@ -164,8 +178,9 @@ image is opaque and a semi-transparent pixel (an anti-aliased edge of coloured t
 
 **A stream you pass in stays open, and disposing it is up to you.** The SkiaSharp backend's parsed file keeps a stream
 that can seek and reads it again for every operation, so dispose the stream after the last one; disposing the parsed file
-disposes it too. A forward-only stream, such as an upload, is copied into memory by `Parse`; an `ImageFile` you build
-yourself for SkiaSharp needs a stream that can seek.
+disposes it too. `Parse` copies a stream that cannot seek, such as an unbuffered request body, into memory. The stream of
+an uploaded `IFormFile` can normally seek, so it is kept: leave it open until the last operation. An `ImageFile` you
+build yourself for SkiaSharp needs a stream that can seek.
 
 A decoded image takes width × height × 4 bytes whatever its file size, so every bitmap the library makes is held to
 `ImageLimits.MaxPixels` (`Regira.Media.Drawing.Utilities`): 268,435,456 pixels (256 megapixels, 16,384 × 16,384) by

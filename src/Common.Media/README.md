@@ -145,7 +145,7 @@ Check the result before using it: for content it cannot decode, such as an uploa
 
 The raw-pixels overload takes 4 bytes per pixel in B, G, R, A order, rows from top to bottom with no padding between them: exactly `width × height × 4` bytes (`RawPixelUtility.RequiredLength(size)`, `Regira.Media.Drawing.Utilities`), with straight alpha, as Docnet's `GetImage()` renders a page. Both backends check that length before they read a byte: another length, a width or height that is not positive, or a size whose bytes no array can hold throws `ArgumentException` naming the numbers; an implementation of your own calls `RawPixelUtility.EnsureLength` first. Take the width, height and bytes from one source, never pixels from a request with a size from elsewhere. The backends agree on opaque pixels only: GDI keeps the straight alpha, SkiaSharp reads it as premultiplied and draws onto white, so its image is opaque and a semi-transparent pixel (an anti-aliased edge of coloured text) comes out lighter than it is.
 
-A stream you pass in stays open, and disposing it is up to you. The SkiaSharp backend's parsed file keeps a stream that can seek and reads it again for every operation, so dispose the stream after the last one; disposing the parsed file disposes it too. A forward-only stream, such as an upload, is copied into memory by `Parse`; an `ImageFile` you build yourself for SkiaSharp needs a stream that can seek.
+A stream you pass in stays open, and disposing it is up to you. The SkiaSharp backend's parsed file keeps a stream that can seek and reads it again for every operation, so dispose the stream after the last one; disposing the parsed file disposes it too. `Parse` copies a stream that cannot seek, such as an unbuffered request body, into memory. The stream of an uploaded `IFormFile` can normally seek, so it is kept: leave it open until the last operation. An `ImageFile` you build yourself for SkiaSharp needs a stream that can seek.
 
 ### Size limit
 
@@ -318,7 +318,20 @@ using var img = await imageService.CreateTextImage("Hello World");   // implicit
 
 Both implement `IImageService` and are interchangeable in consuming code.
 
-Neither backend applies a photo's EXIF orientation: read it with SkiaSharp's `SKCodec.Create(stream).EncodedOrigin` and turn the image before resizing. `Rotate` turns clockwise for positive degrees.
+Neither backend applies a photo's EXIF orientation: read it with SkiaSharp and turn the image before resizing. `Rotate` turns clockwise for positive degrees. `SKCodec.Create(stream)` closes the stream it is given; wrapping the stream in an `SKManagedStream` leaves it open:
+
+```csharp
+using SkiaSharp;
+using System.IO;
+
+using var stream = File.OpenRead("photo.jpg");
+SKEncodedOrigin? origin;
+using (var codec = SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false)))
+{
+    origin = codec?.EncodedOrigin; // null when the file is not an image
+}
+stream.Position = 0; // ready for Parse
+```
 
 ## DTOs & API Integration
 
