@@ -179,6 +179,24 @@ public class AccountHardeningTests : IClassFixture<TestingWebApplicationFactory<
         (await CheckPassword("renamed-own-to@test.local", "Changed2")).ShouldBeTrue();
     }
 
+    // --- a body that holds no input ---------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("auth", "null")]
+    [InlineData("auth", "")]
+    [InlineData("auth/password/recover", "null")]
+    [InlineData("users/confirm-email", "null")]
+    public async Task ANullOrEmptyBody_AnswersAValidationProblem(string url, string body)
+    {
+        var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+
+        var response = await _factory.CreateClient().PostAsync(url, content);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.TryGetProperty("errors", out _).ShouldBeTrue();
+    }
+
     // --- sign-in: lockout --------------------------------------------------------------------------------------------
 
     // A locked-out account answers as an unknown name and a wrong password do, so the answer does not tell that the

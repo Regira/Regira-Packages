@@ -40,7 +40,7 @@ public class UsersController(UserManager<AppUser> userManager)
 
 ### Without controllers
 
-A minimal-API host maps the same routes. Each endpoint runs the controller's own action, so the requests, the answers, the lockout, the input limits and the revoking of refresh tokens are the same. The services are those above; `AddAuthorization()` takes the place of `AddControllers()`.
+A minimal-API host maps the same routes. Each endpoint runs the controller's own action, so the requests, the action's answers, the lockout, the input limits and the revoking of refresh tokens are the same. A body that is no JSON (`400`) or has another content type (`415`) is refused before the action, with an empty body where a controller sends a `ProblemDetails`; a request without a body answers `400`, where a controller answers `415`. The services are those above; `AddAuthorization()` takes the place of `AddControllers()`.
 
 <!-- no-compile -->
 ```csharp
@@ -59,8 +59,8 @@ api.MapUserEndpoints<AppUser>("Administrators");                           // us
 | `RevealsLockout` | `false` | tells a locked-out account so at sign-in, as the controller's `RevealsLockout` does |
 | `Exclude(…)` | none | leaves out the `AccountEndpoint`s it names |
 
-- The endpoints that act on the signed-in user require one without a global requirement: the default policy, and the host's fallback policy with it. The anonymous endpoints are those listed below.
-- `MapUserEndpoints` differs from the controller. `UserControllerBase` lets any signed-in user create accounts until `CanCreateUser()` is overridden; here the authorization policy of `POST users` is a required argument, and a blank or unregistered name throws at startup. `users/confirm-email` stays anonymous. Open sign-up is explicit, with `.AllowAnonymous()` on the group it returns: rate-limit it there with `.RequireRateLimiting("account")`.
+- The endpoints that act on the signed-in user require one without a global requirement: the default policy, and the host's fallback policy with it, read once at startup. The anonymous endpoints are those listed below.
+- `MapUserEndpoints` differs from the controller. `UserControllerBase` lets any signed-in user create accounts until `CanCreateUser()` is overridden; here the authorization policy of `POST users` is a required argument, and a blank or unregistered name throws at startup. `users/confirm-email` stays anonymous. Open sign-up is explicit, with `.AllowAnonymous()` on the group it returns: rate-limit it there with `.RequireRateLimiting("account")`. `AllowAnonymous()` on a parent group opens `POST users` too, whatever the policy, so map the account endpoints outside such a group.
 - The controllers' overrides have no counterpart. An application with a lockout policy of its own keeps the controllers; one whose sign-up fills columns of its own maps that endpoint itself on another route, beside `MapUserEndpoints`, which keeps `users/confirm-email`.
 
 ### Authorization: guarded by default

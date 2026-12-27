@@ -19,7 +19,7 @@ public static class AccountEndpointRouteBuilderExtensions
     /// <summary>
     /// Maps the routes of <c>AccountControllerBase</c> and <c>PasswordControllerBase</c> (<c>auth</c>, <c>auth/password</c>)
     /// as minimal-API endpoints, for an app without controllers. Each runs the controller's own action, so the requests,
-    /// the answers and the protections are the same: the lockout, the check of the audience and of the mailed page, the
+    /// the action's answers and the protections are the same: the lockout, the check of the audience and of the mailed page, the
     /// revoking of refresh tokens, the maximum lengths (<c>400</c>) and the 16 KB body limit (<c>413</c>).
     /// <para>
     /// Unlike the controllers, the endpoints that act on the signed-in user require one by themselves: they carry the
@@ -117,6 +117,8 @@ public static class AccountEndpointRouteBuilderExtensions
     /// Unlike the controller, which lets any signed-in user create accounts until <c>CanCreateUser</c> is overridden,
     /// the endpoint asks who may: <paramref name="createPolicy"/> is required. Open sign-up is said out loud too, with
     /// <c>.AllowAnonymous()</c> on the returned group; rate-limit it there (<c>.RequireRateLimiting("…")</c>).
+    /// <c>AllowAnonymous()</c> on a group these endpoints are mapped under opens <c>POST users</c> as well: it wins over
+    /// every policy.
     /// </para>
     /// </summary>
     /// <param name="endpoints">The app, or a group such as <c>app.MapGroup("/api")</c>.</param>
@@ -166,8 +168,12 @@ public static class AccountEndpointRouteBuilderExtensions
             .WithMetadata(new RequestSizeLimitAttribute(AccountInputLimits.RequestBody))
             .AddEndpointFilter(async (context, next) =>
             {
-                // the input is every handler's first parameter
-                var input = context.Arguments[0]!;
+                // the input is every handler's first parameter; null for a body that is null, empty or missing, since the
+                // filters still run after a required body was not bound
+                if (context.Arguments[0] is not { } input)
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { [string.Empty] = ["A non-empty request body is required."] });
+                }
                 var results = new List<ValidationResult>();
                 if (Validator.TryValidateObject(input, new ValidationContext(input), results, validateAllProperties: true))
                 {
@@ -182,12 +188,14 @@ public static class AccountEndpointRouteBuilderExtensions
 
     /// <summary>
     /// The default policy, and the fallback policy with it: authorization metadata takes an endpoint out of the fallback
-    /// policy, which may be the stricter one.
+    /// policy, which may be the stricter one. Read once, as the endpoints are mapped.
     /// </summary>
     private static RouteHandlerBuilder RequireSignedInUser(this RouteHandlerBuilder endpoint, IEndpointRouteBuilder endpoints)
     {
         endpoint.RequireAuthorization();
-        if (AuthorizationOf(endpoints).FallbackPolicy is { } fallback)
+        // from the provider, as the authorization middleware asks it: an app's own provider may bring the policy
+        var provider = endpoints.ServiceProvider.GetService<IAuthorizationPolicyProvider>();
+        if (provider?.GetFallbackPolicyAsync().GetAwaiter().GetResult() is { } fallback)
         {
             endpoint.RequireAuthorization(fallback);
         }

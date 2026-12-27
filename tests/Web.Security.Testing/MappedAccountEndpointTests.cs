@@ -60,6 +60,52 @@ public class MappedAccountEndpointTests(TestingWebApplicationFactory<IdentitySta
             .ToArray();
     }
 
+    // A required body that is null or absent leaves the input null, and the endpoint filters still run. On a host in
+    // Production: in Development the framework throws before them.
+    [Theory]
+    [InlineData("null")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task A_Null_Empty_Or_Missing_Body_Answers_BadRequest(string? body)
+    {
+        await using var app = Host();
+        app.MapAccountEndpoints<TestUser>();
+        app.MapUserEndpoints<TestUser>("Everyone");
+        await app.StartAsync();
+        // the endpoints that take input are those with a body limit
+        var urls = app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<IRequestSizeLimitMetadata>() != null)
+            .Select(e => e.RoutePattern.RawText!.Trim('/'))
+            .ToArray();
+        urls.Length.ShouldBe(7);
+
+        var answers = new List<string>();
+        foreach (var url in urls)
+        {
+            var content = body == null ? null : new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            var response = await Client(app, "someone").PostAsync(url, content);
+            answers.Add($"{url} {(int)response.StatusCode} {response.Content.Headers.ContentType?.MediaType}");
+        }
+
+        answers.ShouldBe(urls.Select(url => $"{url} 400 application/problem+json"));
+    }
+
+    // The answers that differ from the controllers', which send a ProblemDetails: refused before the filters and the action.
+    [Theory]
+    [InlineData("application/json", HttpStatusCode.BadRequest)]
+    [InlineData("text/plain", HttpStatusCode.UnsupportedMediaType)]
+    public async Task A_Body_That_Is_No_Json_Is_Refused_With_An_Empty_Body(string contentType, HttpStatusCode expected)
+    {
+        await using var app = Host();
+        app.MapAccountEndpoints<TestUser>();
+        await app.StartAsync();
+
+        var response = await Client(app).PostAsync("auth", new StringContent("{ no json", System.Text.Encoding.UTF8, contentType));
+
+        response.StatusCode.ShouldBe(expected);
+        (await response.Content.ReadAsStringAsync()).ShouldBeEmpty();
+    }
+
     // --- who may create an account ----------------------------------------------------------------------------------
 
     // Unlike the controller, which lets any signed-in user create accounts by omission.
@@ -116,6 +162,28 @@ public class MappedAccountEndpointTests(TestingWebApplicationFactory<IdentitySta
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
+    // AllowAnonymous wins over every policy, on the returned group (open sign-up) and on a parent alike, as the guide warns
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AllowAnonymous_On_The_Group_Or_A_Parent_Opens_CreateUser(bool onParent)
+    {
+        await using var app = Host();
+        if (onParent)
+        {
+            app.MapGroup("").AllowAnonymous().MapUserEndpoints<TestUser>("Administrators");
+        }
+        else
+        {
+            app.MapUserEndpoints<TestUser>("Administrators").AllowAnonymous();
+        }
+        await app.StartAsync();
+
+        var response = await Client(app).PostAsJsonAsync("users", new { username = "open@test.local", password = "Created1" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
     // --- authorization ----------------------------------------------------------------------------------------------
 
     // authorization metadata takes an endpoint out of the fallback policy, which may be the stricter one
@@ -160,6 +228,24 @@ public class MappedAccountEndpointTests(TestingWebApplicationFactory<IdentitySta
             .ShouldBe(["/auth/validate", "/auth/refresh", "/auth/personal-data", "/auth/password", "/users"], ignoreOrder: true);
     }
 #endif
+
+    private sealed class FallbackProvider(Microsoft.Extensions.Options.IOptions<AuthorizationOptions> options) : DefaultAuthorizationPolicyProvider(options), IAuthorizationPolicyProvider
+    {
+        public new Task<AuthorizationPolicy?> GetFallbackPolicyAsync()
+            => Task.FromResult<AuthorizationPolicy?>(new AuthorizationPolicyBuilder().RequireClaim("mfa").Build());
+    }
+
+    [Fact]
+    public async Task A_Fallback_Policy_Of_The_Apps_Own_Provider_Still_Applies()
+    {
+        await using var app = Host(services => services.AddSingleton<IAuthorizationPolicyProvider, FallbackProvider>());
+        app.MapAccountEndpoints<TestUser>();
+        await app.StartAsync();
+
+        (await Client(app, "no-mfa").PostAsync("auth/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        // the anonymous endpoints stay out of it
+        (await Client(app).PostAsJsonAsync("auth", new { username = "nobody", password = "wrong" })).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
 
     // --- options ----------------------------------------------------------------------------------------------------
 

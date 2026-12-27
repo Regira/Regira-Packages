@@ -1183,8 +1183,10 @@ who is gone, blocked or refused by the sign-in options), and answers `Unauthoriz
 when it returns null.
 
 **A host without controllers** maps the same routes as minimal-API endpoints. Each runs the controller's own action, so
-the requests, answers, lockout, input limits and revoked refresh tokens are the controllers', and the tables below hold
-for both. The required services are the same, less `AddControllers()`; add `AddAuthorization()`, which it registered:
+the requests, the action's answers, the lockout, the input limits and the revoked refresh tokens are the controllers',
+and the tables below hold for both. A body that is no JSON (`400`) or has another content type (`415`) is refused before
+the action, with an empty body where a controller sends a `ProblemDetails`; a request without a body answers `400`, where
+a controller answers `415`. The required services are the same, less `AddControllers()`; add `AddAuthorization()`, which it registered:
 
 ```csharp
 using Microsoft.AspNetCore.Builder;
@@ -1212,11 +1214,14 @@ public class AppUser : IdentityUser;   // stands for your app's own Identity use
 ```
 
 - **Guarded by themselves:** the endpoints that act on the signed-in user require one without a global requirement: the
-  default policy, and the host's `FallbackPolicy` with it. The anonymous ones are those of the controllers.
+  default policy, and the host's fallback policy with it, read once at startup. The anonymous ones are those of the
+  controllers.
 - **⚠️ Who may create accounts differs from the controller.** `UserControllerBase` lets any signed-in user until
   `CanCreateUser()` is overridden; `MapUserEndpoints` takes the policy as a required argument, and a blank or
   unregistered name throws at startup. `users/confirm-email` stays anonymous. Open sign-up is explicit:
-  `api.MapUserEndpoints<AppUser>("Administrators").AllowAnonymous().RequireRateLimiting("account")`.
+  `api.MapUserEndpoints<AppUser>("Administrators").AllowAnonymous().RequireRateLimiting("account")`. ⚠️
+  `AllowAnonymous()` on a parent group (`api` here) opens `POST users` too, whatever the policy: map the account
+  endpoints outside such a group.
 - **`o.RateLimitingPolicy`** covers sign-in, `refresh-token`, and the change, recovery and reset of a password; it needs
   `AddRateLimiter` and `app.UseRateLimiter()`. `o.RevealsLockout` is the controller's `RevealsLockout`.
 - **An override has no counterpart.** A lockout policy of the app's own (`IsBlocked`, `OnPasswordRejected`) takes the
@@ -1592,7 +1597,7 @@ signed-in `POST users` from a user without the role answers `403`.
 
 If the confirmation mail fails, `POST users` answers `500` with the user already created, and a repeat answers `400` (`DuplicateUserName`) without mailing. To resend, the app adds an endpoint of its own that mails a fresh link for the existing user (`UserManager.GenerateEmailConfirmationTokenAsync`), checking the page against `AllowedOrigins` with `AccountLinks.FindAllowedPage`, as the base action does.
 
-A `400` comes in one of three bodies: an input that fails model validation gets ASP.NET Core's `ValidationProblemDetails` (errors under `errors`); identity errors, a page on another origin and a `clientApp` the API does not accept get the field errors as the body itself, an identity error keyed by its code (`{ "PasswordTooShort": ["..."] }`), as a locked-out account's `UserLockedOut` is; a malformed token gets a `ProblemDetails` without field errors. A client reads `errors` when present, else the body.
+A `400` comes in one of three bodies: an input that fails model validation gets ASP.NET Core's `ValidationProblemDetails` (errors under `errors`); identity errors, a page on another origin and a `clientApp` the API does not accept get the field errors as the body itself, an identity error keyed by its code (`{ "PasswordTooShort": ["..."] }`), as a locked-out account's `UserLockedOut` is; a malformed token gets a `ProblemDetails` without field errors. A client reads `errors` when present, else the body. The mapped endpoints answer a body that is no JSON with a fourth, an empty one.
 
 **Input limits.** Every string the three controllers and the mapped endpoints read has a maximum length, and a longer one answers `400` from
 model validation, before the action runs: 256 characters for a user name, 1024 for a password, 2048 for `siteUrl` and

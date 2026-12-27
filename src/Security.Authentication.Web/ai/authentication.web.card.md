@@ -18,7 +18,7 @@
   (`auth`, `auth/password`) and `.MapUserEndpoints<AppUser>("Administrators")` (`users`), both in `…Web.Endpoints`, run the
   controllers' own actions. They are guarded without a global requirement; `Exclude(AccountEndpoint.…)` leaves one out.
   ⚠️ Unlike the controller, `MapUserEndpoints` **requires** the policy that may create accounts; open sign-up is
-  `.AllowAnonymous()` on its group.
+  `.AllowAnonymous()` on its group, and the same call on a parent group opens it too.
 - **A sign-in endpoint of your own:** `AccountSignInService<TUser>` (`…Web.Services`, register it scoped) holds
   what `AccountControllerBase` decides: `CanSignIn`, `CreateSuccessResponse` (after a checked credential only: it
   begins a refresh-token family), `CreateRenewalResponse(User, claimsResolver)` (a renewal from a still-valid
