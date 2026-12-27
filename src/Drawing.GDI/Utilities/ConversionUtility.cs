@@ -66,7 +66,7 @@ public static class ConversionUtility
     {
         if (!file.HasContent())
         {
-            throw new NullReferenceException("Cannot convert an Image file without content");
+            throw new ArgumentException("Cannot convert an Image file without content", "input");
         }
 
         if (file.HasStream())

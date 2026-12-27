@@ -34,8 +34,10 @@ public static class ConversionUtility
         => new(size.Width, size.Height);
 
     // Format
+    /// <summary>The format the image in <paramref name="stream"/> is encoded in.</summary>
+    /// <exception cref="ArgumentException">The data is not an image SkiaSharp reads</exception>
     public static SKEncodedImageFormat GetFormat(Stream stream)
-        => SkiaUtility.ReadCodec(stream, codec => codec!.EncodedFormat);
+        => SkiaUtility.ReadCodec(stream, codec => (codec ?? throw NotAnImage("input")).EncodedFormat);
     public static SKEncodedImageFormat ToSkiaFormat(this ImageFormat format)
         => Enum.Parse<SKEncodedImageFormat>(format.ToString());
     public static ImageFormat ToImageFormat(this SKEncodedImageFormat format)
@@ -68,10 +70,16 @@ public static class ConversionUtility
             Length = data.Size
         };
     }
+    /// <summary>Decodes the file's content.</summary>
+    /// <exception cref="ArgumentException">The file is empty or not an image SkiaSharp reads, or it is larger than
+    /// <see cref="Regira.Media.Drawing.Utilities.ImageLimits.MaxPixels"/></exception>
     public static SKBitmap ToBitmap(this IImageFile file)
         => !file.HasContent()
-        ? throw new NullReferenceException("Cannot convert an Image file without content")
-        : file.HasStream()
-            ? SkiaUtility.Decode(file.Stream!)!
-            : SkiaUtility.Decode(file.GetBytes()!)!;
+        ? throw new ArgumentException("Cannot convert an Image file without content", "input")
+        : (file.HasStream()
+            ? SkiaUtility.Decode(file.Stream!)
+            : SkiaUtility.Decode(file.GetBytes()!)) ?? throw NotAnImage("input");
+
+    private static ArgumentException NotAnImage(string paramName)
+        => new("The file is not an image SkiaSharp can read.", paramName);
 }

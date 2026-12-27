@@ -137,6 +137,9 @@ public class SkiaStreamPositionTests
         using var text = new MemoryStream("not an image"u8.ToArray());
         Assert.That(Regira.Drawing.SkiaSharp.Utilities.SkiaUtility.Decode(text), Is.Null);
         Assert.That(text.Position, Is.Zero);
+        text.Position = 4;
+        Assert.Throws<ArgumentException>(() => Regira.Drawing.SkiaSharp.Utilities.ConversionUtility.GetFormat(text));
+        Assert.That(text.Position, Is.EqualTo(4));
 
         using var large = new MemoryStream(TestImages.BlackPng(20_000, 20_000, truncated: true));
         Assert.Throws<ArgumentException>(() => Regira.Drawing.SkiaSharp.Utilities.SkiaUtility.Decode(large));

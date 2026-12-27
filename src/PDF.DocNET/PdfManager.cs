@@ -199,7 +199,8 @@ public class PdfManager(IImageService imageService) : IPdfService
         foreach (var imgBytes in input.Images)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var imageFile = (await imageService.Parse(imgBytes, cancellationToken))!;
+            var imageFile = await imageService.Parse(imgBytes, cancellationToken)
+                ?? throw new ArgumentException("An image could not be read.", nameof(input));
             var resized = await imageService.Resize(imageFile, maxDim, cancellationToken: cancellationToken);
             var jpeg = await imageService.ChangeFormat(resized, ImageFormat.Jpeg, cancellationToken);
             jpegImages.Add(new JpegImage

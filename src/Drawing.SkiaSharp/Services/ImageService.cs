@@ -128,7 +128,7 @@ public class ImageService : IImageService
         var bytes = input.GetBytes();
         if (bytes == null)
         {
-            throw new Exception("Could not get contents of image");
+            throw new ArgumentException("Could not get contents of image", nameof(input));
         }
 
         using var ms = new MemoryStream(bytes);
