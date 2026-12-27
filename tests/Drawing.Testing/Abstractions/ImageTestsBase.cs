@@ -37,6 +37,13 @@ public abstract class ImageTestsBase(IImageService imageService)
     [Test]
     public Task RotateImage45() => imageService.Test_RotateImage45();
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public Task Flip_Mirrors_The_Quadrants(bool horizontal) => imageService.Test_Flip_Mirrors_The_Quadrants(horizontal);
+    [TestCase(true)]
+    [TestCase(false)]
+    public Task Flip_Keeps_The_Format(bool horizontal) => imageService.Test_Flip_Keeps_The_Format(horizontal);
+
     [TestCase("img-1-480.jpg")]
     [TestCase("img-2-480.jpg")]
     [TestCase("img-3-480.jpg")]

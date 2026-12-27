@@ -158,8 +158,10 @@ public class ImageService : IImageService
         cancellationToken.ThrowIfCancellationRequested();
 
         using var img = input.ToBitmap();
+        // read first: GDI+ flips in place and drops the raw format
+        var format = img.RawFormat;
         using var flipped = GdiUtility.FlipHorizontal(img);
-        return Task.FromResult<IImageFile>(flipped.ToImageFile(img.RawFormat));
+        return Task.FromResult<IImageFile>(flipped.ToImageFile(format));
     }
     /// <inheritdoc/>
     public Task<IImageFile> FlipVertical(IImageFile input, CancellationToken cancellationToken = default)
@@ -167,8 +169,10 @@ public class ImageService : IImageService
         cancellationToken.ThrowIfCancellationRequested();
 
         using var img = input.ToBitmap();
+        // read first: GDI+ flips in place and drops the raw format
+        var format = img.RawFormat;
         using var flipped = GdiUtility.FlipVertical(img);
-        return Task.FromResult<IImageFile>(flipped.ToImageFile(img.RawFormat));
+        return Task.FromResult<IImageFile>(flipped.ToImageFile(format));
     }
 
     /// <inheritdoc/>

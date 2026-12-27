@@ -94,6 +94,36 @@ public static class DrawingImageExtensions
         });
         await service.SaveImage(rotated, "img-1-45.jpg");
     }
+    public static async Task Test_Flip_Mirrors_The_Quadrants(this IImageService service, bool horizontal)
+    {
+        using var image = ImageReadBack.KnownPixels();
+
+        using var flipped = horizontal ? await service.FlipHorizontal(image) : await service.FlipVertical(image);
+        using var decoded = ImageReadBack.Decode(flipped);
+
+        Assert.That(ImageReadBack.IsPng(flipped), Is.True);
+        Assert.That((decoded.Width, decoded.Height), Is.EqualTo((64, 64)));
+        foreach (var (x, y) in new[] { (16, 16), (48, 16), (16, 48), (48, 48) })
+        {
+            var expected = horizontal ? ImageReadBack.Quadrant(63 - x, y) : ImageReadBack.Quadrant(x, 63 - y);
+            var actual = decoded.GetPixel(x, y);
+            // drawing through premultiplied alpha rounds a half-transparent pixel's colour by up to one level
+            var tolerance = expected.Alpha == 255 ? 0 : 1;
+            Assert.That(actual.Alpha, Is.EqualTo(expected.Alpha), $"{x},{y}");
+            Assert.That(new[] { actual.Red, actual.Green, actual.Blue }.Select(c => (int)c),
+                Is.EqualTo(new[] { expected.Red, expected.Green, expected.Blue }.Select(c => (int)c)).Within(tolerance).AsCollection, $"{x},{y}");
+        }
+    }
+    public static async Task Test_Flip_Keeps_The_Format(this IImageService service, bool horizontal)
+    {
+        using var image = await service.ReadImage("img-1-480.jpg");
+
+        using var flipped = horizontal ? await service.FlipHorizontal(image) : await service.FlipVertical(image);
+
+        Assert.That(ImageReadBack.IsJpeg(flipped), Is.True);
+        AssertSameSize(image, flipped);
+    }
+
     public static async Task Test_CropRect(this IImageService service, string filename)
     {
         using var image = await service.ReadImage(filename);

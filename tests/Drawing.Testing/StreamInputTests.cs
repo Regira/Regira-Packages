@@ -58,11 +58,6 @@ public class StreamInputTests(IImageService service)
     [TestCaseSource(nameof(Operations))]
     public async Task Operation_Can_Be_Repeated_On_The_Same_Stream(Func<IImageService, ImageFile, Task> run)
     {
-        if (service is Regira.Drawing.GDI.Services.ImageService && TestContext.CurrentContext.Test.Name.Contains("Flip"))
-        {
-            Assert.Ignore("GDI+ drops the raw format of an image it flips in place, so the flipped image has no encoder, whatever the input.");
-        }
-
         using var stream = new MemoryStream(Png);
         var file = new ImageFile { Stream = stream };
 
