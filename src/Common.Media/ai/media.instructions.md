@@ -150,7 +150,8 @@ Task<IImageFile?> Parse(IMemoryFile file)
 ```
 
 **Check the result before using it.** For content it cannot decode, such as an uploaded file that is not an image, the
-SkiaSharp backend returns `null` and the GDI backend throws `ArgumentException`.
+SkiaSharp backend returns `null` and the GDI backend throws `ArgumentException`. Every other operation given such a
+file, or an empty one, throws `ArgumentException` on both.
 
 The raw-pixels overload takes 4 bytes per pixel in B, G, R, A order, rows from top to bottom with no padding between
 them: exactly `width × height × 4` bytes (`RawPixelUtility.RequiredLength(size)`, `Regira.Media.Drawing.Utilities`),
