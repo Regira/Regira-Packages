@@ -1216,7 +1216,8 @@ public class AppUser : IdentityUser;   // stands for your app's own Identity use
 - **Guarded by themselves:** the endpoints that act on the signed-in user require one without a global requirement: the
   default policy, and the host's fallback policy with it. An `IAuthorizationPolicyProvider` of your own is asked for
   that one on the app's first request, not at startup; while it throws, every request of the app fails, and the next one
-  asks again. The anonymous endpoints are those of the controllers.
+  asks again. Its answer is kept for every later request, so it must not depend on the request. The anonymous
+  endpoints are those of the controllers.
 - **⚠️ Who may create accounts differs from the controller.** `UserControllerBase` lets any signed-in user until
   `CanCreateUser()` is overridden; `MapUserEndpoints` takes the policy as a required argument, and a blank or
   unregistered name throws at startup. `users/confirm-email` stays anonymous. Open sign-up is explicit:
