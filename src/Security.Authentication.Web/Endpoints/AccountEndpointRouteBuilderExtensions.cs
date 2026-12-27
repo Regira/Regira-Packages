@@ -50,6 +50,7 @@ public static class AccountEndpointRouteBuilderExtensions
 
         var group = endpoints.MapGroup("auth").WithTags("Account");
         var revealsLockout = options.RevealsLockout;
+        var fallback = FallbackPolicy(endpoints);
 
         if (options.Maps(AccountEndpoint.SignIn))
         {
@@ -61,13 +62,13 @@ public static class AccountEndpointRouteBuilderExtensions
         if (options.Maps(AccountEndpoint.Validate))
         {
             group.MapPost("validate", Handler(http => MappedAccountActions.Account<TUser>(http, revealsLockout).Validate().Answer()))
-                .RequireSignedInUser(endpoints)
+                .RequireSignedInUser(fallback)
                 .Produces(StatusCodes.Status204NoContent);
         }
         if (options.Maps(AccountEndpoint.Refresh))
         {
             group.MapPost("refresh", Handler(http => MappedAccountActions.Account<TUser>(http, revealsLockout).Refresh().Answer()))
-                .RequireSignedInUser(endpoints)
+                .RequireSignedInUser(fallback)
                 .Produces<AuthenticateResponseDto>();
         }
         if (options.Maps(AccountEndpoint.RefreshToken))
@@ -81,14 +82,14 @@ public static class AccountEndpointRouteBuilderExtensions
         if (options.Maps(AccountEndpoint.PersonalData))
         {
             group.MapGet("personal-data", Handler(http => MappedAccountActions.Account<TUser>(http, revealsLockout).GetPersonalData().Answer()))
-                .RequireSignedInUser(endpoints)
+                .RequireSignedInUser(fallback)
                 .Produces<Dictionary<string, string>>();
         }
         if (options.Maps(AccountEndpoint.ChangePassword))
         {
             group.MapPost("password", ([FromBody] ChangePasswordInput input, HttpContext http)
                     => MappedAccountActions.Password<TUser>(http).UpdatePassword(input).Answer())
-                .TakesInput().RequireSignedInUser(endpoints).LimitRate(options)
+                .TakesInput().RequireSignedInUser(fallback).LimitRate(options)
                 .Produces(StatusCodes.Status200OK);
         }
         if (options.Maps(AccountEndpoint.RecoverPassword))
@@ -144,7 +145,7 @@ public static class AccountEndpointRouteBuilderExtensions
         var group = endpoints.MapGroup("users").WithTags("Users");
         group.MapPost("", ([FromBody] UserInput input, HttpContext http)
                 => MappedAccountActions.Users<TUser>(http).Create(input, Mailer(http)).Answer())
-            .TakesInput().RequireSignedInUser(endpoints).RequireAuthorization(createPolicy)
+            .TakesInput().RequireSignedInUser(FallbackPolicy(endpoints)).RequireAuthorization(createPolicy)
             .Produces(StatusCodes.Status200OK);
         group.MapPost("confirm-email", ([FromBody] ConfirmEmailInput input, HttpContext http)
                 => MappedAccountActions.Users<TUser>(http).ConfirmEmail(input).Answer())
@@ -188,19 +189,31 @@ public static class AccountEndpointRouteBuilderExtensions
 
     /// <summary>
     /// The default policy, and the fallback policy with it: authorization metadata takes an endpoint out of the fallback
-    /// policy, which may be the stricter one. Read once, as the endpoints are mapped.
+    /// policy, which may be the stricter one.
     /// </summary>
-    private static RouteHandlerBuilder RequireSignedInUser(this RouteHandlerBuilder endpoint, IEndpointRouteBuilder endpoints)
+    private static RouteHandlerBuilder RequireSignedInUser(this RouteHandlerBuilder endpoint, Lazy<AuthorizationPolicy?> fallback)
     {
         endpoint.RequireAuthorization();
-        // from the provider, as the authorization middleware asks it: an app's own provider may bring the policy
-        var provider = endpoints.ServiceProvider.GetService<IAuthorizationPolicyProvider>();
-        if (provider?.GetFallbackPolicyAsync().GetAwaiter().GetResult() is { } fallback)
+        endpoint.Add(builder =>
         {
-            endpoint.RequireAuthorization(fallback);
-        }
+            if (fallback.Value is { } policy)
+            {
+                builder.Metadata.Add(policy);
+            }
+        });
         return endpoint;
     }
+
+    /// <summary>
+    /// The host's fallback policy, from the provider as the authorization middleware asks it: an app's own provider may
+    /// bring the policy. Asked when the endpoints are built, on the first request, so a provider that needs a database the
+    /// app prepares after mapping can answer, and once for all endpoints of a mapping call. A provider that throws fails
+    /// the building and with it the request, and is asked again on the next one: no endpoint exists without the policy.
+    /// </summary>
+    private static Lazy<AuthorizationPolicy?> FallbackPolicy(IEndpointRouteBuilder endpoints)
+        // PublicationOnly: the other modes keep the exception
+        => new(() => endpoints.ServiceProvider.GetService<IAuthorizationPolicyProvider>()?.GetFallbackPolicyAsync().GetAwaiter().GetResult(),
+            LazyThreadSafetyMode.PublicationOnly);
 
     private static RouteHandlerBuilder LimitRate(this RouteHandlerBuilder endpoint, AccountEndpointsOptions options)
         => string.IsNullOrWhiteSpace(options.RateLimitingPolicy) ? endpoint : endpoint.RequireRateLimiting(options.RateLimitingPolicy);

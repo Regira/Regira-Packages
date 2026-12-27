@@ -232,7 +232,13 @@ public class MappedAccountEndpointTests(TestingWebApplicationFactory<IdentitySta
     private sealed class FallbackProvider(Microsoft.Extensions.Options.IOptions<AuthorizationOptions> options) : DefaultAuthorizationPolicyProvider(options), IAuthorizationPolicyProvider
     {
         public new Task<AuthorizationPolicy?> GetFallbackPolicyAsync()
-            => Task.FromResult<AuthorizationPolicy?>(new AuthorizationPolicyBuilder().RequireClaim("mfa").Build());
+        {
+            Calls++;
+            return Failure != null ? throw Failure : Task.FromResult<AuthorizationPolicy?>(new AuthorizationPolicyBuilder().RequireClaim("mfa").Build());
+        }
+
+        public int Calls { get; private set; }
+        public Exception? Failure { get; set; }
     }
 
     [Fact]
@@ -245,6 +251,47 @@ public class MappedAccountEndpointTests(TestingWebApplicationFactory<IdentitySta
         (await Client(app, "no-mfa").PostAsync("auth/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         // the anonymous endpoints stay out of it
         (await Client(app).PostAsJsonAsync("auth", new { username = "nobody", password = "wrong" })).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task The_Fallback_Policy_Is_Asked_Once_Per_Mapping_Call_And_Not_At_Startup()
+    {
+        await using var app = Host(services => services.AddSingleton<IAuthorizationPolicyProvider, FallbackProvider>());
+        var provider = (FallbackProvider)app.Services.GetRequiredService<IAuthorizationPolicyProvider>();
+        app.MapAccountEndpoints<TestUser>();
+        app.MapUserEndpoints<TestUser>("Everyone");
+        await app.StartAsync();
+        provider.Calls.ShouldBe(0);
+
+        // the guarded endpoints only: for an endpoint without authorization metadata the middleware asks the provider itself
+        foreach (var url in new[] { "auth/validate", "auth/refresh", "auth/validate" })
+        {
+            (await Client(app, "no-mfa").PostAsync(url, null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        provider.Calls.ShouldBe(2);
+    }
+
+    // such as a provider that reads a database which the app creates between mapping and running, or that is down
+    [Fact]
+    public async Task A_Provider_That_Cannot_Answer_Fails_The_Request_And_Never_Drops_The_Policy()
+    {
+        await using var app = Host(services => services.AddSingleton<IAuthorizationPolicyProvider, FallbackProvider>());
+        var provider = (FallbackProvider)app.Services.GetRequiredService<IAuthorizationPolicyProvider>();
+        provider.Failure = new TimeoutException("no database");
+        app.MapAccountEndpoints<TestUser>();
+        await app.StartAsync();
+
+        // twice: the failure is not kept, nor the endpoints without the policy
+        for (var i = 0; i < 2; i++)
+        {
+            // the test server hands the exception to the caller; a server answers 500
+            (await Should.ThrowAsync<TimeoutException>(() => Client(app, "no-mfa").PostAsync("auth/refresh", null))).Message.ShouldBe("no database");
+        }
+
+        provider.Failure = null;
+        (await Client(app, "no-mfa").PostAsync("auth/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await Client(app, "no-mfa").PostAsync("auth/validate", null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     // --- options ----------------------------------------------------------------------------------------------------

@@ -59,7 +59,7 @@ api.MapUserEndpoints<AppUser>("Administrators");                           // us
 | `RevealsLockout` | `false` | tells a locked-out account so at sign-in, as the controller's `RevealsLockout` does |
 | `Exclude(…)` | none | leaves out the `AccountEndpoint`s it names |
 
-- The endpoints that act on the signed-in user require one without a global requirement: the default policy, and the host's fallback policy with it, read once at startup. The anonymous endpoints are those listed below.
+- The endpoints that act on the signed-in user require one without a global requirement: the default policy, and the host's fallback policy with it. An `IAuthorizationPolicyProvider` of the application's own is asked for that policy on the first request, not at startup; while it throws, every request of the application fails, and the next one asks again. The anonymous endpoints are those listed below.
 - `MapUserEndpoints` differs from the controller. `UserControllerBase` lets any signed-in user create accounts until `CanCreateUser()` is overridden; here the authorization policy of `POST users` is a required argument, and a blank or unregistered name throws at startup. `users/confirm-email` stays anonymous. Open sign-up is explicit, with `.AllowAnonymous()` on the group it returns: rate-limit it there with `.RequireRateLimiting("account")`. `AllowAnonymous()` on a parent group opens `POST users` too, whatever the policy, so map the account endpoints outside such a group.
 - The controllers' overrides have no counterpart. An application with a lockout policy of its own keeps the controllers; one whose sign-up fills columns of its own maps that endpoint itself on another route, beside `MapUserEndpoints`, which keeps `users/confirm-email`.
 
