@@ -29,7 +29,8 @@ public class BarcodeService : IBarcodeService
         };// equivalent to new BarcodeReader<SKBitmap>(null, (image) => new SKBitmapLuminanceSource(image), null);
 
         // the header's size held to ImageLimits.MaxPixels before the pixels are decoded
-        using var barCodeImage = SkiaUtility.Decode(barcode.GetBytes()!);
+        using var barCodeImage = (barcode.GetBytes() is { Length: > 0 } bytes ? SkiaUtility.Decode(bytes) : null)
+            ?? throw new ArgumentException("The file is not an image SkiaSharp can read.", "input");
         var luminence = new SKBitmapLuminanceSource(barCodeImage);
 
         var result = reader.Decode(barCodeImage);

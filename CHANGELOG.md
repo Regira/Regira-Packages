@@ -16,6 +16,11 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Security` 6.7.3 — the guide says what an account endpoint of your own does not get by itself: the input limits (`AddValidation()` and a request size limit), the rate limit, revoking refresh tokens after a password change or reset, and logging the refusal of a blocked account.
 - `Regira.Invoicing` 6.7.3 — the UBL mapping table shows how to mark a `ContactData` entry as an e-mail address or a phone number.
 - `Regira.Entities.Mediator` 6.7.3 — the comment on `AttachmentFileQuery` says that the file's content is in `Bytes`.
+- `Regira.Drawing.SkiaSharp` 6.7.3 — a file that is not an image, such as a text file uploaded as `.png`, throws `ArgumentException` from every operation that reads it (`Resize`, `GetFormat`, `Rotate`, a layer of `Draw` and the others), where it threw `NullReferenceException` or `ObjectDisposedException`. An empty file does too. `Parse` still returns `null` for it.
+- `Regira.Drawing.GDI` 6.7.3 — an empty image file throws `ArgumentException` from every operation that reads it, as any other unreadable file does, where it threw `NullReferenceException`.
+- `Regira.Office.Barcodes.ZXing` 6.7.3 — reading a barcode or QR code from a file that is not an image, or an empty one, throws `ArgumentException`, where it threw `NullReferenceException`.
+- `Regira.Office.PDF.DocNET` 6.7.3 — `ImagesToPdf` throws `ArgumentException` for an image that cannot be read, as `Regira.Office.PDF.PdfPig` does, where it threw `NullReferenceException` with the SkiaSharp backend.
+- `Regira.Media` 6.7.3 — the guide says what every image operation does with a file that is not an image.
 
 ## 6.7.2 — 2026-12-25
 
