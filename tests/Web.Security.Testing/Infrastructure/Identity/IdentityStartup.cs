@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Regira.Security.Authentication.Jwt.Extensions;
+using Regira.Security.Authentication.Web.Endpoints;
 using Regira.Security.Authentication.Web.Models;
 
 namespace Web.Security.Testing.Infrastructure.Identity;
@@ -21,13 +22,21 @@ public class IdentityStartup(IConfiguration configuration)
     /// <summary>A setting naming the account controller this host maps in place of <see cref="TestAccountController"/>.</summary>
     public const string AccountController = "Testing:AccountController";
 
+    /// <summary>
+    /// A setting that maps the account endpoints (<c>MapAccountEndpoints</c>, <c>MapUserEndpoints</c>) in place of the
+    /// controllers, without MVC and without a global authorization requirement. The controller settings above select the
+    /// option or policy that stands for the subclass.
+    /// </summary>
+    public const string MappedEndpoints = "Testing:MappedEndpoints";
+    private bool IsMapped => configuration[MappedEndpoints] == "true";
+
     // Fixed secret so tokens issued by /auth validate on subsequent requests within the same app.
     // Must be >= 64 bytes: HMAC-SHA512 (the JwtTokenHelper default) requires a >= 512-bit key.
     private const string JwtSecret = "regira-web-security-testing-identity-signing-secret-key-0123456789-abcdefghijklmnop";
 
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddDbContext<TestDbContext>(o => o.UseInMemoryDatabase("Web.Security.Testing.Identity"));
+        services.AddDbContext<TestDbContext>(o => o.UseInMemoryDatabase($"Web.Security.Testing.Identity{(IsMapped ? ".Mapped" : "")}"));
 
         services
             .AddIdentityCore<TestUser>(o =>
@@ -68,6 +77,16 @@ public class IdentityStartup(IConfiguration configuration)
             o.AllowedOrigins.Add("https://app.example.com");
         });
 
+        if (IsMapped)
+        {
+            services.AddAuthorization(o =>
+            {
+                o.AddPolicy("SignedIn", p => p.RequireAuthenticatedUser());
+                o.AddPolicy("Administrators", p => p.RequireRole("Administrator"));
+            });
+            return;
+        }
+
         var usersController = configuration[UsersController] is { Length: > 0 } name
             ? typeof(IdentityStartup).Assembly.GetType(name, throwOnError: true)!
             : typeof(TestUsersController);
@@ -93,6 +112,18 @@ public class IdentityStartup(IConfiguration configuration)
 
         app.UseEndpoints(endpoints =>
         {
+            if (IsMapped)
+            {
+                endpoints.MapAccountEndpoints<TestUser>(o => o.RevealsLockout = configuration[AccountController] == typeof(TestRevealingAccountController).FullName);
+                var users = endpoints.MapUserEndpoints<TestUser>(
+                    configuration[UsersController] == typeof(TestAdminOnlyUsersController).FullName ? "Administrators" : "SignedIn");
+                if (configuration[UsersController] == typeof(TestSignUpUsersController).FullName)
+                {
+                    users.AllowAnonymous();
+                }
+                return;
+            }
+
             var controllers = endpoints.MapControllers();
             if (configuration[WithoutGlobalRequirement] != "true")
             {

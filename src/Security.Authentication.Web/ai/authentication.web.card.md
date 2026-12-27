@@ -4,7 +4,7 @@
 > are registered — token pairs. The **full wiring recipe, option tables, and endpoint tables live in the
 > `Regira.Security` `security.instructions` guide** — read it
 > (`get_package id="Regira.Security" section="security.instructions"` → _Add JWT authentication_). This
-> package ships only the controllers you subclass, plus the OpenAPI security transformers.
+> package ships only the controllers you subclass, their mapped endpoints, and the OpenAPI security transformers.
 
 - **Three generic base controllers** (`Regira.Security.Authentication.Web.Controllers`):
   `AccountControllerBase<TUser>` (route `auth`), `PasswordControllerBase<TUser>` (`auth/password`),
@@ -14,7 +14,12 @@
   `AccountControllerBase<AppUser>(ITokenHelper, UserManager<AppUser>, IUserClaimsPrincipalFactory<AppUser>, ILogger? logger = null)`;
   `PasswordControllerBase<AppUser>(UserManager<AppUser>)`; `UserControllerBase<AppUser>(UserManager<AppUser>)`.
   **No `ISerializer`** — payloads use `System.Text.Json` internally.
-- **Minimal APIs:** no endpoint mapper. `AccountSignInService<TUser>` (`…Web.Services`, register it scoped) holds
+- **Minimal APIs, no controllers:** `app.MapGroup("/api").MapAccountEndpoints<AppUser>(o => o.RateLimitingPolicy = "account")`
+  (`auth`, `auth/password`) and `.MapUserEndpoints<AppUser>("Administrators")` (`users`), both in `…Web.Endpoints`, run the
+  controllers' own actions. They are guarded without a global requirement; `Exclude(AccountEndpoint.…)` leaves one out.
+  ⚠️ Unlike the controller, `MapUserEndpoints` **requires** the policy that may create accounts; open sign-up is
+  `.AllowAnonymous()` on its group, and the same call on a parent group opens it too.
+- **A sign-in endpoint of your own:** `AccountSignInService<TUser>` (`…Web.Services`, register it scoped) holds
   what `AccountControllerBase` decides: `CanSignIn`, `CreateSuccessResponse` (after a checked credential only: it
   begins a refresh-token family), `CreateRenewalResponse(User, claimsResolver)` (a renewal from a still-valid
   bearer; null → `401`),
@@ -44,7 +49,7 @@
   `Authentication:Jwt:Audience`, or the sign-in answers `400` where only an `Audiences` list is accepted); set that audience to the SPA's `clientApp`, or sign-in answers `400`: a `clientApp`
   that is not a configured audience is refused before the user is looked up. A sign-in action of your own checks it with
   `IsAllowedAudience(clientApp)` (also on `AccountSignInService<TUser>`).
-- **Guarded only if you enforce it:** the bases carry no `[Authorize]` — `MapControllers().RequireAuthorization()`.
+- **Controllers are guarded only if you enforce it:** the bases carry no `[Authorize]` — `MapControllers().RequireAuthorization()`.
   Without it an action a subclass adds is open to anyone; `POST users` still refuses a caller without a user unless
   an override of `Create` is marked `[AllowAnonymous]` (open sign-up), and admits any signed-in user until
   `CanCreateUser()` is overridden (a role check, `403`). The signed-in routes answer `401` themselves.

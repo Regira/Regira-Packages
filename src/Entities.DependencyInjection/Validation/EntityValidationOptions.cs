@@ -6,6 +6,8 @@ namespace Regira.Entities.DependencyInjection.Validation;
 /// </summary>
 public class EntityValidationOptions
 {
+    private readonly HashSet<Type> _ignoredSearch = [];
+
     /// <summary>
     /// <c>null</c> (default) = run in the Development environment only; <c>true</c> = always run
     /// (opt-in for Production); <c>false</c> = never run.
@@ -23,4 +25,18 @@ public class EntityValidationOptions
     /// internal tool. It silences every such surface of the app. Default <c>false</c>.
     /// </summary>
     public bool AllowEntityAsDto { get; set; }
+
+    /// <summary>
+    /// Silences the warning that <c>?q=</c> is ignored for <typeparamref name="TEntity"/>, for an entity that means it: one
+    /// that offers no text search, or whose own <c>IEntityService</c> or <c>IEntityRepository</c> applies <c>Q</c>. Name the
+    /// type its <c>For&lt;&gt;()</c> registration has; every other entity still warns. It changes no request: where nothing
+    /// applies <c>Q</c>, a <c>q</c> parameter returns unfiltered results.
+    /// </summary>
+    public EntityValidationOptions AllowIgnoredSearch<TEntity>()
+    {
+        _ignoredSearch.Add(typeof(TEntity));
+        return this;
+    }
+
+    internal bool AllowsIgnoredSearch(Type entityType) => _ignoredSearch.Contains(entityType);
 }

@@ -25,9 +25,15 @@ public class AccountHardeningTests : IClassFixture<TestingWebApplicationFactory<
 {
     private readonly WebApplicationFactory<IdentityStartup> _factory;
 
-    public AccountHardeningTests(TestingWebApplicationFactory<IdentityStartup> factory)
+    public AccountHardeningTests(TestingWebApplicationFactory<IdentityStartup> factory) : this(factory, mapped: false)
     {
-        _factory = factory.WithWebHostBuilder(builder => builder.UseSolutionRelativeContentRoot("tests"));
+    }
+
+    /// <summary>The same scenarios over the mapped endpoints: <see cref="MappedAccountHardeningTests"/>.</summary>
+    protected AccountHardeningTests(TestingWebApplicationFactory<IdentityStartup> factory, bool mapped)
+    {
+        _factory = factory.WithWebHostBuilder(builder => builder.UseSolutionRelativeContentRoot("tests")
+            .UseSetting(IdentityStartup.MappedEndpoints, mapped ? "true" : "false"));
     }
 
     // --- POST users -----------------------------------------------------------------------------
@@ -171,6 +177,24 @@ public class AccountHardeningTests : IClassFixture<TestingWebApplicationFactory<
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await CheckPassword("renamed-own-to@test.local", "Changed2")).ShouldBeTrue();
+    }
+
+    // --- a body that holds no input ---------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("auth", "null")]
+    [InlineData("auth", "")]
+    [InlineData("auth/password/recover", "null")]
+    [InlineData("users/confirm-email", "null")]
+    public async Task ANullOrEmptyBody_AnswersAValidationProblem(string url, string body)
+    {
+        var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+
+        var response = await _factory.CreateClient().PostAsync(url, content);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.TryGetProperty("errors", out _).ShouldBeTrue();
     }
 
     // --- sign-in: lockout --------------------------------------------------------------------------------------------

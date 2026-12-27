@@ -1647,7 +1647,9 @@ in the Development environment by default. It catches, with actionable messages:
   `Q` there (`FilterQ`). It calls each custom filter's `Build` up to three times at startup, so a query that runs inside
   `Build` (a `ToList()` on a `DbContext`) runs then, and a filter that reads `Q` only when another field is set is
   reported. A filter it cannot build that way (a search object without a parameterless constructor, a filter that
-  throws) counts as reading `Q`, and the attachment entities Regira's own filters serve are not checked.
+  throws) counts as reading `Q`, and the attachment entities Regira's own filters serve are not checked. An entity that
+  offers no text search, or whose own service or repository applies `Q`, silences it for itself with
+  `UseEntities(o => o.ConfigureValidation(v => v.AllowIgnoredSearch<UserAccount>()))`.
 - **Two write paths** (warning) — an entity synced by a parent's `Related()` that also has its own `.For<>()`.
   Supported when the parent's input DTO omits the collection; the validator can't see DTO shapes, so it always
   reports the pairing. Detects top-level `Related()` calls, not ones nested inside a `configure` builder.

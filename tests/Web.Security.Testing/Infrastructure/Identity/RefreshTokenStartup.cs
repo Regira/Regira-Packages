@@ -2,9 +2,11 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Regira.Security.Authentication.Jwt.Extensions;
+using Regira.Security.Authentication.Web.Endpoints;
 
 namespace Web.Security.Testing.Infrastructure.Identity;
 
@@ -12,13 +14,15 @@ namespace Web.Security.Testing.Infrastructure.Identity;
 /// The same Identity stack as <see cref="IdentityStartup"/> but with refresh tokens registered, so the pair can be
 /// compared: <see cref="IdentityStartup"/> covers the opted-out shape and this one the opted-in shape.
 /// </summary>
-public class RefreshTokenStartup
+public class RefreshTokenStartup(IConfiguration configuration)
 {
+    private bool IsMapped => configuration[IdentityStartup.MappedEndpoints] == "true";
+
     private const string JwtSecret = "regira-web-security-testing-refresh-signing-secret-key-0123456789-abcdefghijklmnop";
 
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddDbContext<TestDbContext>(o => o.UseInMemoryDatabase("Web.Security.Testing.RefreshTokens"));
+        services.AddDbContext<TestDbContext>(o => o.UseInMemoryDatabase($"Web.Security.Testing.RefreshTokens{(IsMapped ? ".Mapped" : "")}"));
 
         services
             .AddIdentityCore<TestUser>(o =>
@@ -50,6 +54,11 @@ public class RefreshTokenStartup
         services.AddSingleton<SentEmailStore>();
         services.AddTransient<IEmailSender, FakeEmailSender>();
 
+        if (IsMapped)
+        {
+            services.AddAuthorization();
+            return;
+        }
         services.AddControllersFor(typeof(TestAccountController), typeof(TestPasswordController), typeof(TestUsersController));
     }
 
@@ -63,6 +72,14 @@ public class RefreshTokenStartup
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.UseEndpoints(endpoints => endpoints.MapControllers().RequireAuthorization());
+        app.UseEndpoints(endpoints =>
+        {
+            if (IsMapped)
+            {
+                endpoints.MapAccountEndpoints<TestUser>();
+                return;
+            }
+            endpoints.MapControllers().RequireAuthorization();
+        });
     }
 }
