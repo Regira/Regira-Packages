@@ -37,6 +37,15 @@ public class ImageService : IImageService
             return Task.FromResult<IImageFile?>(null);
         }
 
+        // the parsed file keeps the stream, and every operation on it reads the stream again
+        if (!stream.CanSeek)
+        {
+            var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            copy.Position = 0;
+            stream = copy;
+        }
+
         using var bitmap = SkiaUtility.Decode(stream);
         if (bitmap == null)
         {

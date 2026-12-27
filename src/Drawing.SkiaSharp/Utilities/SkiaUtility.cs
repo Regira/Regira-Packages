@@ -16,13 +16,22 @@ public static class SkiaUtility
     /// Decodes an image file, refusing one whose header declares more than <see cref="ImageLimits.MaxPixels"/> before a
     /// pixel is decoded; null when the data is not an image SkiaSharp reads.
     /// </summary>
+    /// <remarks>The stream stays open. One that can seek is read from its position and returned to it.</remarks>
     /// <exception cref="ArgumentException">The image is larger than <see cref="ImageLimits.MaxPixels"/></exception>
     public static SKBitmap? Decode(Stream stream)
     {
-        using var codec = SKCodec.Create(stream);
+        if (stream.CanSeek)
+        {
+            return ReadCodec(stream, Decode);
+        }
+        using var codec = SKCodec.Create(new SKFrontBufferedManagedStream(stream, SKCodec.MinBufferedBytesNeeded, false));
         return Decode(codec);
     }
-    /// <inheritdoc cref="Decode(Stream)"/>
+    /// <summary>
+    /// Decodes an image file, refusing one whose header declares more than <see cref="ImageLimits.MaxPixels"/> before a
+    /// pixel is decoded; null when the data is not an image SkiaSharp reads.
+    /// </summary>
+    /// <exception cref="ArgumentException">The image is larger than <see cref="ImageLimits.MaxPixels"/></exception>
     public static SKBitmap? Decode(byte[] bytes)
     {
         using var data = SKData.CreateCopy(bytes);
@@ -37,6 +46,25 @@ public static class SkiaUtility
         }
         ImageLimits.EnsureWithinLimit(codec.Info.Width, codec.Info.Height, "input");
         return SKBitmap.Decode(codec);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="read"/> on the codec of the image in <paramref name="stream"/>, null when SkiaSharp does not
+    /// read it. <see cref="SKCodec.Create(Stream)"/> closes the stream with the codec; this leaves it open, at the position
+    /// it was read from, so the stream must be able to seek.
+    /// </summary>
+    internal static T ReadCodec<T>(Stream stream, Func<SKCodec?, T> read)
+    {
+        var start = stream.Position;
+        try
+        {
+            using var codec = SKCodec.Create(new SKManagedStream(stream, false));
+            return read(codec);
+        }
+        finally
+        {
+            stream.Position = start;
+        }
     }
 
     /// <summary>

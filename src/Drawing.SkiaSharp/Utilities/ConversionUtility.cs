@@ -37,11 +37,7 @@ public static class ConversionUtility
     /// <summary>The format the image in <paramref name="stream"/> is encoded in.</summary>
     /// <exception cref="ArgumentException">The data is not an image SkiaSharp reads</exception>
     public static SKEncodedImageFormat GetFormat(Stream stream)
-    {
-        var codec = SKCodec.Create(stream) ?? throw NotAnImage("input");
-        stream.Position = 0;
-        return codec.EncodedFormat;
-    }
+        => SkiaUtility.ReadCodec(stream, codec => (codec ?? throw NotAnImage("input")).EncodedFormat);
     public static SKEncodedImageFormat ToSkiaFormat(this ImageFormat format)
         => Enum.Parse<SKEncodedImageFormat>(format.ToString());
     public static ImageFormat ToImageFormat(this SKEncodedImageFormat format)
