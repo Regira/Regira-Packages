@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Regira.Entities.DependencyInjection.Validation;
 using Regira.Entities.DependencyInjection.Attachments;
 using Regira.Entities.DependencyInjection.Extensions;
 using Regira.Entities.DependencyInjection.QueryBuilders;
@@ -176,6 +177,44 @@ public class StartupValidationTests
         var capture = await ValidateProductFilter((query, so) => so?.MinCreated == null ? query : query.Where(x => x.Created >= so.MinCreated));
 
         Assert.That(capture.Warnings, Has.Some.Contains(QIgnoredByFilterWarning).And.Some.Contains(nameof(Product)));
+    }
+
+    // both forms of the warning: no custom filter, and one that never reads Q
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AllowIgnoredSearch_Silences_The_Warning_For_That_Entity_Only(bool withFilter)
+    {
+        async Task<StartupValidationHarness> Validate(Action<EntityValidationOptions> configure)
+        {
+            var capture = new StartupValidationHarness();
+            var services = new ServiceCollection();
+            services.AddLogging(b => b.AddProvider(capture));
+            services.AddDbContext<ProductContext>(db => db.UseSqlite(_connection));
+            services.UseEntities<ProductContext>(o => o.AddDefaultGlobalQueryFilters().ConfigureValidation(v =>
+                {
+                    v.Enabled = true;
+                    configure(v);
+                }))
+                .For<Product>(e =>
+                {
+                    if (withFilter)
+                    {
+                        e.Filter((query, _) => query);
+                    }
+                });
+            await using var sp = services.BuildServiceProvider();
+            await StartupValidationHarness.RunHostedServices(sp);
+            return capture;
+        }
+
+        var acknowledged = await Validate(v => v.AllowIgnoredSearch<Product>());
+        var anotherEntity = await Validate(v => v.AllowIgnoredSearch<Category>());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(acknowledged.Warnings, Has.None.Contains("?q="));
+            Assert.That(anotherEntity.Warnings, Has.Some.Contains("?q=").And.Some.Contains(nameof(Product)).And.Some.Contains("AllowIgnoredSearch"));
+        });
     }
 
     [Test]

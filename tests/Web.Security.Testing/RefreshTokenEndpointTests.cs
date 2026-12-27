@@ -28,9 +28,16 @@ public class RefreshTokenEndpointTests : IClassFixture<TestingWebApplicationFact
     private readonly WebApplicationFactory<IdentityStartup> _withoutRefresh;
 
     public RefreshTokenEndpointTests(TestingWebApplicationFactory<RefreshTokenStartup> withRefresh, TestingWebApplicationFactory<IdentityStartup> withoutRefresh)
+        : this(withRefresh, withoutRefresh, mapped: false)
     {
-        _withRefresh = withRefresh.WithWebHostBuilder(b => b.UseSolutionRelativeContentRoot("tests"));
-        _withoutRefresh = withoutRefresh.WithWebHostBuilder(b => b.UseSolutionRelativeContentRoot("tests"));
+    }
+
+    /// <summary>The same scenarios over the mapped endpoints: <see cref="MappedRefreshTokenEndpointTests"/>.</summary>
+    protected RefreshTokenEndpointTests(TestingWebApplicationFactory<RefreshTokenStartup> withRefresh, TestingWebApplicationFactory<IdentityStartup> withoutRefresh, bool mapped)
+    {
+        var setting = mapped ? "true" : "false";
+        _withRefresh = withRefresh.WithWebHostBuilder(b => b.UseSolutionRelativeContentRoot("tests").UseSetting(IdentityStartup.MappedEndpoints, setting));
+        _withoutRefresh = withoutRefresh.WithWebHostBuilder(b => b.UseSolutionRelativeContentRoot("tests").UseSetting(IdentityStartup.MappedEndpoints, setting));
     }
 
     /// <summary>

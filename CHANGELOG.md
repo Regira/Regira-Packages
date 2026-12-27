@@ -7,6 +7,16 @@ and leaves that package's `<Version>` higher than its last published version. At
 Unreleased block becomes a dated heading, consolidated into upgrade notes, new, fixes, dependencies
 and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
+## Unreleased
+
+- `Regira.Security.Authentication.Web` 6.8.0 — `MapAccountEndpoints<TUser>()` and `MapUserEndpoints<TUser>(createPolicy)` map the routes of the account, password and users controllers as minimal-API endpoints, for an app without controllers. They run the controllers' own actions, so the requests, answers, lockout and input limits are the same, and the endpoints of a signed-in user require one without a global requirement. Options: a rate-limiting policy, `RevealsLockout` and `Exclude(…)`. Unlike the users controller, which lets any signed-in user create accounts until `CanCreateUser()` is overridden, `MapUserEndpoints` requires the authorization policy that may.
+- `Regira.Entities.DependencyInjection` 6.7.3 — `ConfigureValidation(v => v.AllowIgnoredSearch<TEntity>())` silences the startup warning that `?q=` is ignored, for an entity that means it. Every other entity still warns, and the warning names the option.
+- `Regira.Entities` 6.7.3 — the guide shows `AllowIgnoredSearch<TEntity>()`, and names the mapped form of the account controllers for an app without controllers.
+- `Regira.Security` 6.7.3 — the guide says that `auth/password/recover` answers `500` for a known user when the mail fails to send, unless the app's `IEmailSender` queues it.
+- `Regira.Security` 6.7.3 — the guide says what an account endpoint of your own does not get by itself: the input limits (`AddValidation()` and a request size limit), the rate limit, revoking refresh tokens after a password change or reset, and logging the refusal of a blocked account.
+- `Regira.Invoicing` 6.7.3 — the UBL mapping table shows how to mark a `ContactData` entry as an e-mail address or a phone number.
+- `Regira.Entities.Mediator` 6.7.3 — the comment on `AttachmentFileQuery` says that the file's content is in `Bytes`.
+
 ## 6.7.2 — 2026-12-25
 
 Every package is aligned at 6.7.2. Thirteen have changes of their own below. No package is new. Four ship only a dependency move: `Regira.Entities.Mapping.Mapster`, `Regira.Globalization.LibPhoneNumber`, `Regira.Office.Mail.MailKit` and `Regira.System.Scheduling.Quartz`. The other seventy-two are republished unchanged on the aligned number.

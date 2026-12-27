@@ -1107,7 +1107,7 @@ public class AppUserController : EntityControllerBase<AppUserEntity, string, App
 - The query-builder generics are typed on the **inner** `IdentityUser` type, while the `For<>()` generics use the **exposed** model — the mapper bridges the two.
 - Exclude `NewPassword` from the read DTO, and set a new password through `UserManager` so its password validators run: `await userManager.ResetPasswordAsync(user, await userManager.GeneratePasswordResetTokenAsync(user), model.NewPassword)` (token providers: `AddDefaultTokenProviders()`). Never store `PasswordHasher.HashPassword(...)` yourself: it skips the validators. Deleting goes through `userManager.DeleteAsync`.
 - `UserControllerBase` (`Regira.Security.Authentication.Web`) already owns the `users` route: route this controller elsewhere, as `user-accounts` above.
-- Startup warns that `?q=` is ignored for `AppUserEntity`: the check looks for a filter registered on the exposed type, and this one is registered on the inner type. The warning stands by design when that filter reads `so.Q`; without such a filter, `?q=` really is ignored.
+- Startup warns that `?q=` is ignored for `AppUserEntity`: the check looks for a filter registered on the exposed type, and this one is registered on the inner type. When that filter reads `so.Q`, silence it with `ConfigureValidation(v => v.AllowIgnoredSearch<AppUserEntity>())`; without such a filter, `?q=` really is ignored.
 - `POST` and `PUT` answer `affected: 0` unless claims changed: read `isNew` and `item`.
 
 ---
@@ -1163,7 +1163,7 @@ public class CountryController : EntityControllerBase<Country, string, SearchObj
 
 ### Gotchas
 
-- Startup warns that `?q=` is ignored for the virtual entity: no filter is registered for it. The warning stands by design when the service applies `Q` itself, as above.
+- Startup warns that `?q=` is ignored for the virtual entity: no filter is registered for it. When the service applies `Q` itself, as above, silence it with `ConfigureValidation(v => v.AllowIgnoredSearch<Country>())`.
 - You own everything the pipeline normally does: apply `Q`, ordering and `PagingInfo` yourself (`PageQuery(pagingInfo)` from `Regira.DAL.Paging`, or `PageItems(pageSize, page - 1)` from `Regira.Utilities`, which takes a zero-based index); registered query builders/processors don't run against in-memory data.
 - Ranked matching beats plain `Contains` for picker UX — weight exact code/name matches above prefix above substring, and boost the caller's own country (`IHasDefault`).
 - Write endpoints exist on the controller but return 500 from the `NotImplementedException` — add `[ApiExplorerSettings(IgnoreApi = true)]` overrides or authorization if that surface bothers you; the reference apps simply never call them.

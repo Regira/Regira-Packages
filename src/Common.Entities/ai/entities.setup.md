@@ -439,7 +439,8 @@ builder.Services.AddEntityServices(builder.Configuration);
 > authorization services, so add `builder.Services.AddAuthorization()` in its place: without it
 > `app.UseAuthorization()` throws `InvalidOperationException` at start-up, and a group's `.RequireAuthorization()`
 > needs both. Keep both while any controller remains — a
-> hand-written one, or the account controllers of `Regira.Security.Authentication.Web`.
+> hand-written one, or the account controllers of `Regira.Security.Authentication.Web`, whose mapped form is
+> `MapAccountEndpoints<TUser>()` and `MapUserEndpoints<TUser>("policy")`.
 
 > **⚠️ SQLite ignores foreign keys unless the connection string enables them.** `Microsoft.Data.Sqlite` leaves
 > `PRAGMA foreign_keys` **off**, so `DeleteBehavior.Restrict` never fires, cascades don't run, and orphan rows

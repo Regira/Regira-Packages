@@ -2366,6 +2366,7 @@ public class EntityValidationOptions
 {
     public bool? Enabled { get; set; }      // null = Development only; true = always; false = never
     public bool ThrowOnError { get; set; }  // default true: error-severity issues stop the host
+    public EntityValidationOptions AllowIgnoredSearch<TEntity>(); // no ?q= warning for this entity; the others still warn
 }
 
 // Entities.Web — registers the controller ↔ For<>() arity startup check and the controllers' DTO shapes

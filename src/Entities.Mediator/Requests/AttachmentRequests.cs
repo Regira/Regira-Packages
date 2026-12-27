@@ -51,7 +51,8 @@ public sealed record ReplaceAttachmentFileCommand<TEntity, TDto>(int ObjectId, i
 }
 
 /// <summary>
-/// The stored file of link <see cref="Id"/>, as <c>GET files/{id}</c> serves it; <c>null</c> when the link does not exist.
+/// The stored file of link <see cref="Id"/>, as <c>GET files/{id}</c> serves it, its content in <c>Bytes</c>; <c>null</c> when
+/// the link does not exist.
 /// The download by name, <c>GET {objectId}/files/{*fileName}</c>, finds the link first and sends this too.
 /// </summary>
 public sealed record AttachmentFileQuery<TEntity>(int Id) : IEntityRequest<Attachment>

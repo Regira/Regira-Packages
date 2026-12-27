@@ -25,9 +25,15 @@ public class AccountHardeningTests : IClassFixture<TestingWebApplicationFactory<
 {
     private readonly WebApplicationFactory<IdentityStartup> _factory;
 
-    public AccountHardeningTests(TestingWebApplicationFactory<IdentityStartup> factory)
+    public AccountHardeningTests(TestingWebApplicationFactory<IdentityStartup> factory) : this(factory, mapped: false)
     {
-        _factory = factory.WithWebHostBuilder(builder => builder.UseSolutionRelativeContentRoot("tests"));
+    }
+
+    /// <summary>The same scenarios over the mapped endpoints: <see cref="MappedAccountHardeningTests"/>.</summary>
+    protected AccountHardeningTests(TestingWebApplicationFactory<IdentityStartup> factory, bool mapped)
+    {
+        _factory = factory.WithWebHostBuilder(builder => builder.UseSolutionRelativeContentRoot("tests")
+            .UseSetting(IdentityStartup.MappedEndpoints, mapped ? "true" : "false"));
     }
 
     // --- POST users -----------------------------------------------------------------------------

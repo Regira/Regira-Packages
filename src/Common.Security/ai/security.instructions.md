@@ -1182,7 +1182,48 @@ signed-in caller's token within its family and reads the user through `ResolveUs
 who is gone, blocked or refused by the sign-in options), and answers `Unauthorized(new { isAuthenticated = false })`
 when it returns null.
 
-**A minimal-API host** maps its own sign-in endpoints (there is no endpoint mapper) and reuses what the controller
+**A host without controllers** maps the same routes as minimal-API endpoints. Each runs the controller's own action, so
+the requests, answers, lockout, input limits and revoked refresh tokens are the controllers', and the tables below hold
+for both. The required services are the same, less `AddControllers()`; add `AddAuthorization()`, which it registered:
+
+```csharp
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
+using Regira.Security.Authentication.Web.Endpoints;       // MapAccountEndpoints, MapUserEndpoints, AccountEndpoint
+
+public static class AccountRoutes
+{
+    // services.AddAuthorization(o => o.AddPolicy("Administrators", p => p.RequireRole("Administrator")));
+    // Program.cs: app.MapAccounts();
+    public static void MapAccounts(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api");
+        api.MapAccountEndpoints<AppUser>(o =>             // auth, auth/password
+        {
+            o.RateLimitingPolicy = "account";             // null by default: no limit (Rate-limiting the anonymous actions)
+            o.Exclude(AccountEndpoint.PersonalData);      // every endpoint is mapped by default
+        });
+        api.MapUserEndpoints<AppUser>("Administrators");  // users: the policy POST users requires
+    }
+}
+
+public class AppUser : IdentityUser;   // stands for your app's own Identity user — don't declare a second one
+```
+
+- **Guarded by themselves:** the endpoints that act on the signed-in user require one without a global requirement: the
+  default policy, and the host's `FallbackPolicy` with it. The anonymous ones are those of the controllers.
+- **⚠️ Who may create accounts differs from the controller.** `UserControllerBase` lets any signed-in user until
+  `CanCreateUser()` is overridden; `MapUserEndpoints` takes the policy as a required argument, and a blank or
+  unregistered name throws at startup. `users/confirm-email` stays anonymous. Open sign-up is explicit:
+  `api.MapUserEndpoints<AppUser>("Administrators").AllowAnonymous().RequireRateLimiting("account")`.
+- **`o.RateLimitingPolicy`** covers sign-in, `refresh-token`, and the change, recovery and reset of a password; it needs
+  `AddRateLimiter` and `app.UseRateLimiter()`. `o.RevealsLockout` is the controller's `RevealsLockout`.
+- **An override has no counterpart.** A lockout policy of the app's own (`IsBlocked`, `OnPasswordRejected`) takes the
+  controllers; a sign-up that fills columns of its own is an endpoint of the app's own on another route
+  (`POST sign-up`), beside `MapUserEndpoints`, which keeps `users/confirm-email`.
+
+**A sign-in endpoint of your own** (a second credential on a minimal-API host) reuses what the controller
 decides through `AccountSignInService<TUser>` (`Regira.Security.Authentication.Web.Services`), the class
 `AccountControllerBase` delegates to: `IsAllowedAudience(clientApp)` before the user is looked up (answer `400` when it
 is `false`), `CanSignIn(user)` after the password check, then `userManager.ResetAccessFailedCountAsync(user)`
@@ -1206,8 +1247,16 @@ those options, which matches the host's hasher only when the two cost about the 
 without a password (external sign-in only) answers at once, as Identity checks no hash for it, and an account whose hash
 was written with fewer iterations (Identity before .NET 7) answers faster until its next sign-in rehashes it.
 
-**An endpoint of your own that mails a token link** — a minimal-API host (there is no endpoint mapper: the
-account endpoints are these controllers), a resend-confirmation action, or an override that does not call the base —
+**What an endpoint of your own does not get.** The controllers, `MapAccountEndpoints` and `MapUserEndpoints` bring it
+themselves. On an endpoint the app writes, the models' `[Required]` and maximum lengths run only with `services.AddValidation()` (.NET 10 and later; on an older target the endpoint validates its input itself), and
+the 16 KB body limit only with `.WithMetadata(new RequestSizeLimitAttribute(16 * 1024))` (`Microsoft.AspNetCore.Mvc`)
+on the group: without them an anonymous caller decides how much is read and hashed. Attach the rate limit with
+`.RequireRateLimiting("account")` (*Rate-limiting the anonymous actions*). After a password change or reset call
+`IRefreshTokenService.RevokeAllForUser(user.Id)` when refresh tokens are registered, and log the refusal of a blocked
+account.
+
+**An endpoint of your own that mails a token link** — a resend-confirmation action, a sign-up on a minimal-API host, or
+an override that does not call the base —
 reuses the request and token models in `Regira.Security.Authentication.Web.Models` (`AuthenticateInput`,
 `RecoverPasswordInput`, `ResetPasswordInput`, `UserTokenModel`, …) and checks the page with `AccountLinks`, the check
 the base actions run:
@@ -1254,7 +1303,7 @@ one that most needs rate-limiting, since the refresh token it accepts is itself 
 ⚠️ **`POST users` (create user) requires a signed-in caller — any signed-in caller.** It carries no role check, so
 in an app with roles every user can create accounts: override the protected `CanCreateUser()`
 (`protected override Task<bool> CanCreateUser() => Task.FromResult(User.IsInRole("Administrator"));`, `403` for a
-signed-in caller it refuses), or put `[Authorize(Roles = …)]` on an override of `Create`. It resolves `IEmailSender` (`Microsoft.AspNetCore.Identity.UI.Services`, in the shared framework)
+signed-in caller it refuses; `MapUserEndpoints` takes a policy instead), or put `[Authorize(Roles = …)]` on an override of `Create`. It resolves `IEmailSender` (`Microsoft.AspNetCore.Identity.UI.Services`, in the shared framework)
 per request, to mail the confirmation link — register one, or the call fails at runtime rather than at startup.
 For **self-registration**, override it:
 
@@ -1468,7 +1517,7 @@ the secret the email and phone token providers derive their codes from.
 
 `recover` is anonymous and mails the named account on every call, so a caller can flood that inbox and spend the app's mail quota: rate-limit it like `refresh-token`. Limit by client, not by account, so a `429` reveals no more than the `200` does. The
 response time still tells a name exists, as `auth`'s does: a known user waits on the reset token and the mail send, so
-it answers more slowly unless the app's `IEmailSender` queues the mail.
+it answers more slowly, and with a `500` when the send fails, unless the app's `IEmailSender` queues the mail.
 
 #### Rate-limiting the anonymous actions
 
@@ -1545,7 +1594,7 @@ If the confirmation mail fails, `POST users` answers `500` with the user already
 
 A `400` comes in one of three bodies: an input that fails model validation gets ASP.NET Core's `ValidationProblemDetails` (errors under `errors`); identity errors, a page on another origin and a `clientApp` the API does not accept get the field errors as the body itself, an identity error keyed by its code (`{ "PasswordTooShort": ["..."] }`), as a locked-out account's `UserLockedOut` is; a malformed token gets a `ProblemDetails` without field errors. A client reads `errors` when present, else the body.
 
-**Input limits.** Every string the three controllers read has a maximum length, and a longer one answers `400` from
+**Input limits.** Every string the three controllers and the mapped endpoints read has a maximum length, and a longer one answers `400` from
 model validation, before the action runs: 256 characters for a user name, 1024 for a password, 2048 for `siteUrl` and
 `confirmEmailUrl`, 4096 for a token. A request body over 16 KB answers `413` before it is read: each base action that
 takes a body carries `[RequestSizeLimit(16 * 1024)]`, which an override inherits and can replace with an attribute of

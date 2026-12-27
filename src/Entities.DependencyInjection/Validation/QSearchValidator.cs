@@ -25,19 +25,23 @@ namespace Regira.Entities.DependencyInjection.Validation;
 /// reading it, so the check stays silent rather than guess.
 /// An entity one of Regira's own filters serves (an attachment, an attachment link) is not checked: those search their
 /// own fields and leave <c>Q</c> alone by design, which the app cannot change.
+/// An entity the app names in <see cref="EntityValidationOptions.AllowIgnoredSearch{TEntity}"/> is not checked either.
 /// </para>
 /// </summary>
 internal sealed class QSearchValidator : IEntityRegistrationValidator
 {
     private const string QProbe = "regira-q-probe";
+    private const string Acknowledge = " An entity that offers no text search, or whose own IEntityService or IEntityRepository applies Q, " +
+        "silences this with UseEntities(o => o.ConfigureValidation(v => v.AllowIgnoredSearch<TEntity>())).";
     private static readonly MethodInfo ChangesWithQMethod =
         typeof(QSearchValidator).GetMethod(nameof(ChangesWithQ), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     public IEnumerable<EntityValidationIssue> Validate(EntityValidationContext context)
     {
+        var options = context.Provider.GetService<EntityValidationOptions>();
         var candidates = context.Registrations.Entities
             .Select(r => r.EntityType)
-            .Where(t => !typeof(IHasNormalizedContent).IsAssignableFrom(t))
+            .Where(t => !typeof(IHasNormalizedContent).IsAssignableFrom(t) && options?.AllowsIgnoredSearch(t) != true)
             .Distinct()
             .Select(t => (EntityType: t, Filters: CustomFilterServiceTypes(context, t)))
             .ToArray();
@@ -52,7 +56,7 @@ internal sealed class QSearchValidator : IEntityRegistrationValidator
                 $"?q= text search is silently ignored for: {string.Join(", ", unsearchable)}. " +
                 "These entities do not implement IHasNormalizedContent and have no custom IFilteredQueryBuilder — " +
                 "a q parameter returns unfiltered results. Implement IHasNormalizedContent (with a [Normalized] source) or register a custom filter." +
-                " An entity whose own IEntityService or IEntityRepository applies Q can ignore this.");
+                Acknowledge);
         }
 
         var qIgnored = candidates
@@ -66,7 +70,7 @@ internal sealed class QSearchValidator : IEntityRegistrationValidator
                 "These entities do not implement IHasNormalizedContent, and their filters build the same query with and without Q " +
                 "(probed on a search object with no other field set) — " +
                 "a q parameter returns unfiltered results. Read so.Q in the filter (FilterQ searches the columns you name) or implement IHasNormalizedContent." +
-                " An entity whose own IEntityService or IEntityRepository applies Q can ignore this.");
+                Acknowledge);
         }
     }
 

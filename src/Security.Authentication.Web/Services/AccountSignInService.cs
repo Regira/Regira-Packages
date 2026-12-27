@@ -12,8 +12,8 @@ using System.Security.Claims;
 namespace Regira.Security.Authentication.Web.Services;
 
 /// <summary>
-/// The sign-in checks and the token response of <c>AccountControllerBase</c>, for a host that maps its own account
-/// endpoints (minimal APIs) or a second credential of its own. The controller delegates to it, so both answer alike.
+/// The sign-in checks and the token response of <c>AccountControllerBase</c>, for a sign-in endpoint of the
+/// app's own, such as a second credential on a minimal-API host. The controller delegates to it, so both answer alike.
 /// <para>
 /// Constructible by DI as it is (<c>services.AddScoped&lt;AccountSignInService&lt;AppUser&gt;&gt;()</c>): the optional
 /// services — refresh tokens, a custom <see cref="IUserConfirmation{TUser}"/>, the Identity options — are read from

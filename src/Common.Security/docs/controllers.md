@@ -38,6 +38,31 @@ public class UsersController(UserManager<AppUser> userManager)
 
 `AddDefaultTokenProviders()` is required — recover and confirm-email generate Identity tokens. The confirm-email/reset token payloads are (de)serialized with `System.Text.Json` internally, so no serializer needs to be registered.
 
+### Without controllers
+
+A minimal-API host maps the same routes. Each endpoint runs the controller's own action, so the requests, the answers, the lockout, the input limits and the revoking of refresh tokens are the same. The services are those above; `AddAuthorization()` takes the place of `AddControllers()`.
+
+<!-- no-compile -->
+```csharp
+using Regira.Security.Authentication.Web.Endpoints;
+
+services.AddAuthorization(o => o.AddPolicy("Administrators", p => p.RequireRole("Administrator")));
+
+var api = app.MapGroup("/api");
+api.MapAccountEndpoints<AppUser>(o => o.RateLimitingPolicy = "account");   // auth, auth/password
+api.MapUserEndpoints<AppUser>("Administrators");                           // users
+```
+
+| Option of `MapAccountEndpoints` | Default | Purpose |
+|--------|---------|---------|
+| `RateLimitingPolicy` | `null` (no limit) | the policy of sign-in, `refresh-token`, and the change, recovery and reset of a password; it needs `AddRateLimiter` and `app.UseRateLimiter()` |
+| `RevealsLockout` | `false` | tells a locked-out account so at sign-in, as the controller's `RevealsLockout` does |
+| `Exclude(…)` | none | leaves out the `AccountEndpoint`s it names |
+
+- The endpoints that act on the signed-in user require one without a global requirement: the default policy, and the host's fallback policy with it. The anonymous endpoints are those listed below.
+- `MapUserEndpoints` differs from the controller. `UserControllerBase` lets any signed-in user create accounts until `CanCreateUser()` is overridden; here the authorization policy of `POST users` is a required argument, and a blank or unregistered name throws at startup. `users/confirm-email` stays anonymous. Open sign-up is explicit, with `.AllowAnonymous()` on the group it returns: rate-limit it there with `.RequireRateLimiting("account")`.
+- The controllers' overrides have no counterpart. An application with a lockout policy of its own keeps the controllers; one whose sign-up fills columns of its own maps that endpoint itself on another route, beside `MapUserEndpoints`, which keeps `users/confirm-email`.
+
 ### Authorization: guarded by default
 
 The controllers carry no per-action `[Authorize]`. Instead, **the host applies a global authorization requirement when mapping them, so that every endpoint requires an authenticated user and only `[AllowAnonymous]` actions stay public:**
@@ -101,7 +126,7 @@ An account the sign-in options refuse answers `401` `{ isNotAllowed: true }` onc
 
 A password change or reset ends the user's refresh tokens, not the access tokens. Both revoke every refresh token of the user, so nothing renews through `auth/refresh-token` after it. An access token issued before the change stays valid until it expires (`JwtTokenOptions.LifeSpan`, 2 hours by default). Without refresh tokens, `auth/refresh` renews a still-valid token for as long as its holder keeps calling it, so a stolen access token outlives the change. Keep `LifeSpan` short and register refresh tokens: `auth/refresh` then renews only within the family a change revokes, so a stolen access token has minutes to be used and cannot be renewed after it. To end every session at the change itself, the application adds a claim of its own holding a fingerprint of Identity's security stamp and compares it with the user's current stamp in the JWT bearer scheme's `OnTokenValidated` event, behind a short cache. A new password changes the stamp, so every token issued before it fails, that of the user who changed it included, who signs in again. The claim holds a hash, never the stamp itself: a token is readable by whoever holds it, and the stamp is the secret Identity's email and phone token providers derive their codes from, which is why the controllers leave it out of every token.
 
-`recover` answers the same for an unknown user, though a known one answers later: it waits on the reset token and the mail send, unless the application's `IEmailSender` queues the mail. Rate-limit `recover` by client. A known user is emailed a link: `siteUrl`, the reset page, with its query string set to `?token=…`, percent-encoded so any query parser (`URLSearchParams`, vue-router's `route.query`) reads it back intact; a query `siteUrl` carried is dropped. The token is a Base64 payload of the Identity reset token plus the username. `reset` decodes that payload and returns `400` when it is malformed.
+`recover` answers the same for an unknown user, though a known one answers later: it waits on the reset token and the mail send, and answers `500` when the send fails, unless the application's `IEmailSender` queues the mail. Rate-limit `recover` by client. A known user is emailed a link: `siteUrl`, the reset page, with its query string set to `?token=…`, percent-encoded so any query parser (`URLSearchParams`, vue-router's `route.query`) reads it back intact; a query `siteUrl` carried is dropped. The token is a Base64 payload of the Identity reset token plus the username. `reset` decodes that payload and returns `400` when it is malformed.
 
 ### `UserControllerBase<TUser>` — route `users`
 
@@ -168,7 +193,7 @@ services.AddOptions<AccountEmailOptions>()
 - A `siteUrl` or `confirmEmailUrl` on any other origin — another host, scheme or port, or a URL carrying credentials — answers `400` and sends nothing, and `POST users` then creates no user. `recover` checks the page before it looks the user up, so its answer still reveals nothing about accounts.
 - With no origin listed, `recover` and a `POST users` with `confirmEmailUrl` throw `InvalidOperationException`, a 500. The `ValidateOnStart()` above moves that failure to startup; an entry that is not an http(s) URL is reported, by name, when a link is first needed. A `POST users` without `confirmEmailUrl` needs no configuration.
 - The request's `siteName` is ignored, so a caller cannot choose what the subject says.
-- The check runs in the base actions. An override of `RecoverPassword` or `Create` that mails a link of its own instead of calling the base must check the page itself, with `AccountLinks.FindAllowedPage`. So must a minimal-API host, which gets no endpoint mapper: it writes the account endpoints itself, reusing the request and token models in `Regira.Security.Authentication.Web.Models` and the sign-in checks and token response in `AccountSignInService<TUser>` (`Regira.Security.Authentication.Web.Services`), which the controller delegates to. `FindAllowedPage(url)` returns the page only when it is on an allowed origin, and `WithToken(token)` adds the percent-encoded token, the Base64 of the UTF-8 JSON of a `UserTokenModel` (`System.Text.Json` defaults, so PascalCase keys). To change only a mail's wording or layout, wrap the `IEmailSender`: it receives the subject and the body, link included.
+- The check runs in the base actions. An override of `RecoverPassword` or `Create` that mails a link of its own instead of calling the base must check the page itself, with `AccountLinks.FindAllowedPage`. So must an endpoint of the application's own on a [minimal-API host](#without-controllers), which reuses the request and token models in `Regira.Security.Authentication.Web.Models` and the sign-in checks and token response in `AccountSignInService<TUser>` (`Regira.Security.Authentication.Web.Services`), which the controller delegates to. The input limits do not come with the models: on an endpoint the application writes, their `[Required]` and maximum lengths run only with `services.AddValidation()` (.NET 10 and later), and the 16 KB body limit only with `.WithMetadata(new RequestSizeLimitAttribute(16 * 1024))`. Revoking the refresh tokens after a password change or reset is the endpoint's own step too. `FindAllowedPage(url)` returns the page only when it is on an allowed origin, and `WithToken(token)` adds the percent-encoded token, the Base64 of the UTF-8 JSON of a `UserTokenModel` (`System.Text.Json` defaults, so PascalCase keys). To change only a mail's wording or layout, wrap the `IEmailSender`: it receives the subject and the body, link included.
 - A development front-end's origin, such as `http://localhost:5173`, belongs in `appsettings.Development.json` only.
 
 ### OpenAPI document transformers (`Security.Authentication.Web`)

@@ -32,11 +32,19 @@ public class IdentityControllerTests : IClassFixture<TestingWebApplicationFactor
 {
     private readonly WebApplicationFactory<IdentityStartup> _factory;
 
-    public IdentityControllerTests(TestingWebApplicationFactory<IdentityStartup> factory)
+    private readonly string _mapped;
+
+    public IdentityControllerTests(TestingWebApplicationFactory<IdentityStartup> factory) : this(factory, mapped: false)
     {
+    }
+
+    /// <summary>The same scenarios over the mapped endpoints: <see cref="MappedIdentityEndpointTests"/>.</summary>
+    protected IdentityControllerTests(TestingWebApplicationFactory<IdentityStartup> factory, bool mapped)
+    {
+        _mapped = mapped ? "true" : "false";
         _factory = factory
             // otherwise throws DirectoryNotFound Exception
-            .WithWebHostBuilder(builder => builder.UseSolutionRelativeContentRoot("tests"));
+            .WithWebHostBuilder(builder => builder.UseSolutionRelativeContentRoot("tests").UseSetting(IdentityStartup.MappedEndpoints, _mapped));
     }
 
     // --- authentication -------------------------------------------------------------------------
@@ -407,7 +415,7 @@ public class IdentityControllerTests : IClassFixture<TestingWebApplicationFactor
     {
         using var host = Host.CreateDefaultBuilder()
             .UseEnvironment(Environments.Production)
-            .ConfigureWebHostDefaults(web => web.UseStartup<IdentityStartup>().UseKestrel().UseUrls("http://127.0.0.1:0"))
+            .ConfigureWebHostDefaults(web => web.UseStartup<IdentityStartup>().UseSetting(IdentityStartup.MappedEndpoints, _mapped).UseKestrel().UseUrls("http://127.0.0.1:0"))
             .Build();
         await host.StartAsync();
         var address = host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
