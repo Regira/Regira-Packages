@@ -161,6 +161,11 @@ the width, height and bytes from one source, never pixels from a request with a 
 on opaque pixels only: GDI keeps the straight alpha, SkiaSharp reads it as premultiplied and draws onto white, so its
 image is opaque and a semi-transparent pixel (an anti-aliased edge of coloured text) comes out lighter than it is.
 
+**A stream you pass in stays open, and disposing it is up to you.** The SkiaSharp backend's parsed file keeps a stream
+that can seek and reads it again for every operation, so dispose the stream after the last one; disposing the parsed file
+disposes it too. A forward-only stream, such as an upload, is copied into memory by `Parse`; an `ImageFile` you build
+yourself for SkiaSharp needs a stream that can seek.
+
 A decoded image takes width × height × 4 bytes whatever its file size, so every bitmap the library makes is held to
 `ImageLimits.MaxPixels` (`Regira.Media.Drawing.Utilities`): 268,435,456 pixels (256 megapixels, 16,384 × 16,384) by
 default, about 1 GiB decoded. A 200-megapixel phone sensor, a 150-megapixel medium-format camera and an A4 page

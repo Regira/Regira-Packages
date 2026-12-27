@@ -35,11 +35,7 @@ public static class ConversionUtility
 
     // Format
     public static SKEncodedImageFormat GetFormat(Stream stream)
-    {
-        var codec = SKCodec.Create(stream);
-        stream.Position = 0;
-        return codec.EncodedFormat;
-    }
+        => SkiaUtility.ReadCodec(stream, codec => codec!.EncodedFormat);
     public static SKEncodedImageFormat ToSkiaFormat(this ImageFormat format)
         => Enum.Parse<SKEncodedImageFormat>(format.ToString());
     public static ImageFormat ToImageFormat(this SKEncodedImageFormat format)

@@ -16,6 +16,8 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Security` 6.7.3 — the guide says what an account endpoint of your own does not get by itself: the input limits (`AddValidation()` and a request size limit), the rate limit, revoking refresh tokens after a password change or reset, and logging the refusal of a blocked account.
 - `Regira.Invoicing` 6.7.3 — the UBL mapping table shows how to mark a `ContactData` entry as an e-mail address or a phone number.
 - `Regira.Entities.Mediator` 6.7.3 — the comment on `AttachmentFileQuery` says that the file's content is in `Bytes`.
+- `Regira.Drawing.SkiaSharp` 6.7.3 — reading an image from a stream leaves the stream open, at the position it was read from, so the file `Parse(stream)` returns can be resized and one stream can serve several operations. Both threw `ObjectDisposedException`. `Parse` copies a stream that cannot seek into memory, so its result can be used too. An app that counted on the backend to close its stream disposes it itself.
+- `Regira.Media` 6.7.3 — the guide says who disposes a stream passed to an image operation, and how long the parsed file needs it.
 
 ## 6.7.2 — 2026-12-25
 
