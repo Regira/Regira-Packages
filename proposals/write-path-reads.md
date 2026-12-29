@@ -2,7 +2,7 @@
 
 As of 2026-12-22. Sources: tag `v6.7.1` (`aa1fa88`), read; and two runs (`net11.0`, EF Core 11.0.1, SQLite): the API of a blog app built on Regira, on a seeded database, with its SQL logged, on the 6.7.0 packages; and scratch consoles for findings 2 and 5, on 6.7.1, the latter on SQL Server LocalDB. The statement counts under finding 5 come from a consuming app on 6.7.1 and SQL Server.
 
-**Status: decided on 2026-12-22 (see *Decisions*), not scheduled. Finding 2 is built in 6.7.2, the others are not built.**
+**Status: decided on 2026-12-22 (see *Decisions*), not scheduled. Finding 2 is built in 6.7.2 and finding 5 in 6.8, the others are not built.**
 
 ## Recommendation
 
@@ -10,7 +10,7 @@ As of 2026-12-22. Sources: tag `v6.7.1` (`aa1fa88`), read; and two runs (`net11.
 2. **Stop `Modify` on a missing row before its preppers run.** Built in 6.7.2: it left child rows tracked, and the next `SaveChanges()` failed on them.
 3. **Let `PATCH` leave alone the collections its body does not name.** It changes a documented answer, so v7. The merge base can then be read without includes.
 4. **Drop the existence check before an update.** It needs 2 and a `Save` that returns its result, so v7.
-5. **Run no processors on the rows a write reads.** They cost queries, and today a processor can change what an update stores. The most urgent after 2.
+5. **Run no processors on the rows a write reads.** Built in 6.8: they cost queries, and a processor could change what an update stores.
 
 ## What a save reads today
 
@@ -102,6 +102,8 @@ stored after an update that does not touch it: *** (was real1)
 From reading the code, a `PATCH` does the same to any masked column the input DTO declares, because the masked value is merged and saved. That was not run.
 
 **It costs queries.** A consuming app's most frequent write, a `PATCH` of one flag, runs 30 statements, 20 of them these reads. Seven of the 20 are processor queries, and nothing uses their result.
+
+**Built in 6.8.** Beyond the proposal below, the read of the stored `IsArchived`, the row a delete rule judges, and an attachment link or file about to be replaced skip them too. Two reads keep them: the row a `DELETE` answers with, because skipping them would show what a processor hides, and the library's own attachment processors, because the write needs the file key they fill in.
 
 **Proposal:** the reads of a write skip the processors: the original, the merge base and `LoadOriginals` ([bulk-writes.md](bulk-writes.md)). The re-read for the response keeps them. No setting; the rule is that a processor is for answers.
 

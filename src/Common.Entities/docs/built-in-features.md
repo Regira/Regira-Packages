@@ -462,8 +462,11 @@ services.UseEntities<AppDbContext>(o =>
   - The row is read through the service's `List` with includes, so an override of `Details` does not run for it. Fill
     `[NotMapped]` data it adds in a processor, and hide a stored value as described below, or leave the includes out
   - `0` re-reads the row without flagged includes; combined with `Never` the call throws an `ArgumentException`
-- A processor must not change a stored column. Processors also run on the rows a write reads (the merge base of a
-  `PATCH`, the stored row `[ServerOwned]` restores from), so the changed value would be saved over the stored one.
+- A processor runs for answers only. The rows a write reads for itself (the original that preppers and validators get and
+  `[ServerOwned]` restores from, the merge base of a `PATCH`, the row a delete rule judges) are as stored, so a
+  `[NotMapped]` member a processor fills is empty there. The answer of a save and of a `DELETE` is processed.
+- A processor must not change a stored column: a client that sends back what it read would save the changed value over the
+  stored one.
 - To hide a stored value, leave the column out of every DTO. To show a mask, give it a `[NotMapped]` getter of its own on
   the entity (`public string? IbanMask => Iban == null ? null : "****";`) and that member on the DTO: it is mapped wherever
   the entity is, nested in another entity's response too. An after-mapper that blanks the column runs for the root only,

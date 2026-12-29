@@ -324,9 +324,70 @@ public class SaveRefetchIncludesTests
         Assert.Equal(verb == "POST" ? 1 : 2, item.Lines!.Count);
         Assert.Null(item.Customer);
         Assert.Null(item.Events);
-        // the write's own reads process with every flag or none, so exactly one run is the response's
-        Assert.Single(host.Processed, x => x == RefetchOrderIncludes.Lines);
-        Assert.Equal(RefetchOrderIncludes.Lines, host.Processed[^1]);
+        // once, for the response: the rows the write reads for itself run no processor
+        Assert.Equal([RefetchOrderIncludes.Lines], host.Processed);
+    }
+
+    /// <summary>Cannot express <c>IsArchived</c>, so a save reads the stored flag first.</summary>
+    public class InputWithoutArchived
+    {
+        public int Id { get; set; }
+        public string? Title { get; set; }
+        public string? Region { get; set; } = "north";
+    }
+
+    /// <summary>Changes a stored column for display, which a save must not store.</summary>
+    private static void MaskRegion(ComplexEntityIntServiceBuilder<RefetchContext, RefetchOrder, RefetchOrderSearchObject, RefetchOrderSortBy, RefetchOrderIncludes> e)
+        => e.Process((IList<RefetchOrder> items, RefetchOrderIncludes? _) =>
+        {
+            foreach (var item in items)
+            {
+                item.Region = "***";
+            }
+            return Task.CompletedTask;
+        });
+
+    [Theory]
+    [InlineData(Controller)]
+    [InlineData(Mapped)]
+    public async Task A_Patch_Does_Not_Save_What_A_Processor_Changed(string surface)
+    {
+        await using var host = await Host.CreateAsync(MaskRegion, surface);
+
+        var item = await Item(await Save(host, surface, "PATCH", await host.Stored("live")));
+
+        Assert.Equal("***", item.Region);
+        Assert.Equal("north", (await host.Stored("saved")).Region);
+    }
+
+    [Fact]
+    public async Task The_Read_Of_The_Archived_State_Runs_No_Processor()
+    {
+        await using var host = await Host.CreateAsync(e => e.Endpoints(o => o.UseDtos<RefetchOrder, InputWithoutArchived>()));
+        var stored = await host.Stored("archived");
+
+        var item = await Item(await host.Send(HttpMethod.Put, $"/{Mapped}/{stored.Id}", new InputWithoutArchived { Id = stored.Id, Title = "saved" }));
+
+        Assert.True(item.IsArchived);
+        Assert.Single(host.Processed);
+    }
+
+    // the row a delete answers with is a response like any other: what a processor hides stays hidden
+    [Theory]
+    [InlineData(Controller)]
+    [InlineData(Mapped)]
+    public async Task A_Delete_Answers_With_The_Processed_Row_And_Stores_None_Of_It(string surface)
+    {
+        await using var host = await Host.CreateAsync(MaskRegion, surface);
+        var stored = await host.Stored("live");
+
+        var response = await host.Client.DeleteAsync($"/{surface}/{stored.Id}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("***", (await response.Content.ReadFromJsonAsync<DeleteResult<RefetchOrder>>())!.Item.Region);
+        var after = await host.Stored("live");
+        Assert.True(after.IsArchived);
+        Assert.Equal("north", after.Region);
     }
 
     [Theory]

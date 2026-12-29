@@ -8,7 +8,7 @@ namespace Regira.Entities.EFcore.Attachments;
 
 public class EntityAttachmentProcessor<TEntityAttachment>(IEntityProcessor<Attachment, EntityIncludes> attachmentProcessor) : EntityAttachmentProcessor<TEntityAttachment, int, int, int, Attachment>(attachmentProcessor)
     where TEntityAttachment : class, IEntityAttachment<int, int, int, Attachment>, new();
-public class EntityAttachmentProcessor<TEntityAttachment, TKey, TObjectKey, TAttachmentKey, TAttachment>(IEntityProcessor<TAttachment, EntityIncludes> attachmentProcessor) : EntityProcessor<TEntityAttachment, EntityIncludes>
+public class EntityAttachmentProcessor<TEntityAttachment, TKey, TObjectKey, TAttachmentKey, TAttachment>(IEntityProcessor<TAttachment, EntityIncludes> attachmentProcessor) : EntityProcessor<TEntityAttachment, EntityIncludes>, IWriteReadProcessor
     where TAttachment : class, IAttachment<TAttachmentKey>, new()
     where TEntityAttachment : class, IEntityAttachment<TKey, TObjectKey, TAttachmentKey, TAttachment>
 {

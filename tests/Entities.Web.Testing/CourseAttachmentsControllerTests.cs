@@ -15,6 +15,7 @@ using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Mediator.Handlers;
 using Regira.Entities.Mediator.Requests;
 using Regira.Entities.Models;
+using Regira.Entities.Processing.Abstractions;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web.Models;
 using Regira.IO.Utilities;
@@ -1042,6 +1043,45 @@ public abstract class CourseAttachmentsTests<TFactory> : IClassFixture<TFactory>
         var unchanged = await client.GetAsync($"/courses/{courseId}/files/{name}.png");
         Assert.Equal(HttpStatusCode.OK, unchanged.StatusCode);
         Assert.Equal("image/png", unchanged.Content.Headers.ContentType?.MediaType);
+    }
+
+    /// <summary>Changes a stored column of a link for display, which a save must not store.</summary>
+    public sealed class DescriptionMask : IEntityProcessor<CourseAttachment, EntityIncludes>
+    {
+        public Task Process(IList<CourseAttachment> items, EntityIncludes? includes, CancellationToken token = default)
+        {
+            foreach (var item in items)
+            {
+                item.Description = "***";
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    // The link a file replacement writes back is read without the app's processors, and read again for the answer. The
+    // library's own still fills in the key of the stored file, so the new file goes beside the old one.
+    [Fact]
+    public async Task Replacing_A_File_Does_Not_Save_What_A_Processor_Changed()
+    {
+        using var app = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddTransient<IEntityProcessor<CourseAttachment, EntityIncludes>, DescriptionMask>()));
+        using var client = app.CreateClient();
+        static MultipartFormDataContent File(string text) => new() { { new StringContent(text), "file", "masked.txt" } };
+        Task<CourseAttachment> Stored(int id) => _factory.CreateDbContext().Set<CourseAttachment>().AsNoTracking().Include(x => x.Attachment).SingleAsync(x => x.Id == id);
+
+        var courseId = 8;
+        var uploaded = (await (await client.PostAsync($"/courses/{courseId}/files", File("first"))).Content.ReadFromJsonAsync<SaveResult<CourseAttachmentDto>>())!.Item;
+        await _factory.CreateDbContext().Set<CourseAttachment>().Where(x => x.Id == uploaded.Id).ExecuteUpdateAsync(x => x.SetProperty(a => a.Description, "stored"));
+        var before = await Stored(uploaded.Id);
+
+        var response = await client.PutAsync($"/courses/{courseId}/files/{uploaded.Id}", File("second"));
+
+        response.EnsureSuccessStatusCode();
+        var after = await Stored(uploaded.Id);
+        Assert.Equal("stored", after.Description);
+        Assert.Equal(Path.GetDirectoryName(before.Attachment!.Path), Path.GetDirectoryName(after.Attachment!.Path));
+        Assert.Equal("second", await client.GetStringAsync($"/courses/files/{uploaded.Id}"));
+        Assert.Contains("***", await response.Content.ReadAsStringAsync());
     }
 
     // A new attachment added through the owner's save reaches the validators typed by its name, as an upload does.

@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Regira.DAL.Paging;
+using Regira.Entities.EFcore.Processing;
 using Regira.Entities.Processing.Abstractions;
 using Regira.Entities.QueryBuilders.Abstractions;
 using Regira.Entities.Models;
@@ -71,7 +72,7 @@ public class EntityReadService<TContext, TEntity, TKey, TSearchObject, TSortBy, 
 
         Logger?.LogDebug("Fetched details for {EntityType} #{Id}", typeof(TEntity).FullName, id);
 
-        foreach (var entityProcessor in entityProcessors)
+        foreach (var entityProcessor in ProcessorsOfThisRead())
         {
             Logger?.LogDebug("Processing {EntityType} #{Id} using {Processor}", typeof(TEntity).FullName, item.Id, entityProcessor.GetType().FullName);
             await entityProcessor.Process([item], effectiveIncludes, token);
@@ -89,7 +90,7 @@ public class EntityReadService<TContext, TEntity, TKey, TSearchObject, TSortBy, 
             .AsNoTrackingWithIdentityResolution()
             .ToListAsync(token);
 
-        foreach (var entityProcessor in entityProcessors)
+        foreach (var entityProcessor in ProcessorsOfThisRead())
         {
             if (Logger?.IsEnabled(LogLevel.Debug) == true)
             {
@@ -115,6 +116,9 @@ public class EntityReadService<TContext, TEntity, TKey, TSearchObject, TSortBy, 
         => Count(Convert(so), token);
 
     // Helpers
+    // a processor is for answers: a row a write reads for itself stays as it is stored
+    private IEnumerable<IEntityProcessor<TEntity, TIncludes>> ProcessorsOfThisRead()
+        => WriteReads.IsActive<TEntity>() ? entityProcessors.Where(x => x is IWriteReadProcessor) : entityProcessors;
     public virtual TSearchObject? Convert(object? so)
         => SearchObjectCoercion.Coerce<TSearchObject>(so);
 }

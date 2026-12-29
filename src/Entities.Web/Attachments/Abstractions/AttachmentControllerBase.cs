@@ -144,7 +144,8 @@ public abstract class AttachmentControllerBase(IEntityService<Attachment, int> s
     [HttpPut("{id}")]
     public virtual async Task<ActionResult<SaveResult<AttachmentDto>>> Save([FromRoute] int id, IFormFile file)
     {
-        var item = await FetchRow(id);
+        // the row written back, so as it is stored
+        var item = await WriteReads.Read(() => FetchRow(id));
         if (item == null || !await CanAccess(item, AttachmentAccess.Replace))
         {
             return NotFound();
