@@ -62,6 +62,8 @@ What `Decrypt` guarantees for a text a client sends:
   every path that decrypts text a client sends. An empty or blank text, a column that holds no value, reads as `""`
   while the earlier format is accepted and throws without it: an app that stores `""` for "no value" checks for it
   before decrypting.
+- **7.0 makes `false` the default.** Move earlier-format values as below before an app takes 7.0. One that still holds some then sets
+  `AcceptLegacyFormat = true` itself.
 
 Move stored values to the current format by decrypting and encrypting them again. Values an app without a secret wrote
 before 6.6.0 were encrypted with the built-in key (`DefaultSecuritySettings.SaltKey`), and values 6.5.0 wrote with an

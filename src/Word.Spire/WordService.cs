@@ -32,7 +32,7 @@ using SpireParagraph = Spire.Doc.Documents.Paragraph;
 
 namespace Regira.Office.Word.Spire;
 
-[Obsolete("Use WordService instead", false)]
+[Obsolete("Use WordService instead. Will be removed in v7.", false)]
 public class WordManager : WordService;
 
 /// <summary>
@@ -417,7 +417,7 @@ public class WordService : IWordService
     /// </summary>
     protected internal void ResolveBlocks(Document doc, WordTemplateInput input)
         => new SpireTemplateWalk(doc).Run(input);
-    [Obsolete("Use ResolveBlocks, which resolves loop blocks as well.", false)]
+    [Obsolete("Use ResolveBlocks, which resolves loop blocks as well. Will be removed in v7.", false)]
     protected internal void ResolveConditions(Document doc, WordTemplateInput input)
         => ResolveBlocks(doc, input);
     protected internal void ReplaceGlobalParameters(Document doc, IDictionary<string, object> parameters)

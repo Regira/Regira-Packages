@@ -71,6 +71,7 @@ All three are public fields, read only from the options passed to the `CsvManage
 - A typed read throws at the first field it cannot convert (CsvHelper's `TypeConverterException`) and returns no rows. To report bad lines one by one, read with the non-generic `CsvManager`, whose values are all strings, and convert and validate each row yourself. Construct it with `IgnoreBadData = true`: without it, one stray quote fails the whole read. A field that opens with a quote and never closes it still swallows the lines after it, so compare the row count with the file when that matters.
 - `WriteFile` returns `IMemoryFile` with `ContentType = "text/csv"`.
 - Both managers escape formulas by default (`EscapeFormulas`, above), so an export needs no prefix of its own; `EscapeFormulas = false` writes them raw.
+- **7.0 moves to CsvHelper 34**, which replaces CsvHelper's mapping attributes (`[Name]`, `[Ignore]`, `[Format]`, `[Optional]`) and its exception types, and takes a delimiter of one character only. Keep code that uses them in one place.
 
 ---
 

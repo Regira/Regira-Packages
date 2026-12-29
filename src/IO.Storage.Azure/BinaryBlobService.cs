@@ -222,7 +222,7 @@ public class BinaryBlobService(AzureCommunicator communicator) : IFileService
         }
         return blob;
     }
-    [Obsolete("A BlobClient carries no content type: Save sets it on upload. Use GetBlobReference(identifier).")]
+    [Obsolete("A BlobClient carries no content type: Save sets it on upload. Use GetBlobReference(identifier). Will be removed in v7.")]
     protected internal BlobClient GetBlobReference(string identifier, string? contentType = null)
         => GetBlobReference(identifier);
 

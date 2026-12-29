@@ -5,7 +5,8 @@
 The latest 6.x release line receives security fixes. Older versions are not maintained.
 
 The `net8.0` builds depend on Microsoft packages that are out of support (ASP.NET Core 8, EF Core 9): a security
-fix in one of those cannot reach a `net8.0` app through a Regira release. Move such an app to `net10.0`.
+fix in one of those cannot reach a `net8.0` app through a Regira release. Move such an app to `net10.0`: 7.0 no longer
+targets `net8.0`.
 
 ## Reporting a vulnerability
 

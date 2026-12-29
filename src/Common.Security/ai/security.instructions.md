@@ -78,6 +78,8 @@ What `Decrypt` guarantees for a text a client sends:
   before 6.6.0, which has no tag. While the earlier format is accepted, a client that can send texts to `Decrypt` and see whether they decrypt learns something about earlier-format values with every attempt, and with enough attempts may read them or make new ones that decrypt. A changed text costs a PBKDF2 derivation and must decrypt to
   valid text, which slows that down but authenticates nothing. The valid-text check uses the configured `CryptoOptions.Encoding` and runs only for UTF-8 (the default) and ASCII, where a changed text rarely passes it; with any other encoding (UTF-16, Latin1, a code page) an earlier-format value decodes replacing what it cannot read, and nothing but the padding and the derivation's cost stands in the way. An earlier-format value whose bytes are not valid UTF-8 or ASCII, such as one written under another encoding, throws when read in that encoding. Set `false` on every path that decrypts text a client
   sends. An empty or blank text reads as `""` with `true` and throws with `false`.
+- **7.0 makes `false` the default.** Before an app takes 7.0, it moves its earlier-format values as below; one that still holds some then
+  sets `true` itself.
 
 `AesEncrypter.IsCurrentFormat(text)` tells the formats apart; `Encrypt(Decrypt(value))` moves an earlier value to
 `aes1:`, which a version before 6.6.0 cannot read: mind a rollback, or a second application reading the same data. A

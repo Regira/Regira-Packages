@@ -254,7 +254,7 @@ Regira.Entities.Validation.FluentValidation ← optional — AbstractValidator r
 > which restores with three **NU1903 high-severity advisories**
 > (GHSA-rvv3-g6hj-g44x, GHSA-6vhm-j9h7-f9gh, GHSA-gpwp-5797-mjff). AutoMapper 16.3.0 fixes all three, under its
 > vendor's RPL-1.5 or paid licence: reference AutoMapper 16.3.0 in the app under that licence, or accept the
-> advisories consciously.
+> advisories consciously. 7.0 is planned to require AutoMapper 17, and with it one of those two licences.
 
 > **EF Core provider** (e.g. `Microsoft.EntityFrameworkCore.Sqlite`): pin its major to your TFM — see **Checklist 0.5**.
 >
@@ -266,6 +266,8 @@ Regira.Entities.Validation.FluentValidation ← optional — AbstractValidator r
 >
 > A mismatch (e.g. an EF Core 10 provider on `net8.0`) **restores and builds cleanly, then throws on the first
 > query at runtime** — the hardest variant to diagnose. Pin the provider major explicitly.
+>
+> 7.0 drops the `net8.0` build: an app on `net8.0` or `net9.0` moves to `net10.0` before it takes 7.0.
 
 **Optional — entity attachments:** `Regira.IO.Storage` (local file system / SFTP) or
 `Regira.IO.Storage.Azure` (Azure Blob Storage).

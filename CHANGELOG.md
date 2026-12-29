@@ -24,6 +24,26 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Media` 6.7.3 — the guide says what every image operation does with a file that is not an image.
 - `Regira.Drawing.SkiaSharp` 6.7.3 — reading an image from a stream leaves the stream open, and one that can seek returns to the position it was read from, so the file `Parse(stream)` returns can be resized and one stream can serve several operations. Both threw `ObjectDisposedException`. `Parse` copies a stream that cannot seek into memory, so its result can be used too. An app that counted on the backend to close its stream disposes it itself.
 - `Regira.Media` 6.7.3 — the guide says who disposes a stream passed to an image operation, and how long the parsed file needs it.
+- **Announced for 7.0: 21 more obsolete members are removed.** Their `[Obsolete]` message now says "Will be removed in v7". To act: clear the `CS0618` warnings before moving to 7.0.
+  - `Regira.Entities` 6.7.3 — `NewContentType` on `IEntityAttachment`, `IEntityAttachmentInput`, `EntityAttachment` and `EntityAttachmentInputDto` (ignored).
+  - `Regira.IO.Storage` 6.7.3 — `BinaryFileService.FileServiceOptions`; use `FileSystemOptions`.
+  - `Regira.IO.Storage.Azure` 6.7.3 — `GetBlobReference(identifier, contentType)`; use `GetBlobReference(identifier)`.
+  - `Regira.Office` 6.7.3 — `IWordManager`; use `IWordService`.
+  - `Regira.Office.Clients` 6.7.3 — `OfficeClientOptions.ApiKey`; register the key with `services.UseRegira(…)`.
+  - `Regira.Office.Excel.MiniExcel` 6.7.3 — `DateFormat` of `ExcelManager`'s options (ignored).
+  - `Regira.Office.Word.Aspose`, `Regira.Office.Word.Spire`, `Regira.Office.Word.Syncfusion` 6.7.3 — `ResolveConditions`; use `ResolveBlocks`, which resolves loop blocks as well. In `Regira.Office.Word.Spire` also `WordManager` and the `DocumentBuilder` constructor that takes it, where `WordService` takes their place.
+  - `Regira.Office.Word.Mini` 6.7.3 — `WordCreator`; use `WordService`.
+  - `Regira.Invoicing.UblSharp` 6.7.3 — `IUblDocumentManager`, `IUblDocumentValidator`, and the misspelt `TaxCategoryCode.OutsideScode`. `OutsideScope` has the same number, so stored numbers keep working; a value stored or sent by its name no longer parses in 7.0.
+  - `Regira.Payments.Pom` 6.7.3 — `PaymentService.GetPomClient()`; every request goes through a connection pool the package shares.
+  - `Regira.Security.Authentication.Web` 6.8.0 — `RecoverPasswordInput.SiteName` (ignored).
+  - `Regira.Web.HTML.RazorLight` 6.7.3 — `TemplateKey` of `RazorTemplateParser`'s options (ignored).
+- **Announced for 7.0: changes no compiler warning shows.** 6.x behaves as before; the guides and docs of these packages say what changes.
+  - Every package — 7.0 drops the `net8.0` build. To act: move the app to `net10.0` first.
+  - `Regira.Security` 6.7.3 — `CryptoOptions.AcceptLegacyFormat` becomes `false` by default, so `AesEncrypter` refuses values written before 6.6.0. To act: encrypt stored values again, `Encrypt(Decrypt(value))` for each one `AesEncrypter.IsCurrentFormat` is false for.
+  - `Regira.Entities` 6.7.3 — a `PATCH` leaves the collections its body does not name alone, and merges into the row without its includes.
+  - `Regira.Office` 6.7.3 — `Regira.Office.Csv.CsvHelper` moves to CsvHelper 34, with other mapping attributes and exception types.
+  - `Regira.Entities.Mapping.AutoMapper` 6.7.3 — the adapter is planned to require AutoMapper 17, which needs its vendor's RPL-1.5 or paid licence.
+- `Regira.Web`, `Regira.Invoicing` 6.7.3 — the guides name the obsolete members that 7.0 removes.
 
 ## 6.7.2 — 2026-12-25
 

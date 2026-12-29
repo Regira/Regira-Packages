@@ -4,7 +4,7 @@ namespace Regira.IO.Storage.FileSystem;
 
 public class BinaryFileService(FileSystemOptions options) : IFileService
 {
-    [Obsolete("Please use FileSystemOptions instead", false)]
+    [Obsolete("Please use FileSystemOptions instead. Will be removed in v7.", false)]
     public class FileServiceOptions : FileSystemOptions;
 
     private readonly NetworkShareCommunicator? _communicator;

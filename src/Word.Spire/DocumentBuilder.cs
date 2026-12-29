@@ -11,7 +11,7 @@ public class DocumentBuilder(WordService manager)
     /// <summary>
     /// Keeps code compiled against the <see cref="WordManager"/> signature running.
     /// </summary>
-    [Obsolete("Use the WordService constructor instead", false)]
+    [Obsolete("Use the WordService constructor instead. Will be removed in v7.", false)]
     public DocumentBuilder(WordManager manager) : this((WordService)manager)
     {
     }

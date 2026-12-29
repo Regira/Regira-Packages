@@ -449,7 +449,7 @@ public class WordService : IWordService
     /// </summary>
     protected internal void ResolveBlocks(Document doc, WordTemplateInput input)
         => new AsposeTemplateWalk(doc).Run(input);
-    [Obsolete("Use ResolveBlocks, which resolves loop blocks as well.", false)]
+    [Obsolete("Use ResolveBlocks, which resolves loop blocks as well. Will be removed in v7.", false)]
     protected internal void ResolveConditions(Document doc, WordTemplateInput input)
         => ResolveBlocks(doc, input);
 

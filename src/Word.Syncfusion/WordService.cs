@@ -478,7 +478,7 @@ public class WordService : IWordService
     /// </summary>
     protected internal void ResolveBlocks(WordDocument doc, WordTemplateInput input)
         => new SyncfusionTemplateWalk(doc).Run(input);
-    [Obsolete("Use ResolveBlocks, which resolves loop blocks as well.", false)]
+    [Obsolete("Use ResolveBlocks, which resolves loop blocks as well. Will be removed in v7.", false)]
     protected internal void ResolveConditions(WordDocument doc, WordTemplateInput input)
         => ResolveBlocks(doc, input);
 

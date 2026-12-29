@@ -14,7 +14,7 @@ public class ExcelManager(ExcelManager.Options? options = null) : IExcelService
     public class Options
     {
         /// <summary>Ignored: MiniExcel writes a date in Excel's built-in date format.</summary>
-        [Obsolete("Ignored: MiniExcel writes a date in Excel's built-in date format. To format a column's dates, use Regira.Office.Excel.ClosedXML, whose ExcelManager.Options.DateFormat formats them.")]
+        [Obsolete("Ignored: MiniExcel writes a date in Excel's built-in date format. To format a column's dates, use Regira.Office.Excel.ClosedXML, whose ExcelManager.Options.DateFormat formats them. Will be removed in v7.")]
         public string? DateFormat { get; set; }
     }
 

@@ -107,7 +107,7 @@ public class PaymentService(PomSettings settings, ISerializer serializer) : IPay
         return await httpClient.SendAsync(request);
     }
 
-    [Obsolete("PaymentService sends every request through a connection pool the package shares.")]
+    [Obsolete("PaymentService sends every request through a connection pool the package shares. Will be removed in v7.")]
     protected async Task<HttpClient> GetPomClient()
     {
         var client = new HttpClient();
