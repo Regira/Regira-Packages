@@ -466,7 +466,8 @@ services.UseEntities<AppDbContext>(o =>
   `[ServerOwned]` restores from, the merge base of a `PATCH`, the row a delete rule judges) are as stored, so a
   `[NotMapped]` member a processor fills is empty there. The answer of a save and of a `DELETE` is processed.
 - A processor must not change a stored column: a client that sends back what it read would save the changed value over the
-  stored one.
+  stored one. That includes a member inside a JSON column, as the whole object is written: put a display value beside that
+  object, not in it.
 - To hide a stored value, leave the column out of every DTO. To show a mask, give it a `[NotMapped]` getter of its own on
   the entity (`public string? IbanMask => Iban == null ? null : "****";`) and that member on the DTO: it is mapped wherever
   the entity is, nested in another entity's response too. An after-mapper that blanks the column runs for the root only,

@@ -16,6 +16,7 @@ using Regira.Entities.EFcore.Services;
 using Regira.Entities.Mapping.Abstractions;
 using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Preppers.Abstractions;
 using Regira.Entities.Processing.Abstractions;
 using Regira.Entities.QueryBuilders.Abstractions;
 using Regira.Entities.Services;
@@ -46,6 +47,12 @@ public class RefetchOrderEvent : IEntity<int>
     public int OrderId { get; set; }
     public string? Title { get; set; }
 }
+/// <summary>Kept in one JSON column: the codes are the data, and a processor fills the names in for display.</summary>
+public class RefetchOrigin
+{
+    public List<int> Codes { get; set; } = [];
+    public List<string> Names { get; set; } = [];
+}
 public class RefetchOrder : IEntity<int>, IArchivable
 {
     public int Id { get; set; }
@@ -54,6 +61,7 @@ public class RefetchOrder : IEntity<int>, IArchivable
     public string? Stamp { get; set; }
     /// <summary>The row scope: a global filter hides a region other than <c>north</c>.</summary>
     public string? Region { get; set; } = "north";
+    public RefetchOrigin? Origin { get; set; }
     public bool IsArchived { get; set; }
     public int? CustomerId { get; set; }
     public RefetchCustomer? Customer { get; set; }
@@ -65,7 +73,7 @@ public enum RefetchOrderSortBy { Default }
 [Flags]
 public enum RefetchOrderIncludes { Default = 0, Customer = 1, Lines = 2, Events = 4, All = Customer | Lines | Events }
 
-/// <summary>Without the events: a history a form never sends.</summary>
+/// <summary>Without the events, a history a form never sends, and without the origin.</summary>
 public class RefetchOrderInput
 {
     public int Id { get; set; }
@@ -84,6 +92,9 @@ public class RefetchContext(DbContextOptions<RefetchContext> options) : DbContex
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<RefetchOrder>().ToTable("Orders", t => t.HasTrigger("StampOrder"));
+        modelBuilder.Entity<RefetchOrder>().Property(x => x.Origin).HasConversion(
+            origin => JsonSerializer.Serialize(origin, JsonSerializerOptions.Default),
+            json => JsonSerializer.Deserialize<RefetchOrigin>(json, JsonSerializerOptions.Default));
         modelBuilder.Entity<RefetchOrder>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.OrderId);
         modelBuilder.Entity<RefetchOrder>().HasMany(x => x.Events).WithOne().HasForeignKey(x => x.OrderId);
     }
@@ -252,6 +263,7 @@ public class SaveRefetchIncludesTests
         {
             Title = title,
             Region = region,
+            Origin = new RefetchOrigin { Codes = [3] },
             IsArchived = archived,
             Customer = new RefetchCustomer { Title = $"customer of {title}" },
             Lines = [new RefetchOrderLine { Quantity = 1 }, new RefetchOrderLine { Quantity = 2 }],
@@ -358,6 +370,44 @@ public class SaveRefetchIncludesTests
 
         Assert.Equal("***", item.Region);
         Assert.Equal("north", (await host.Stored("saved")).Region);
+    }
+
+    /// <summary><c>[ServerOwned]</c> restores no JSON column, so an app copies the whole object back from the original.</summary>
+    private sealed class OriginPrepper : EntityPrepperBase<RefetchOrder>
+    {
+        public override Task Prepare(RefetchOrder modified, RefetchOrder? original, CancellationToken token = default)
+        {
+            modified.Origin = original?.Origin;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData(Controller, "PUT")]
+    [InlineData(Controller, "PATCH")]
+    [InlineData(Mapped, "PUT")]
+    [InlineData(Mapped, "PATCH")]
+    public async Task A_Save_Does_Not_Store_What_A_Processor_Filled_Inside_A_Json_Column(string surface, string verb)
+    {
+        await using var host = await Host.CreateAsync(e =>
+        {
+            e.AddPrepper<OriginPrepper>();
+            e.Process((IList<RefetchOrder> items, RefetchOrderIncludes? _) =>
+            {
+                foreach (var item in items)
+                {
+                    item.Origin!.Names = item.Origin.Codes.Select(code => $"name of {code}").ToList();
+                }
+                return Task.CompletedTask;
+            });
+        }, surface);
+
+        var item = await Item(await Save(host, surface, verb, await host.Stored("live")));
+
+        Assert.Equal(["name of 3"], item.Origin!.Names);
+        var stored = (await host.Stored("saved")).Origin!;
+        Assert.Equal([3], stored.Codes);
+        Assert.Empty(stored.Names);
     }
 
     [Fact]
