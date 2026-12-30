@@ -734,8 +734,7 @@ try
             endpoints.MapControllers();
         });
 
-    var host = app.Services.GetRequiredService<IHost>();
-    host.AddWindowsServiceInstaller(new WindowsServiceOptions { ServiceName = "MyProject" }); // Replace with actual service name
+    app.AddWindowsServiceInstaller(new WindowsServiceOptions { ServiceName = "MyProject", ServiceAccount = @"NT AUTHORITY\LocalService" }); // Replace with actual service name; the account needs write access to what the app writes
 
     app.Run();
 }
@@ -843,8 +842,7 @@ try
               .RequireAuthorization();
         });
 
-    var host = app.Services.GetRequiredService<IHost>();
-    host.AddWindowsServiceInstaller(new WindowsServiceOptions { ServiceName = "MyProject" }); // Replace with actual service name
+    app.AddWindowsServiceInstaller(new WindowsServiceOptions { ServiceName = "MyProject", ServiceAccount = @"NT AUTHORITY\LocalService" }); // Replace with actual service name; the account needs write access to what the app writes
 
     app.Run();
 }

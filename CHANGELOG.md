@@ -24,6 +24,11 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Media` 6.7.3 — the guide says what every image operation does with a file that is not an image.
 - `Regira.Drawing.SkiaSharp` 6.7.3 — reading an image from a stream leaves the stream open, and one that can seek returns to the position it was read from, so the file `Parse(stream)` returns can be resized and one stream can serve several operations. Both threw `ObjectDisposedException`. `Parse` copies a stream that cannot seek into memory, so its result can be used too. An app that counted on the backend to close its stream disposes it itself.
 - `Regira.Media` 6.7.3 — the guide says who disposes a stream passed to an image operation, and how long the parsed file needs it.
+- `Regira.Security` 6.7.3 (security) — the guide says that `o.RateLimitingPolicy` of `MapAccountEndpoints` does not cover the anonymous `users/confirm-email` of `MapUserEndpoints`, and how to limit that one.
+- `Regira.Setup` 6.7.3 (hardening) — the self-hosting templates of `project.setup` install the Windows service as `NT AUTHORITY\LocalService`, where they left it to run as LocalSystem. The account needs write access to what the app writes.
+- `Regira.System` 6.7.3 (hardening) — the Windows service of the guide's analytics example runs as `NT AUTHORITY\LocalService`, where the example left it to run as LocalSystem.
+- `Regira.Entities` 6.7.3 — the guide says that a global filter scoped to an interface or base class cannot tell the entity from `query.ElementType`, and where to put a rule that differs per entity.
+- `Regira.Entities` 6.7.3 — the guide says what a save answers when the caller's own filters hide the row: the saved input when they hide it after the save, `null` (404) when they hid it before an update.
 
 ## 6.7.2 — 2026-12-25
 

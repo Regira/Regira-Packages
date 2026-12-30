@@ -55,12 +55,12 @@ api.MapUserEndpoints<AppUser>("Administrators");                           // us
 
 | Option of `MapAccountEndpoints` | Default | Purpose |
 |--------|---------|---------|
-| `RateLimitingPolicy` | `null` (no limit) | the policy of sign-in, `refresh-token`, and the change, recovery and reset of a password; it needs `AddRateLimiter` and `app.UseRateLimiter()` |
+| `RateLimitingPolicy` | `null` (no limit) | the policy of sign-in, `refresh-token`, and the change, recovery and reset of a password; it needs `AddRateLimiter` and `app.UseRateLimiter()`. It does not cover `users/confirm-email`, which `MapUserEndpoints` maps |
 | `RevealsLockout` | `false` | tells a locked-out account so at sign-in, as the controller's `RevealsLockout` does |
 | `Exclude(…)` | none | leaves out the `AccountEndpoint`s it names |
 
 - The endpoints that act on the signed-in user require one without a global requirement: the default policy, and the host's fallback policy with it. An `IAuthorizationPolicyProvider` of the application's own is asked for that policy on the first request, not at startup; while it throws, every request of the application fails, and the next one asks again. Its answer is kept for every later request, so it must not depend on the request. The anonymous endpoints are those listed below.
-- `MapUserEndpoints` differs from the controller. `UserControllerBase` lets any signed-in user create accounts until `CanCreateUser()` is overridden; here the authorization policy of `POST users` is a required argument, and a blank or unregistered name throws at startup. `users/confirm-email` stays anonymous. Open sign-up is explicit, with `.AllowAnonymous()` on the group it returns: rate-limit it there with `.RequireRateLimiting("account")`. `AllowAnonymous()` on a parent group opens `POST users` too, whatever the policy, so map the account endpoints outside such a group.
+- `MapUserEndpoints` differs from the controller. `UserControllerBase` lets any signed-in user create accounts until `CanCreateUser()` is overridden; here the authorization policy of `POST users` is a required argument, and a blank or unregistered name throws at startup. `users/confirm-email` stays anonymous, and `RateLimitingPolicy` does not limit it: limit it on the group the call returns, `api.MapUserEndpoints<AppUser>("Administrators").RequireRateLimiting("account")`, which limits `POST users` too. Open sign-up is explicit, with `.AllowAnonymous()` on the group it returns: rate-limit it there with `.RequireRateLimiting("account")`. `AllowAnonymous()` on a parent group opens `POST users` too, whatever the policy, so map the account endpoints outside such a group.
 - The controllers' overrides have no counterpart. An application with a lockout policy of its own keeps the controllers; one whose sign-up fills columns of its own maps that endpoint itself on another route, beside `MapUserEndpoints`, which keeps `users/confirm-email`.
 
 ### Authorization: guarded by default
