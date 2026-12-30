@@ -237,14 +237,69 @@ public class UblConverterTests
         Assert.That(Id(doc.Descendants(Cac + "TaxCategory").Single()), Is.EqualTo("S"));
     }
 
+    [TestCase("L", 7)]
+    [TestCase("L", 0)]
+    [TestCase("M", 4)]
+    public void The_Spanish_Island_And_City_Taxes_Take_Any_Rate(string code, decimal rate)
+    {
+        var line = ZeroLine(50, code);
+        line.VatPercentage = rate;
+        var doc = Convert(CreateInvoice(line));
+
+        Assert.That(doc.Descendants(Cac + "TaxCategory").Concat(doc.Descendants(Cac + "ClassifiedTaxCategory")).Select(c => (Id(c), Amount(c, "Percent"))),
+            Is.EqualTo(new[] { (code, rate), (code, rate) }));
+    }
+
+    [Test]
+    public void The_Reason_Is_Written_Trimmed()
+    {
+        var doc = Convert(CreateInvoice(ZeroLine(50, "E", " Article 44 "), ZeroLine(20, "E", "Article 44")));
+
+        Assert.That(doc.Descendants(Cbc + "TaxExemptionReason").Single().Value, Is.EqualTo("Article 44"));
+    }
+
+    [Test]
+    public void A_Line_Without_Its_Own_Reason_Throws_And_Is_Named()
+    {
+        // the first line's reason must not be stated for the second
+        var ex = Assert.Throws<ArgumentException>(() => Convert(CreateInvoice(ZeroLine(50, "E", "Article 44"), ZeroLine(20, "E"))));
+
+        Assert.That(ex!.Message, Does.StartWith("Invoice line 2: "));
+    }
+
+    // BR-O-11, BR-O-12
+    [TestCase("E", 0, "Article 44")]
+    [TestCase("S", 21, null)]
+    [TestCase(null, 21, null)]
+    [TestCase(null, 0, null)]
+    public void Outside_The_Scope_Does_Not_Combine_With_Another_Category(string? code, decimal rate, string? reason)
+    {
+        var other = ZeroLine(20, code, reason);
+        other.VatPercentage = rate;
+
+        Assert.Throws<ArgumentException>(() => Convert(CreateInvoice(ZeroLine(50, "O", "Not subject to VAT"), other)));
+        Assert.DoesNotThrow(() => Convert(CreateInvoice(other)));
+    }
+
     [TestCase("X", 0, null, Description = "not a code")]
+    [TestCase("AA", 6, null, Description = "a lower rate is S (BR-CL-17)")]
+    [TestCase("H", 21, null, Description = "a higher rate is S (BR-CL-17)")]
+    [TestCase("S", 0, null, Description = "standard rated without a rate")]
+    [TestCase("S", -5, null, Description = "standard rated with a negative rate")]
     [TestCase("Exempt", 0, "Article 44", Description = "a name, not a code")]
     [TestCase("E", 21, "Article 44", Description = "exempt with a rate")]
+    [TestCase("AE", 21, "Reverse charge", Description = "reverse charge with a rate")]
+    [TestCase("K", 21, "Intra-community supply", Description = "intra-community supply with a rate")]
+    [TestCase("G", 21, "Export outside the EU", Description = "export with a rate")]
     [TestCase("Z", 6, null, Description = "zero rated with a rate")]
     [TestCase("O", 21, "Not subject to VAT", Description = "outside the scope with a rate")]
     [TestCase("E", 0, null, Description = "exempt without a reason")]
     [TestCase("AE", 0, " ", Description = "reverse charge with a blank reason")]
+    [TestCase("K", 0, null, Description = "intra-community supply without a reason")]
+    [TestCase("G", 0, null, Description = "export without a reason")]
+    [TestCase("O", 0, null, Description = "outside the scope without a reason")]
     [TestCase("Z", 0, "Article 44", Description = "zero rated with a reason")]
+    [TestCase("S", 21, "Article 44", Description = "standard rated with a reason")]
     [TestCase(null, 0, "Article 44", Description = "a reason without a category")]
     public void A_Vat_Category_That_Peppol_Refuses_Throws(string? code, decimal rate, string? reason)
     {

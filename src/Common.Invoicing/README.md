@@ -87,16 +87,16 @@ IInvoice invoice = new Invoice
     IssueDate = DateTime.Today,
     Supplier = new InvoiceParty
     {
-        Code = "BE0123456789",                                                         // VAT number
+        Code = "BE0123456749",                                                         // VAT number
         Title = "Fleet Services",
-        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0123456789" }],   // Peppol participant ID
+        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0123456749" }],   // Peppol participant ID
         Address = new PartyAddress { Street = "Stationsstraat 1", PostalCode = "9000", City = "Gent", CountryCode = "BE" }
     },
     Customer = new InvoiceParty
     {
-        Code = "BE0987654321",
+        Code = "BE0987654394",
         Title = "Transport Co",
-        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0987654321" }],
+        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0987654394" }],
         Address = new PartyAddress { Street = "Kaai 12", PostalCode = "2000", City = "Antwerpen", CountryCode = "BE" }
     },
     InvoiceLines = [new InvoiceLine { Title = "Brake service", Quantity = 1, UnitPriceExcl = 100, VatPercentage = 21 }]
@@ -132,7 +132,7 @@ without it has no seller, which Peppol validation refuses (EN 16931 rule BR-06).
 | `InvoiceLine.VatCategoryCode` | The `ID` of `ClassifiedTaxCategory` and of the subtotal's `TaxCategory`; `S` when not set. See *VAT category of a 0 % line* |
 | `InvoiceLine.VatExemptionReason` | `TaxExemptionReason` in the subtotal's `TaxCategory`; different reasons within one category are joined with `; ` |
 
-VAT is computed per rate: the sum of the rate's rounded line amounts times the rate, rounded once, half away from zero
+VAT is computed per VAT category and rate: the sum of the rounded line amounts times the rate, rounded once, half away from zero
 (BR-CO-17). The VAT total, `TaxInclusiveAmount` and `PayableAmount` follow from those subtotals, so compute a printed
 invoice's totals the same way.
 
@@ -158,9 +158,15 @@ InvoiceLine[] lines =
 | `K` | Intra-community supply | Required | Add the delivery date and the deliver-to country (BR-IC-11, BR-IC-12) |
 | `G` | Export outside the EU | Required | |
 | `O` | Not subject to VAT | Required | Remove both parties' `PartyTaxScheme` (BR-O-02); all lines must be `O` (BR-O-12) |
+| `L`, `M` | Canary Islands (IGIC), Ceuta and Melilla (IPSI), at any rate | Refused | |
 
-`Convert` throws `ArgumentException` for an unknown code, a rate other than 0 with one of these codes, a missing
-reason, and a reason with any other category.
+A line with VAT is `S`, whatever its rate, and needs no code. `Convert` throws `ArgumentException`, naming the line,
+for any code not listed here, a rate that does not go with the code (`S` needs one above 0, `L` and `M` take any, the
+others 0), a line without the reason its category requires, and a reason with any other category. It also throws when
+an invoice combines `O` with another category.
+
+`Regira.Invoicing.Billit` does not read the two properties: an invoice created through Billit has the
+rate only.
 
 ### What the converter writes
 
