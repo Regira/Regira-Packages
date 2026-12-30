@@ -44,6 +44,15 @@ Vivamus tempus enim lacinia nisi molestie vulputate. Praesent 1:2:3:4:5:6:7:8 tu
         Assert.That(isValid, Is.EqualTo(expected));
     }
 
+    // the length stands in for a stalled thread: the answer may take long, but may not change
+    [Test]
+    public void A_Valid_Email_Stays_Valid_When_The_Check_Takes_Long()
+    {
+        var input = new string('a', 20_000_000) + "@example.com";
+
+        Assert.That(RegexUtility.IsValidEmail(input), Is.True);
+    }
+
     [TestCase("http://regira.com", true)]
     [TestCase("https://regira.com", true)]
     [TestCase("http://www.regira.com", true)]

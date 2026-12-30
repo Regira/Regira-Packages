@@ -9,6 +9,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
 ## Unreleased
 
+- `Regira.Common` 6.7.3 — `RegexUtility.IsValidEmail` no longer refuses a valid address on a busy machine. It answered `false` when its check ran out of time, so `MailAddress` (`Regira.Office`) threw `EmailFormatException` for a correct address.
 - `Regira.Security.Authentication.Web` 6.8.0 — `MapAccountEndpoints<TUser>()` and `MapUserEndpoints<TUser>(createPolicy)` map the routes of the account, password and users controllers as minimal-API endpoints, for an app without controllers. They run the controllers' own actions, so the requests, the actions' answers, the lockout and the input limits are the same, and the endpoints of a signed-in user require one without a global requirement. Options: a rate-limiting policy, `RevealsLockout` and `Exclude(…)`. Unlike the users controller, which lets any signed-in user create accounts until `CanCreateUser()` is overridden, `MapUserEndpoints` requires the authorization policy that may.
 - `Regira.Entities.DependencyInjection` 6.7.3 — `ConfigureValidation(v => v.AllowIgnoredSearch<TEntity>())` silences the startup warning that `?q=` is ignored, for an entity that means it. Every other entity still warns, and the warning names the option.
 - `Regira.Entities` 6.7.3 — the guide shows `AllowIgnoredSearch<TEntity>()`, and names the mapped form of the account controllers for an app without controllers.
