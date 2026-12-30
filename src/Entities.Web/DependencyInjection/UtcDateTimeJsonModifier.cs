@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using System.Text.Json.Serialization.Metadata;
 using Regira.Utilities;
 
@@ -41,4 +40,3 @@ internal static class UtcDateTimeJsonModifier
         }
     }
 }
-#endif

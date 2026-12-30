@@ -442,7 +442,7 @@ public class WordService : IWordCreator, IWordTextExtractor, IWordImageExtractor
     private async Task<Stream> Render(WordTemplateInput input, CancellationToken cancellationToken)
     {
         var file = await Create(input, cancellationToken);
-        return file.GetStream() ?? new MemoryStream(file.GetBytes() ?? []);
+        return file.GetStream()!;
     }
 
     private static IEnumerable<(OpenXmlPart Part, OpenXmlElement Root)> ContentRoots(MainDocumentPart? mainPart)

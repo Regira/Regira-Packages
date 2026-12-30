@@ -15,13 +15,13 @@ internal sealed class EntityValidationStartupService(
     IServiceCollection services,
     IEnumerable<IEntityRegistrationValidator> validators,
     ILoggerFactory loggerFactory,
-    EntityValidationOptions? options = null,
-    EntityRegistrationLog? registrations = null,
+    EntityValidationOptions options,
+    EntityRegistrationLog registrations,
     IHostEnvironment? environment = null) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        var enabled = options?.Enabled ?? environment?.IsDevelopment() ?? false;
+        var enabled = options.Enabled ?? environment?.IsDevelopment() ?? false;
         if (!enabled)
         {
             return Task.CompletedTask;
@@ -32,7 +32,7 @@ internal sealed class EntityValidationStartupService(
         // filters, and a row-security filter depends on the caller's identity — a scoped service the root
         // provider refuses to resolve. Validating from the root left exactly those filters unchecked.
         using var scope = provider.CreateScope();
-        var context = new EntityValidationContext(scope.ServiceProvider, services, registrations ?? new EntityRegistrationLog());
+        var context = new EntityValidationContext(scope.ServiceProvider, services, registrations);
         var runs = validators.Select(v => Run(v, context, logger)).ToArray();
         // a context the model checks could not resolve, said once rather than once per check
         var issues = runs.SelectMany(r => r.Issues)
@@ -66,7 +66,7 @@ internal sealed class EntityValidationStartupService(
         }
 
         var errors = issues.Where(i => i.Severity == EntityValidationSeverity.Error).ToArray();
-        if (errors.Length > 0 && (options?.ThrowOnError ?? true))
+        if (errors.Length > 0 && options.ThrowOnError)
         {
             throw new InvalidOperationException(
                 $"Entity registration validation found {errors.Length} error(s):" + Environment.NewLine +

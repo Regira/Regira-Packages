@@ -274,8 +274,7 @@ public class GitHubService : IFileService
            && RefPattern.IsMatch(gitRef)
            && !gitRef.Contains("..", StringComparison.Ordinal)
            && !gitRef.EndsWith('.')
-           && !gitRef.EndsWith(".lock", StringComparison.Ordinal)
-           && !gitRef.Contains("/.", StringComparison.Ordinal);
+           && !gitRef.EndsWith(".lock", StringComparison.Ordinal);
     public string GetIdentifier(string uri)
     {
         return FileNameUtility.GetRelativeUri(uri, Root);

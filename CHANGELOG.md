@@ -24,6 +24,10 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Media` 6.7.3 — the guide says what every image operation does with a file that is not an image.
 - `Regira.Drawing.SkiaSharp` 6.7.3 — reading an image from a stream leaves the stream open, and one that can seek returns to the position it was read from, so the file `Parse(stream)` returns can be resized and one stream can serve several operations. Both threw `ObjectDisposedException`. `Parse` copies a stream that cannot seek into memory, so its result can be used too. An app that counted on the backend to close its stream disposes it itself.
 - `Regira.Media` 6.7.3 — the guide says who disposes a stream passed to an image operation, and how long the parsed file needs it.
+- `Regira.TreeList` 6.7.3 — `RemoveAt` with an index outside the list throws `ArgumentOutOfRangeException`, as `List<T>` does, where it threw a bare `Exception`.
+- `Regira.Common` 6.7.3 — a `DisposableCollection<T>` that is not disposed no longer disposes its items when the garbage collector takes it: the items may still be in use elsewhere. Dispose it, as before, to dispose them.
+- `Regira.Common` 6.7.3 — `DictionaryUtility.Unflatten` says what is wrong when a value with a name follows one with an index in the same collection (`a.0`, then `a.b`): the `FormatException` names the part of the key that is not an index.
+- `Regira.Common` 6.7.3 — `FileUtility.GetEncoding` recognises UTF-8 and UTF-16 by their byte order mark, and no longer UTF-7 and UTF-32: a text that starts with `+/v` was read as UTF-7, and a big-endian UTF-32 file with its bytes in the wrong order. Pass the encoding to read a file in either.
 
 ## 6.7.2 — 2026-12-25
 

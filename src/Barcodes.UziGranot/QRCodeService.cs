@@ -72,13 +72,6 @@ public class QRCodeService : IQRCodeService
             return [];
         }
 
-        // image has one QR code
-        if (dataByteArray.Length == 1)
-        {
-            return [ForDisplay(QRDecoder.ByteArrayToStr(dataByteArray.First()))];
-        }
-
-        // image has more than one QR code
         return dataByteArray.Select(data => ForDisplay(QRDecoder.ByteArrayToStr(data))).ToArray();
     }
     private static string ForDisplay(string result)

@@ -70,14 +70,6 @@ public class ProjectTree : TreeList<Project>
             return string.Empty;
         }
 
-        var normalized = FileNameUtility.ConvertForwardSlashes(path);
-        try
-        {
-            return Path.GetFullPath(normalized);
-        }
-        catch
-        {
-            return normalized;
-        }
+        return Path.GetFullPath(FileNameUtility.ConvertForwardSlashes(path));
     }
 }

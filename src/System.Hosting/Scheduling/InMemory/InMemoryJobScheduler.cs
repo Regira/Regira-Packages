@@ -374,14 +374,9 @@ internal sealed class InMemoryJobScheduler(
     // that request's AsyncLocal values (the current activity, an ambient transaction, the culture), and neither does a later tick.
     private static T WithoutCallerContext<T>(Func<T> start)
     {
-        var flow = ExecutionContext.IsFlowSuppressed() ? (AsyncFlowControl?)null : ExecutionContext.SuppressFlow();
-        try
+        using (ExecutionContext.SuppressFlow())
         {
             return start();
-        }
-        finally
-        {
-            flow?.Undo();
         }
     }
     private void OnTimer()

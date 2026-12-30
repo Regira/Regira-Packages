@@ -21,7 +21,6 @@ public class ProjectParser
             };
         }
         Version.TryParse(propertyGroupEl.Element("Version")?.Value, out var version);
-        bool.TryParse(propertyGroupEl.Element("GeneratePackageOnBuild")?.Value, out _);
 
         var project = new Project
         {

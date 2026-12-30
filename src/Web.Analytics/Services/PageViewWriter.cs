@@ -57,8 +57,7 @@ public class PageViewWriter<TPageView>(PageViewQueue<TPageView> queue, Analytics
         {
             try
             {
-                if (!await queue.Reader.WaitToReadAsync(stoppingToken))
-                    return;
+                await queue.Reader.WaitToReadAsync(stoppingToken);
 
                 // Let a few more visits arrive so they go to the store as one batch.
                 await Task.Delay(flushInterval, stoppingToken);

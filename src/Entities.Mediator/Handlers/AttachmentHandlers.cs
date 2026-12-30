@@ -104,7 +104,6 @@ public class ReplaceAttachmentFileHandler<TEntity, TDto>(IServiceProvider servic
             throw AttachmentLinks.NotALinkOfThisOwner<TEntity>();
         }
 
-        item.ObjectId = request.ObjectId;
         item.Attachment = request.File.ToAttachment();
 
         await service.Save(item, token);

@@ -10,9 +10,7 @@ namespace Regira.Serializing.Newtonsoft.Json;
 public class DateAndTimeConverter : IsoDateTimeConverter
 {
     static readonly Type typeOfDateTime = typeof(DateTime);
-    static readonly Type typeOfNullableDateTime = typeof(DateTime?);
     static readonly Type typeOfDateTimeOffset = typeof(DateTimeOffset);
-    static readonly Type typeOfNullDateTimeOffset = typeof(DateTimeOffset?);
 
     // the base reads and writes with the current culture, whose calendar may count other years (th-TH writes 2569)
     public DateAndTimeConverter() => Culture = CultureInfo.InvariantCulture;
@@ -47,40 +45,12 @@ public class DateAndTimeConverter : IsoDateTimeConverter
                 return;
             }
         }
-        else if (type == typeOfNullDateTimeOffset)
-        {
-            var dto = (DateTimeOffset?)value;
-            if (!dto.HasValue || dto.Value == DateTimeOffset.MinValue)
-            {
-                writer.WriteNull();
-                return;
-            }
-            else if (dto.Value.TimeOfDay == TimeSpan.Zero)
-            {
-                writer.WriteValue(dto.Value.ToString("yyyy-MM-dd", Culture));
-                return;
-            }
-        }
         else if (type == typeOfDateTime)
         {
             var dt = (DateTime)value;
             if (dt.TimeOfDay == TimeSpan.Zero)
             {
                 writer.WriteValue(dt.ToString("yyyy-MM-dd", Culture));
-                return;
-            }
-        }
-        else if (type == typeOfNullableDateTime)
-        {
-            var dto = (DateTime?)value;
-            if (!dto.HasValue || dto.Value == DateTime.MinValue)
-            {
-                writer.WriteNull();
-                return;
-            }
-            else if (dto.Value.TimeOfDay == TimeSpan.Zero)
-            {
-                writer.WriteValue(dto.Value.ToString("yyyy-MM-dd", Culture));
                 return;
             }
         }

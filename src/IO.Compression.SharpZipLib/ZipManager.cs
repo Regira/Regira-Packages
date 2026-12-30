@@ -120,7 +120,6 @@ public class ZipManager
 
             foreach (ZipEntry entry in zipFile)
             {
-                budget.CountEntry();
                 if (!entry.IsFile)
                 {
                     continue;

@@ -26,14 +26,8 @@ public class FileNameHelper(IFileService fileService, FileNameHelper.Options? op
                 throw new ArgumentException("The pattern must include an index placeholder", nameof(identifierFormat));
             }
 
-            var nextIdentifier = identifier;
-            if (!await fileService.Exists(nextIdentifier))
-            {
-                return nextIdentifier;
-            }
-
             int min = 1, max = 2; // min is inclusive, max is exclusive/untested
-            nextIdentifier = string.Format(identifierFormat, max);
+            var nextIdentifier = string.Format(identifierFormat, max);
             while (await fileService.Exists(nextIdentifier))
             {
                 min = max;
