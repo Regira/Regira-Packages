@@ -128,11 +128,39 @@ without it has no seller, which Peppol validation refuses (EN 16931 rule BR-06).
 | `IInvoiceLine.Title` | `Item/Name` |
 | `IInvoiceLine.Description` | The line `Note` |
 | `IInvoiceLine.Quantity`, `UnitPriceExcl` | `InvoicedQuantity` (unit `NAR`); `Price/PriceAmount` with the price's own decimals; `LineExtensionAmount`, quantity × price rounded to two decimals, half away from zero like every amount in the document. A negative price is written as a negative quantity |
-| `IInvoiceLine.VatPercentage` | `ClassifiedTaxCategory/Percent`, and one `TaxSubtotal` per rate |
+| `IInvoiceLine.VatPercentage` | `ClassifiedTaxCategory/Percent`, and one `TaxSubtotal` per VAT category and rate |
+| `InvoiceLine.VatCategoryCode` | The `ID` of `ClassifiedTaxCategory` and of the subtotal's `TaxCategory`; `S` when not set. See *VAT category of a 0 % line* |
+| `InvoiceLine.VatExemptionReason` | `TaxExemptionReason` in the subtotal's `TaxCategory`; different reasons within one category are joined with `; ` |
 
 VAT is computed per rate: the sum of the rate's rounded line amounts times the rate, rounded once, half away from zero
 (BR-CO-17). The VAT total, `TaxInclusiveAmount` and `PayableAmount` follow from those subtotals, so compute a printed
 invoice's totals the same way.
+
+### VAT category of a 0 % line
+
+A 0 % rate does not say why no VAT is charged, so the converter does not guess: without a `VatCategoryCode` it writes
+`S` (standard rated), which Peppol refuses at 0 % (BR-S-05). Set the code, and the reason where the category needs one:
+
+```csharp
+InvoiceLine[] lines =
+[
+    new() { Title = "Brake service", Quantity = 1, UnitPriceExcl = 100, VatPercentage = 21 },
+    new() { Title = "Training", Quantity = 1, UnitPriceExcl = 50, VatCategoryCode = "E", VatExemptionReason = "Exempt under article 44 of the VAT Code" },
+    new() { Title = "Subcontracted work", Quantity = 1, UnitPriceExcl = 30, VatCategoryCode = "AE", VatExemptionReason = "Reverse charge" }
+];
+```
+
+| Code | Meaning | `VatExemptionReason` | Change in the returned `XDocument` |
+|---|---|---|---|
+| `Z` | Zero rated | Refused | |
+| `E` | Exempt | Required | |
+| `AE` | Reverse charge | Required | |
+| `K` | Intra-community supply | Required | Add the delivery date and the deliver-to country (BR-IC-11, BR-IC-12) |
+| `G` | Export outside the EU | Required | |
+| `O` | Not subject to VAT | Required | Remove both parties' `PartyTaxScheme` (BR-O-02); all lines must be `O` (BR-O-12) |
+
+`Convert` throws `ArgumentException` for an unknown code, a rate other than 0 with one of these codes, a missing
+reason, and a reason with any other category.
 
 ### What the converter writes
 
@@ -142,7 +170,6 @@ Some fields are fixed rather than taken from the invoice:
 - Invoice type code `380`, a commercial invoice, for every document. `IInvoice.InvoiceType` is not read, so the converter writes no credit notes
 - Currency `EUR`
 - Payment means `1` (not defined), with `RemittanceInfo` as the payment ID
-- Tax category `S` (standard rate) on every line. Peppol refuses `S` with a 0 % rate (BR-S-05), so an exempt, zero-rated or reverse-charge line needs its category changed in the returned `XDocument`
 
 Not written: `IInvoiceLine.Code`, `IInvoiceLine.EndDate` and a payee bank account.
 

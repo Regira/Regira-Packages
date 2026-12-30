@@ -88,7 +88,7 @@ internal static class InvoiceExtensions
                     new TaxCategoryType
                     {
                         ID = PeppolUtility.BuildCodeTypeIdentifierType(taxCategoryCode),
-                        Percent = line.VatPercentage,
+                        Percent = ToPercent(line, taxCategoryCode),
                         TaxScheme = new TaxSchemeType { ID = "VAT" }
                     }
                 ]
@@ -103,8 +103,8 @@ internal static class InvoiceExtensions
     public static List<TaxTotalType> ToTaxTotalTypeList(this IEnumerable<InvoiceLine> lines)
     {
         var subtotals = lines
-            .GroupBy(line => line.VatPercentage)
-            .Select(linesPerRate => ToTaxSubtotalType(linesPerRate.ToArray(), GetTaxCategoryCode(linesPerRate.First())))
+            .GroupBy(line => (Category: GetTaxCategoryCode(line), line.VatPercentage))
+            .Select(linesPerRate => ToTaxSubtotalType(linesPerRate.ToArray(), linesPerRate.Key.Category))
             .ToList();
         return
         [
@@ -116,7 +116,7 @@ internal static class InvoiceExtensions
             }
         ];
     }
-    public static TaxSubtotalType ToTaxSubtotalType(this IInvoiceLine[] lines, TaxCategoryCode taxCategoryCode)
+    public static TaxSubtotalType ToTaxSubtotalType(this InvoiceLine[] lines, TaxCategoryCode taxCategoryCode)
     {
         var firstLine = lines.First();
         // the same rounded line amounts as LineExtensionAmount
@@ -130,26 +130,63 @@ internal static class InvoiceExtensions
             TaxCategory = new TaxCategoryType
             {
                 ID = taxCategoryId,
-                Percent = firstLine.VatPercentage,
-                //Percent = firstLine.VatPercentage .TaxCategory!.Tariff,
-                TaxScheme = new TaxSchemeType { ID = "VAT" },
-                //TaxExemptionReason = new List<TextType> { firstLine.TaxCategory.Statement }
+                Percent = ToPercent(firstLine, taxCategoryCode),
+                TaxExemptionReason = GetExemptionReason(lines, taxCategoryCode) is { } reason ? [reason] : null,
+                TaxScheme = new TaxSchemeType { ID = "VAT" }
             }
         };
     }
 
-    public static TaxCategoryCode GetTaxCategoryCode(IInvoiceLine? taxCategory)
+    /// <exception cref="ArgumentException">The line's <c>VatCategoryCode</c> is not a UNCL5305 code, or does not go with its rate</exception>
+    public static TaxCategoryCode GetTaxCategoryCode(InvoiceLine line)
     {
-        //if (taxCategory != null)
-        //{
-        //    // Expect a code as string, exclude integers
-        //    if (!int.TryParse(taxCategory.Code, out _) &&
-        //        Enum.TryParse<TaxCategoryCode>(taxCategory.Code, true, out var code))
-        //    {
-        //        return code;
-        //    }
-        //}
+        var code = NullIfBlank(line.VatCategoryCode)?.Trim().ToUpperInvariant();
+        // not derived from a 0 % rate: that says nothing about why no VAT is charged
+        if (code == null)
+        {
+            return TaxCategoryCode.Standard;
+        }
 
-        return TaxCategoryCode.Standard;
+        var category = Enum.GetValues(typeof(TaxCategoryCode)).Cast<TaxCategoryCode?>()
+            .FirstOrDefault(value => PeppolUtility.GetPeppolCodeValue(value!.Value) == code)
+            ?? throw new ArgumentException($"'{line.VatCategoryCode}' is not a VAT category code (UNCL5305).", nameof(line));
+        // BR-E-05, BR-AE-05, BR-IC-05, BR-G-05, BR-Z-05
+        if (line.VatPercentage != 0 && (category == TaxCategoryCode.Zero || NeedsExemptionReason(category)))
+        {
+            throw new ArgumentException($"VAT category {code} needs a VatPercentage of 0, not {line.VatPercentage}.", nameof(line));
+        }
+        return category;
+    }
+
+    // BR-O-05: a line that is not subject to VAT has no rate
+    static PercentType? ToPercent(InvoiceLine line, TaxCategoryCode category)
+        => category == TaxCategoryCode.OutsideScope ? null : line.VatPercentage;
+
+    // BR-E-10, BR-AE-10, BR-IC-10, BR-G-10, BR-O-10; BR-S-10 and BR-Z-10 refuse one
+    static bool NeedsExemptionReason(TaxCategoryCode category) => category
+        is TaxCategoryCode.Exempt
+        or TaxCategoryCode.Reverse
+        or TaxCategoryCode.IntraCommunity
+        or TaxCategoryCode.Export
+        or TaxCategoryCode.OutsideScope;
+
+    /// <summary>
+    /// The reason for a whole VAT breakdown. A category has one breakdown (BR-E-01), so different reasons are joined.
+    /// </summary>
+    static string? GetExemptionReason(InvoiceLine[] lines, TaxCategoryCode category)
+    {
+        var reasons = lines
+            .Select(line => NullIfBlank(line.VatExemptionReason)?.Trim())
+            .Where(reason => reason != null)
+            .Distinct()
+            .ToList();
+        if (NeedsExemptionReason(category) != reasons.Count > 0)
+        {
+            var code = PeppolUtility.GetPeppolCodeValue(category);
+            throw new ArgumentException(reasons.Count > 0
+                ? $"VAT category {code} takes no VatExemptionReason: set the line's VatCategoryCode to the exemption that applies."
+                : $"VAT category {code} needs a VatExemptionReason on its lines.", nameof(lines));
+        }
+        return reasons.Count > 0 ? string.Join("; ", reasons) : null;
     }
 }

@@ -13,6 +13,7 @@
   (`PartyAddress` with `CountryCode`). Without the address Peppol refuses the document (BR-08 to BR-11).
 - **Lines:** `Title` is the item name, `Description` the line note. VAT is computed per rate and rounded once, so
   print the same per-rate totals on a PDF invoice.
-- **Fixed values:** invoice type `380` (no credit notes), currency `EUR`, payment means `1`, tax category `S` on every
-  line. A 0 % line needs another category set in the returned `XDocument` (BR-S-05).
+- **Fixed values:** invoice type `380` (no credit notes), currency `EUR`, payment means `1`.
+- **A 0 % line needs `VatCategoryCode`** (`E`, `AE`, `Z`, …), and all but `Z` a `VatExemptionReason`. Without a code it
+  is written as `S`, which Peppol refuses (BR-S-05). See *VAT category of a 0 % line* in the hub guide.
 - The member-to-element table is *How the model maps to UBL* in the hub guide.

@@ -172,6 +172,88 @@ public class UblConverterTests
         Assert.That(Amount(totals, "PayableAmount"), Is.EqualTo(2.84m));
     }
 
+    static InvoiceLine ZeroLine(decimal price, string? category, string? reason = null)
+        => new() { Title = "Line", Quantity = 1, UnitPriceExcl = price, VatCategoryCode = category, VatExemptionReason = reason };
+    static string? Id(XElement category) => category.Element(Cbc + "ID")!.Value;
+
+    // BR-E-10, BR-AE-10, BR-IC-10, BR-G-10: these need a reason; BR-Z-10 refuses one
+    [TestCase("E", "Exempt under article 44 of the VAT Code")]
+    [TestCase("AE", "Reverse charge")]
+    [TestCase("K", "Intra-community supply")]
+    [TestCase("G", "Export outside the EU")]
+    [TestCase("Z", null)]
+    [TestCase(" ae ", "Reverse charge")]
+    public void A_Line_Has_Its_Own_Vat_Category(string code, string? reason)
+    {
+        var doc = Convert(CreateInvoice(ZeroLine(50, code, reason)));
+
+        var onLine = doc.Descendants(Cac + "ClassifiedTaxCategory").Single();
+        var onBreakdown = doc.Descendants(Cac + "TaxCategory").Single();
+        Assert.That(new[] { Id(onLine), Id(onBreakdown) }, Is.All.EqualTo(code.Trim().ToUpperInvariant()));
+        Assert.That(new[] { Amount(onLine, "Percent"), Amount(onBreakdown, "Percent") }, Is.All.EqualTo(0m));
+        // the reason is on the breakdown only, after Percent as the schema orders it
+        Assert.That(onLine.Element(Cbc + "TaxExemptionReason"), Is.Null);
+        Assert.That(onBreakdown.Elements().Select(e => e.Name.LocalName), Is.EqualTo(reason == null
+            ? new[] { "ID", "Percent", "TaxScheme" }
+            : new[] { "ID", "Percent", "TaxExemptionReason", "TaxScheme" }));
+        Assert.That(onBreakdown.Element(Cbc + "TaxExemptionReason")?.Value, Is.EqualTo(reason));
+    }
+
+    [Test]
+    public void A_Line_Outside_The_Scope_Of_Vat_Has_No_Rate()
+    {
+        var doc = Convert(CreateInvoice(ZeroLine(50, "O", "Not subject to VAT")));
+
+        // BR-O-05
+        Assert.That(doc.Descendants(Cbc + "Percent"), Is.Empty);
+        Assert.That(doc.Descendants(Cac + "TaxCategory").Concat(doc.Descendants(Cac + "ClassifiedTaxCategory")).Select(Id), Is.EqualTo(new[] { "O", "O" }));
+        Assert.That(Amount(doc.Descendants(Cac + "TaxSubtotal").Single(), "TaxAmount"), Is.EqualTo(0m));
+    }
+
+    [Test]
+    public void Each_Vat_Category_Has_One_Breakdown()
+    {
+        var doc = Convert(CreateInvoice(
+            new InvoiceLine { Title = "Labour", Quantity = 1, UnitPriceExcl = 100, VatPercentage = 21 },
+            new InvoiceLine { Title = "Parts", Quantity = 1, UnitPriceExcl = 40, VatPercentage = 6, VatCategoryCode = "S" },
+            ZeroLine(50, "E", "Article 44"), ZeroLine(20, "E", "Article 39"), ZeroLine(10, "E", "Article 44"), ZeroLine(30, "AE", "Reverse charge")));
+
+        var subtotals = doc.Descendants(Cac + "TaxSubtotal").ToList();
+        Assert.That(subtotals.Select(s => (Id(s.Element(Cac + "TaxCategory")!), Amount(s, "TaxableAmount"), Amount(s, "TaxAmount"))),
+            Is.EqualTo(new[] { ("S", 100m, 21m), ("S", 40m, 2.40m), ("E", 80m, 0m), ("AE", 30m, 0m) }));
+        // BR-E-01: one breakdown for all exempt lines, so it carries every reason
+        Assert.That(subtotals.Select(s => s.Descendants(Cbc + "TaxExemptionReason").SingleOrDefault()?.Value),
+            Is.EqualTo(new[] { null, null, "Article 44; Article 39", "Reverse charge" }));
+        Assert.That(Amount(doc.Root!.Element(Cac + "LegalMonetaryTotal")!, "PayableAmount"), Is.EqualTo(273.40m));
+    }
+
+    // a 0 % rate does not say which category applies, so the converter does not guess one: Peppol refuses this (BR-S-05)
+    [Test]
+    public void A_Line_Without_A_Category_Is_Standard_Rated()
+    {
+        var doc = Convert(CreateInvoice(ZeroLine(50, null)));
+
+        Assert.That(Id(doc.Descendants(Cac + "ClassifiedTaxCategory").Single()), Is.EqualTo("S"));
+        Assert.That(Id(doc.Descendants(Cac + "TaxCategory").Single()), Is.EqualTo("S"));
+    }
+
+    [TestCase("X", 0, null, Description = "not a code")]
+    [TestCase("Exempt", 0, "Article 44", Description = "a name, not a code")]
+    [TestCase("E", 21, "Article 44", Description = "exempt with a rate")]
+    [TestCase("Z", 6, null, Description = "zero rated with a rate")]
+    [TestCase("O", 21, "Not subject to VAT", Description = "outside the scope with a rate")]
+    [TestCase("E", 0, null, Description = "exempt without a reason")]
+    [TestCase("AE", 0, " ", Description = "reverse charge with a blank reason")]
+    [TestCase("Z", 0, "Article 44", Description = "zero rated with a reason")]
+    [TestCase(null, 0, "Article 44", Description = "a reason without a category")]
+    public void A_Vat_Category_That_Peppol_Refuses_Throws(string? code, decimal rate, string? reason)
+    {
+        var line = ZeroLine(50, code, reason);
+        line.VatPercentage = rate;
+
+        Assert.Throws<ArgumentException>(() => Convert(CreateInvoice(line)));
+    }
+
     [Test]
     public void OutsideScope_Is_Category_O()
     {
