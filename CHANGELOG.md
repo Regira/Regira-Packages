@@ -24,6 +24,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Media` 6.7.3 — the guide says what every image operation does with a file that is not an image.
 - `Regira.Drawing.SkiaSharp` 6.7.3 — reading an image from a stream leaves the stream open, and one that can seek returns to the position it was read from, so the file `Parse(stream)` returns can be resized and one stream can serve several operations. Both threw `ObjectDisposedException`. `Parse` copies a stream that cannot seek into memory, so its result can be used too. An app that counted on the backend to close its stream disposes it itself.
 - `Regira.Media` 6.7.3 — the guide says who disposes a stream passed to an image operation, and how long the parsed file needs it.
+- `Regira.Media` 6.7.3 — adding two `ImagePoint`s adds both coordinates; `+` subtracted the second `Y`. Code that made up for it, for example with a negated `Y`, drops that.
 
 ## 6.7.2 — 2026-12-25
 
