@@ -217,8 +217,8 @@ Same base properties as `HtmlInput` plus:
 |----------|------|---------|-------------|
 | `PdfFile` | `IMemoryFile` | *(required)* | PDF to print |
 | `PrinterName` | `string?` | default printer | Target printer |
-| `PageSize` | `PageSize` | `A4` | Paper size |
-| `PageOrientation` | `PageOrientation` | `Portrait` | Orientation |
+| `PageSize` | `PageSize` | `A4` | Paper size, for Spire only: PDFtoPrinter and PockyBum522 ignore it and print with the printer's defaults. A printer without that size prints on its default paper |
+| `PageOrientation` | `PageOrientation` | `Portrait` | Spire only, as `PageSize`. `Portrait` turns the paper for a landscape page; `Landscape` prints every page on landscape paper |
 
 ## Implementation notes
 
@@ -452,7 +452,7 @@ the format's page less its margins, measured in units of `DPI`, and the page tak
 
 ### Spire — PDF operations + printing
 
-Implements `IPdfMerger`, `IPdfSplitter`, `IPdfToImageService` and `IPdfTextExtractor` — not the full `IPdfService`: there is no `RemovePages`, `ImagesToPdf`, `GetTextPerPage` or `RemoveEmptyPages`, and image conversion is PDF→image only. Also ships `PdfPrinter` for Windows printing with page size override support.
+Implements `IPdfMerger`, `IPdfSplitter`, `IPdfToImageService` and `IPdfTextExtractor` — not the full `IPdfService`: there is no `RemovePages`, `ImagesToPdf`, `GetTextPerPage` or `RemoveEmptyPages`, and image conversion is PDF→image only. Also ships `PdfPrinter` for Windows printing with a choice of paper size and orientation.
 
 FreeSpire.PDF is the vendor's free edition. Loading or creating a PDF of more than ten pages throws, a merge whose result passes ten included, and `ToImages` renders only the first three pages, returning blank images for the rest.
 
