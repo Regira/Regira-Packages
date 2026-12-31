@@ -29,7 +29,7 @@ public static class RegexUtility
     /// </returns>
     /// <remarks>
     /// This method uses a regular expression to validate the email format and normalizes the domain part of the email.
-    /// It handles exceptions such as <see cref="RegexMatchTimeoutException"/> and <see cref="ArgumentException"/> to ensure robust validation.
+    /// A domain that cannot be normalized makes the address invalid.
     /// </remarks>
     public static bool IsValidEmail(string? input)
     {
@@ -40,41 +40,24 @@ public static class RegexUtility
             return false;
         }
 
-        try
+        var at = input!.IndexOf('@');
+        if (at >= 0 && at < input.Length - 1)
         {
-            // Normalize the domain
-            input = Regex.Replace(input, @"(@)(.+)$", DomainMapper, RegexOptions.None, TimeSpan.FromMilliseconds(200));
-
-            // Examines the domain part of the email and normalizes it.
-            string DomainMapper(Match match)
+            try
             {
-                // Use IdnMapping class to convert Unicode domain names.
-                var idn = new IdnMapping();
-
-                // Pull out and process domain name (throws ArgumentException on invalid)
-                var domainName = idn.GetAscii(match.Groups[2].Value);
-
-                return match.Groups[1].Value + domainName;
+                // Normalize the domain: a Unicode name is checked in its ASCII form
+                input = input[..(at + 1)] + new IdnMapping().GetAscii(input[(at + 1)..]);
+            }
+            catch (ArgumentException)
+            {
+                return false;
             }
         }
-        catch (RegexMatchTimeoutException)
-        {
-            return false;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
 
-        try
-        {
-            // modified original regex -> https://emailregex.com/
-            return Regex.IsMatch(input, PatternToExactMatch(EmailPattern), RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(250));
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return false;
-        }
+        // No timeout: running into one says that the machine is busy, not that the address is invalid. The pattern does
+        // not need it, as its time grows with the length of the input only.
+        // modified original regex -> https://emailregex.com/
+        return Regex.IsMatch(input, PatternToExactMatch(EmailPattern), RegexOptions.IgnoreCase);
     }
     /// <summary>
     /// Validates whether the provided input string is in a valid URL format.
