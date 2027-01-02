@@ -7,7 +7,7 @@ public class NotNullOrEmptyCollectionAttribute : ValidationAttribute
 {
     protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
     {
-        if (value is not ICollection { Count: > 0 } collection || !collection.GetEnumerator().MoveNext())
+        if (value is not ICollection { Count: > 0 })
         {
             return new ValidationResult(ErrorMessage ?? "Collection should not be empty", [validationContext.MemberName
             ]!);

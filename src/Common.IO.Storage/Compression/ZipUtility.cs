@@ -216,17 +216,13 @@ public static class ZipUtility
         var list = entries as IReadOnlyCollection<ZipArchiveEntry> ?? entries.ToArray();
         return ExtractFiles(targetDirectory, list, new ArchiveReadBudget(limits, DeclaredCompressedLength(list)));
     }
-    private static string[] ExtractFiles(string targetDirectory, IEnumerable<ZipArchiveEntry> entries, ArchiveReadBudget budget)
+    private static string[] ExtractFiles(string targetDirectory, IReadOnlyCollection<ZipArchiveEntry> entries, ArchiveReadBudget budget)
     {
-        var files = new List<string>();
-        if (entries is IReadOnlyCollection<ZipArchiveEntry> all)
-        {
-            budget.CheckEntryCount(all.Count);
-        }
+        budget.CheckEntryCount(entries.Count);
 
+        var files = new List<string>();
         foreach (var entry in entries)
         {
-            budget.CountEntry();
             // read '\' as a separator too, so an entry some Windows tool wrote with backslashes still
             // extracts into its folders, and a "..\" in it is caught by the containment check — which runs before
             // anything of the entry is read
@@ -301,11 +297,7 @@ public static class ZipUtility
     {
         budget.CheckEntryCount(archive.Entries.Count);
         return archive.Entries
-            .Select(entry =>
-            {
-                budget.CountEntry();
-                return entry.ToBinaryFile(budget);
-            })
+            .Select(entry => entry.ToBinaryFile(budget))
             .ToArray();
     }
 

@@ -12,9 +12,7 @@ public static class ConversionUtility
     // Quality
     public static SKSamplingOptions ToFilterQuality(int quality)
     {
-#if NETCOREAPP3_0_OR_GREATER
         quality = Math.Clamp(quality, 0, 100);
-#endif
 
         var skiaQuality = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
         if (quality < 100 * 0.3333)

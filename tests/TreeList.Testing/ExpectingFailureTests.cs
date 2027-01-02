@@ -8,6 +8,16 @@ namespace TreeList.Testing;
 [Parallelizable(ParallelScope.All)]
 public class ExpectingFailureTests
 {
+    [TestCase(-1)]
+    [TestCase(1)]
+    public void RemoveAt_Without_A_Node_At_The_Index_Throws(int index)
+    {
+        var tree = new TreeList<string>();
+        tree.AddValue("root");
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => tree.RemoveAt(index));
+        Assert.That(tree, Has.Count.EqualTo(1));
+    }
     [Test]
     public void ToTreeList_With_Self_Referencing_Parent()
     {

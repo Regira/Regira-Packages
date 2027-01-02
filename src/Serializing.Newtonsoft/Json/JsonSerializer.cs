@@ -62,7 +62,7 @@ public class JsonSerializer : ISerializer
         var settings = GetSettings();
         var result = JsonConvert.DeserializeObject<T>(content, settings);
 
-        if (new[] { typeof(Dictionary<string, object?>), typeof(IDictionary<string, object?>) }.Contains(result?.GetType()))
+        if (result?.GetType() == typeof(Dictionary<string, object?>))
         {
             var processedDic = ProcessDictionaryEntries((result as IDictionary<string, object?>)!);
             return (T)processedDic;
@@ -81,7 +81,7 @@ public class JsonSerializer : ISerializer
         var settings = GetSettings();
         var result = JsonConvert.DeserializeObject(content, type, settings);
 
-        if (new[] { typeof(Dictionary<string, object?>), typeof(IDictionary<string, object?>) }.Contains(result?.GetType()))
+        if (result?.GetType() == typeof(Dictionary<string, object?>))
         {
             var processedDic = ProcessDictionaryEntries((result as IDictionary<string, object?>)!);
             return processedDic;
@@ -109,14 +109,10 @@ public class JsonSerializer : ISerializer
         {
             //PreserveReferencesHandling = PreserveReferencesHandling.All,
             ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
-            NullValueHandling = _nullValueHandling
+            NullValueHandling = _nullValueHandling,
+            Converters = _converters,
+            ContractResolver = _contractResolver
         };
-        if (_converters.Any())
-        {
-            settings.Converters = _converters;
-        }
-
-        settings.ContractResolver = _contractResolver;
 
         return settings;
     }

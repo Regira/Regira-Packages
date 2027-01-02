@@ -157,14 +157,10 @@ public class NetworkShareCommunicator : IDisposable
             lock (share)
             {
                 share.RefCount--;
-                if (share.RefCount <= 0)
+                if (share.RefCount == 0)
                 {
-                    share.RefCount = 0;
-                    if (OperatingSystem.IsWindows())
-                    {
-                        // best effort — force: false leaves connections with open handles intact
-                        Mpr.WNetCancelConnection2(_shareRoot, 0, false);
-                    }
+                    // best effort — force: false leaves connections with open handles intact
+                    Mpr.WNetCancelConnection2(_shareRoot, 0, false);
                 }
             }
             _isConnected = false;

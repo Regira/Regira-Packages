@@ -70,10 +70,6 @@ public class ImageService : IImageService
         try
         {
             // 32 bits a pixel keeps every row 4-byte aligned, so the stride is width × 4 and the rows carry no padding
-            if (bmpData.Stride != size.Width * RawPixelUtility.BytesPerPixel)
-            {
-                throw new InvalidOperationException($"The locked bitmap's stride is {bmpData.Stride}, not {size.Width * RawPixelUtility.BytesPerPixel}.");
-            }
             Marshal.Copy(rawBytes, 0, bmpData.Scan0, rawBytes.Length);
         }
         finally

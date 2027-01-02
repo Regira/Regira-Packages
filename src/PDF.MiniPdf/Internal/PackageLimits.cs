@@ -32,7 +32,6 @@ internal static class PackageLimits
             budget.CheckEntryCount(archive.Entries.Count);
             foreach (var entry in archive.Entries)
             {
-                budget.CountEntry();
                 using var stream = budget.Wrap(entry.Open(), entry.CompressedLength);
                 stream.CopyTo(Stream.Null);
             }

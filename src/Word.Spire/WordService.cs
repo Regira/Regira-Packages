@@ -172,7 +172,7 @@ public class WordService : IWordService
 
         using var templateStream = input.Template.GetStream();
 
-        if (templateStream != null && templateStream != Stream.Null)
+        if (templateStream != null)
         {
             doc.LoadFromStream(templateStream, SpireFileFormat.Auto, XHTMLValidationType.None);
         }

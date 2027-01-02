@@ -61,7 +61,10 @@ internal sealed class ChromiumNetworkGate : IAsyncDisposable
             $"--proxy-server=http://127.0.0.1:{Port}",
             "--proxy-bypass-list=<-loopback>",
             $"--host-resolver-rules={resolverRules}",
+            // one policy under two names, each ignored by the other build: the headless shell, which Playwright starts,
+            // reads the first; Chrome, which Puppeteer starts, the second
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+            "--webrtc-ip-handling-policy=disable_non_proxied_udp",
             "--disable-background-networking"
         ];
     }

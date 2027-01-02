@@ -359,8 +359,8 @@ MiniPdf then reads each part whole into memory, so cap the file's size for uploa
 |---|---|---|---|
 | `PdfFile` | `IMemoryFile` | *(required)* | PDF to print |
 | `PrinterName` | `string?` | default printer | Target printer |
-| `PageSize` | `PageSize` | `A4` | Paper size (Spire only: PDFtoPrinter and PockyBum522 ignore it and print with the printer's defaults) |
-| `PageOrientation` | `PageOrientation` | `Portrait` | Orientation (Spire only, as `PageSize`) |
+| `PageSize` | `PageSize` | `A4` | Paper size, for Spire only: PDFtoPrinter and PockyBum522 ignore it and print with the printer's defaults. A printer without that size prints on its default paper |
+| `PageOrientation` | `PageOrientation` | `Portrait` | Spire only, as `PageSize`. `Portrait` turns the paper for a landscape page; `Landscape` prints every page on landscape paper |
 
 ---
 

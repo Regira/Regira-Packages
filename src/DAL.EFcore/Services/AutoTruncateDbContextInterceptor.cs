@@ -1,6 +1,4 @@
-﻿#if NETCOREAPP3_1_OR_GREATER
-
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -55,5 +53,3 @@ public static class DbContextInterceptorExtensions
             ? optionsBuilder
             : optionsBuilder.AddInterceptors(new AutoTruncateDbContextInterceptor());
 }
-
-#endif

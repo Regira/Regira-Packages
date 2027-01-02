@@ -742,5 +742,13 @@ public class DictionaryUtilityTests
         var targetNestedSecondFoo = (IDictionary<string, object?>)targetNestedSecond[0]["foo"]!;
         Assert.That(source["factuurLijnen:1:nested:second:0:foo:value"], Is.EqualTo(targetNestedSecondFoo["value"]));
     }
+    [Test]
+    public void Unflatten_Index_And_Name_In_One_Collection_Throws()
+    {
+        var source = new Dictionary<string, object?> { { "a.0", 1 }, { "a.b", 2 } };
+
+        var ex = Assert.Throws<FormatException>(() => source.Unflatten());
+        Assert.That(ex!.Message, Does.Contain("'b'"));
+    }
     #endregion
 }

@@ -37,10 +37,6 @@ internal sealed class ReactionDispatcher(IServiceProvider serviceProvider)
 
     public async Task Dispatch(IReadOnlyList<IEntityChange> changes)
     {
-        if (changes.Count == 0)
-        {
-            return;
-        }
         if (Depth.Value >= MaxDepth)
         {
             Report(null, "Reactions are nested {MaxDepth} levels deep: the {Count} committed change(s) of this save are not reacted to. " +
