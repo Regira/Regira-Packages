@@ -99,12 +99,12 @@ public class PdfManager(PlaywrightPdfConfig config) : IHtmlToPdfService
             // every connection the browser makes goes through the gate, which admits only what AllowRequest allows
             await using var gate = ChromiumNetworkGate.Start(_config.AllowRequest);
             using var playwright = await Playwright.CreateAsync();
-            await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+            await using var browser = await Launch(playwright, new BrowserTypeLaunchOptions
             {
                 Headless = true,
                 ChromiumSandbox = _config.ChromiumSandbox,
                 Args = gate.BrowserArguments()
-            });
+            }, stop);
             await using var closing = stop.Register(() => _ = browser.CloseAsync());
             stop.ThrowIfCancellationRequested();
             try
@@ -120,6 +120,19 @@ public class PdfManager(PlaywrightPdfConfig config) : IHtmlToPdfService
         {
             // the launch failed, or closing failed after the outcome was set (then this changes nothing)
             outcome.TrySetException(ex);
+        }
+    }
+
+    // starts the browser; a stop that comes before it has started ends Playwright, since there is no browser to close yet
+    internal static async Task<IBrowser> Launch(IPlaywright playwright, BrowserTypeLaunchOptions options, CancellationToken stop)
+    {
+        // no limit of Playwright's own (3 minutes): the render's Timeout covers the start, and stops it too
+        options.Timeout = 0;
+        // Playwright's driver asks the browser to close as it ends, and kills it after 30 seconds without an answer; not
+        // waited for, so the stop returns at once
+        await using (stop.Register(() => _ = Task.Run(playwright.Dispose)))
+        {
+            return await playwright.Chromium.LaunchAsync(options);
         }
     }
 
