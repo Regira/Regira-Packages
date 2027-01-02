@@ -101,12 +101,13 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
             // Dispose the browser (and page) before returning: PdfStreamAsync buffers the whole PDF
             // into a self-contained MemoryStream, so it stays readable once the browser is gone.
             // Without this, every call leaks a chrome.exe process tree that keeps chrome.dll locked.
-            await using var browser = await PuppeteerSharp.Puppeteer.LaunchAsync(new LaunchOptions
+            await using var browser = await Launch(new LaunchOptions
             {
                 Headless = true,
-                Timeout = LaunchTimeout(_config.Timeout),
+                // no limit of PuppeteerSharp's own (30 seconds): the render's Timeout covers the start, and stops it too
+                Timeout = 0,
                 Args = gate.BrowserArguments(commandLine: true)
-            });
+            }, stop);
             await using var closing = stop.Register(() => _ = browser.CloseAsync());
             stop.ThrowIfCancellationRequested();
             await Render(browser, template, outcome);
@@ -118,13 +119,32 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
         }
     }
 
-    // PuppeteerSharp's own limit on the browser's start, 30 seconds unless set, in milliseconds. Later than the render's
-    // limit, so a start that takes too long ends as the render's TimeoutException, and not off, so a browser that never
-    // starts is still killed.
-    internal static int LaunchTimeout(TimeSpan renderTimeout) =>
-        renderTimeout < TimeSpan.Zero
-            ? 0 // no limit, as System.Threading.Timeout.InfiniteTimeSpan asks
-            : (int)Math.Min(int.MaxValue, renderTimeout.TotalMilliseconds + 5000);
+    // starts the browser; a stop that comes before it has started kills its process, since there is no browser to close yet
+    internal static async Task<IBrowser> Launch(LaunchOptions options, CancellationToken stop)
+    {
+        var launcher = new Launcher();
+        // the process runs by the time this returns its task, so a stop always finds it
+        var launching = launcher.LaunchAsync(options);
+        await using (stop.Register(() => _ = Kill(launcher)))
+        {
+            return await launching;
+        }
+    }
+
+    private static async Task Kill(Launcher launcher)
+    {
+        try
+        {
+            if (launcher.Process is { } process)
+            {
+                await process.KillAsync();
+            }
+        }
+        catch (Exception)
+        {
+            // the process has ended by itself
+        }
+    }
 
     private async Task Render(IBrowser browser, HtmlInput template, TaskCompletionSource<IMemoryFile> outcome)
     {
