@@ -38,7 +38,9 @@ dotnet test tests/Office.PDF.Testing
 ```
 
 - `Browser`: `PlaywrightTests` and `PuppeteerTests` download Chromium the first time they run, so that run needs
-  network access; each PDF takes one to three seconds. Skip them with `--filter "TestCategory!=Browser"`.
+  network access; each PDF takes one to three seconds. `ChromiumWarmUp` renders one page per browser before the first
+  test that uses it, so a slow first start does not count toward a test's 30-second render limit. Skip them with
+  `--filter "TestCategory!=Browser"`.
 - `Containers`: `GotenbergTests` runs against a real Gotenberg server. `GOTENBERG_URL` points it at a running one;
   otherwise it starts a `gotenberg/gotenberg:8` container in Docker when `REGIRA_PROVIDER_TESTS=containers` (set by
   `Regira.runsettings`), and skips when neither applies or Docker is unavailable. `REGIRA_CONTAINER_REUSE=1` keeps

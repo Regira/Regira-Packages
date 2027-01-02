@@ -8,6 +8,9 @@ namespace Office.PDF.Testing;
 [Category("Browser")]
 public class PuppeteerTests() : HtmlToPdfTestsBase(new PdfManager(), "Puppeteer")
 {
+    [OneTimeSetUp]
+    public Task WarmUp() => ChromiumWarmUp.Puppeteer();
+
     // the browser's own start limit never ends a render before its Timeout does
     [TestCase(3)]
     [TestCase(30)]

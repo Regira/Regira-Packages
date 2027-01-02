@@ -8,4 +8,6 @@ namespace Office.PDF.Testing;
 [Category("Browser")]
 public class PlaywrightTests() : HtmlToPdfTestsBase(new PdfManager(), "Playwright")
 {
+    [OneTimeSetUp]
+    public Task WarmUp() => ChromiumWarmUp.Playwright();
 }
