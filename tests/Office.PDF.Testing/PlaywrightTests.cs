@@ -12,6 +12,17 @@ public class PlaywrightTests() : HtmlToPdfTestsBase(new PdfManager(), "Playwrigh
     [OneTimeSetUp]
     public Task WarmUp() => ChromiumWarmUp.Playwright();
 
+    // no browser starts within a millisecond, so this fails as soon as Playwright's own limit on the start counts
+    [Test]
+    public async Task No_Limit_Of_Playwright_Ends_The_Browsers_Start()
+    {
+        using var playwright = await Playwright.CreateAsync();
+
+        await using var browser = await PdfManager.Launch(playwright, new BrowserTypeLaunchOptions { Headless = true, Timeout = 1 }, CancellationToken.None);
+
+        Assert.That(browser.IsConnected);
+    }
+
     // there is no browser to close yet, and no limit on the start, so only the stop ends it. It takes 30 seconds: as long
     // as Playwright gives a browser to close by itself
     [Test]
