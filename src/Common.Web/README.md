@@ -114,7 +114,7 @@ string html = await parser.Parse(razorTemplate, model);
 
 Both Razor parsers compile a template into an assembly that stays loaded until the process exits, and cache it by the template text for the whole process: each distinct template compiles once, whichever parser instance renders it, and later calls only render. Keep the template text fixed and pass the data as the model. Data concatenated into the text makes a new template on every call, which compiles every time and grows memory without bound.
 
-RazorLight's `Options.TemplateKey` is `[Obsolete]` and ignored: a parser renders the template it is given.
+RazorLight's `Options.TemplateKey` is `[Obsolete]`, ignored and removed in v7: a parser renders the template it is given.
 
 **A runtime Razor template is code.** RazorLight and RazorEngineCore compile it as C# and run it in your process, with its file system, network and configuration; there is no sandbox. Let only trusted administrators edit one, keep user text in the model (where `@` encodes it), and for templates end users write use `HtmlTemplateParser`, which encodes values, replaces tokens and runs nothing, never reads a value for tokens, and bounds a format's precision and a render's size and work; cap the length of a template an end user saves. Each edited or previewed version compiles a new assembly that stays loaded until the process exits. A template that does not compile throws the engine's own exception (RazorLight's `TemplateCompilationException`, RazorEngineCore's `RazorEngineCompilationException`), which lists each error with its line.
 

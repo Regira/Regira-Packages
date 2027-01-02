@@ -145,7 +145,7 @@ await links.SaveChanges();   // one flush; pipeline writes files, fills Path/Len
 ```
 
 - A new link takes its file either as a nested `Attachment` (`FileName` + `Bytes`) or as `NewFileName` + `NewBytes`, through the link service or inside the owner's `Attachments` — on an owner created with it, or updated with it added. An owner update syncs that collection whole, so a link it leaves out is deleted: for an owner that already has files, add through the link service.
-- On a kept link, `NewFileName` renames and `NewBytes` replaces its file. The content type follows the file name: `NewContentType` is obsolete and ignored.
+- On a kept link, `NewFileName` renames and `NewBytes` replaces its file. The content type follows the file name: `NewContentType` is obsolete, ignored and removed in v7.
 
 ## In-code recipes (how_to)
 

@@ -16,7 +16,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Security` 6.7.3 — the guide says that `auth/password/recover` answers `500` for a known user when the mail fails to send, unless the app's `IEmailSender` queues it.
 - `Regira.Security` 6.7.3 — the guide says what an account endpoint of your own does not get by itself: the input limits (`AddValidation()` and a request size limit), the rate limit, revoking refresh tokens after a password change or reset, and logging the refusal of a blocked account.
 - `Regira.Invoicing` 6.7.3 — the UBL mapping table shows how to mark a `ContactData` entry as an e-mail address or a phone number.
-- `Regira.Entities.Mediator` 6.7.3 — the comment on `AttachmentFileQuery` says that the file's content is in `Bytes`.
+- `Regira.Entities.Mediator` 6.8.0 — the comment on `AttachmentFileQuery` says that the file's content is in `Bytes`.
 - `Regira.Drawing.SkiaSharp` 6.7.3 — a file that is not an image, such as a text file uploaded as `.png`, throws `ArgumentException` from every operation that reads it (`Resize`, `GetFormat`, `Rotate`, a layer of `Draw` and the others), where it threw `NullReferenceException` or `ObjectDisposedException`. An empty file does too. `Parse` still returns `null` for it.
 - `Regira.Drawing.GDI` 6.7.3 — an image file without content (neither bytes nor a stream) throws `ArgumentException` from every operation that reads it, as any other unreadable file does, where it threw `NullReferenceException`.
 - `Regira.Drawing.GDI` 6.7.3 — `FlipHorizontal` and `FlipVertical` return the flipped image in the format of the input, where they threw `ArgumentNullException` for every image.
@@ -46,6 +46,26 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.System` 6.7.3 (hardening) — the Windows service of the guide's analytics example runs as `NT AUTHORITY\LocalService`, where the example left it to run as LocalSystem. The guide and `docs/hosting` say that a service starts in `System32`, and how to keep a relative path such as `logs/` in the app's folder.
 - `Regira.Entities` 6.8.0 — the guide says that a global filter scoped to an interface or base class cannot tell the entity from `query.ElementType`, and where to put a rule that differs per entity.
 - `Regira.Entities` 6.8.0 — the guide says what a save answers when the caller's own filters hide the row: the saved input when they hide it after the save, `null` (404) when they hid it before an update.
+- **Announced for 7.0: 21 more obsolete members are removed.** Their `[Obsolete]` message now says "Will be removed in v7". To act: clear the `CS0618` warnings before moving to 7.0.
+  - `Regira.Entities` 6.8.0 — `NewContentType` on `IEntityAttachment`, `IEntityAttachmentInput`, `EntityAttachment` and `EntityAttachmentInputDto` (ignored).
+  - `Regira.IO.Storage` 6.7.3 — `BinaryFileService.FileServiceOptions`; use `FileSystemOptions`.
+  - `Regira.IO.Storage.Azure` 6.7.3 — `GetBlobReference(identifier, contentType)`; use `GetBlobReference(identifier)`.
+  - `Regira.Office` 6.7.3 — `IWordManager`; use `IWordService`.
+  - `Regira.Office.Clients` 6.7.3 — `OfficeClientOptions.ApiKey`; register the key with `services.UseRegira(…)`.
+  - `Regira.Office.Excel.MiniExcel` 6.7.3 — `DateFormat` of `ExcelManager`'s options (ignored).
+  - `Regira.Office.Word.Aspose`, `Regira.Office.Word.Spire`, `Regira.Office.Word.Syncfusion` 6.7.3 — `ResolveConditions`; use `ResolveBlocks`, which resolves loop blocks as well. In `Regira.Office.Word.Spire` also `WordManager` and the `DocumentBuilder` constructor that takes it, where `WordService` takes their place.
+  - `Regira.Office.Word.Mini` 6.7.3 — `WordCreator`; use `WordService`.
+  - `Regira.Invoicing.UblSharp` 6.7.3 — `IUblDocumentManager`, `IUblDocumentValidator`, and the misspelt `TaxCategoryCode.OutsideScode`. `OutsideScope` has the same number, so stored numbers keep working; a value stored or sent by its name no longer parses in 7.0.
+  - `Regira.Payments.Pom` 6.7.3 — `PaymentService.GetPomClient()`; every request goes through a connection pool the package shares.
+  - `Regira.Security.Authentication.Web` 6.8.0 — `RecoverPasswordInput.SiteName` (ignored).
+  - `Regira.Web.HTML.RazorLight` 6.7.3 — `TemplateKey` of `RazorTemplateParser`'s options (ignored).
+- **Announced for 7.0: changes no compiler warning shows.** 6.x behaves as before; the guides and docs of these packages say what changes.
+  - Every package — 7.0 drops the `net8.0` build. To act: move the app to `net10.0` first.
+  - `Regira.Security` 6.7.3 — `CryptoOptions.AcceptLegacyFormat` becomes `false` by default, so `AesEncrypter` refuses values written before 6.6.0. To act: encrypt stored values again, `Encrypt(Decrypt(value))` for each one `AesEncrypter.IsCurrentFormat` is false for.
+  - `Regira.Entities` 6.8.0 — a `PATCH` leaves the collections its body does not name alone, and merges into the row without its includes.
+  - `Regira.Office` 6.7.3 — `Regira.Office.Csv.CsvHelper` moves to CsvHelper 34, with other mapping attributes and exception types.
+  - `Regira.Entities.Mapping.AutoMapper` 6.7.3 — the adapter is planned to require AutoMapper 17, which needs its vendor's RPL-1.5 or paid licence.
+- `Regira.Web`, `Regira.Invoicing` 6.7.3 — the guides name the obsolete members that 7.0 removes.
 
 ## 6.7.2 — 2026-12-25
 

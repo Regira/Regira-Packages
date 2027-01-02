@@ -74,7 +74,7 @@ public interface IEntityAttachment<TKey, TObjectKey, TAttachmentKey, TAttachment
 
     // a new link's file (when it carries no Attachment), or a kept link's new name / replacement bytes
     string? NewFileName { get; set; }
-    [Obsolete] string? NewContentType { get; set; }   // ignored: the content type follows the file name
+    [Obsolete] string? NewContentType { get; set; }   // ignored, removed in v7: the content type follows the file name
     byte[]? NewBytes { get; set; }
 
     TAttachmentKey AttachmentId { get; set; }

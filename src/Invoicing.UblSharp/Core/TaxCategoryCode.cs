@@ -22,7 +22,7 @@ public enum TaxCategoryCode
     [PeppolCode("G"), PeppolDescription("Code specifying that the item is free export and taxes are not charged.")]
     Export,
     [PeppolCode("O"), PeppolDescription("Code specifying that taxes are not applicable to the services.")]
-    [Obsolete("Misspelt: use OutsideScope, the same value.")]
+    [Obsolete("Misspelt: use OutsideScope, the same value. Will be removed in v7.")]
     OutsideScode,
     // the same value as OutsideScode, so stored values and comparisons keep working; either name carries the code
     [PeppolCode("O"), PeppolDescription("Code specifying that taxes are not applicable to the services.")]

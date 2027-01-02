@@ -74,6 +74,9 @@ var csv = new CsvManager<Product>(new CsvHelperOptions { IgnoreBadData = true })
 - The non-generic `CsvManager` reads each row into a `Dictionary<string, object>`.
 - For typed `CsvManager<T>`, column names must match property names (or use CsvHelper `[Name]` attributes on the POCO).
 - `WriteFile` returns an `IMemoryFile` with `ContentType = "text/csv"`.
+- 7.0 moves to CsvHelper 34, which replaces CsvHelper's mapping attributes (`[Name]`, `[Ignore]`, `[Format]`,
+  `[Optional]`) and its exception types, and takes a delimiter of one character only. Keep code that uses them in one
+  place.
 
 ## Examples
 

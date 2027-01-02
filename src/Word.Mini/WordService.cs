@@ -504,5 +504,5 @@ public class WordService : IWordCreator, IWordTextExtractor, IWordImageExtractor
         => values.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
 }
 
-[Obsolete("Use WordService instead.", false)]
+[Obsolete("Use WordService instead. Will be removed in v7.", false)]
 public class WordCreator : WordService;

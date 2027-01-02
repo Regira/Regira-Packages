@@ -100,7 +100,7 @@ dotnet add package Regira.IO.Storage        # unified file storage
 dotnet add package Regira.Office            # PDF/Excel/Word/mail contracts
 ```
 
-All packages target `net8.0`, `net10.0` and `net11.0`, except `Regira.System.Scheduling.Quartz`, which targets `net10.0` and `net11.0` as Quartz 4 does. On `net8.0`, the Microsoft packages a build depends on (ASP.NET Core 8, EF Core 9) are past their end of support. See [docs/quickstart.md](docs/quickstart.md) for an end-to-end first project.
+All packages target `net8.0`, `net10.0` and `net11.0`, except `Regira.System.Scheduling.Quartz`, which targets `net10.0` and `net11.0` as Quartz 4 does. On `net8.0`, the Microsoft packages a build depends on (ASP.NET Core 8, EF Core 9) are past their end of support, and 7.0 no longer targets it: move such an app to `net10.0` first. See [docs/quickstart.md](docs/quickstart.md) for an end-to-end first project.
 
 ---
 

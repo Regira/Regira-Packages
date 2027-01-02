@@ -13,7 +13,7 @@ public class RazorTemplateParser(RazorTemplateParser.Options? options = null) : 
     public class Options
     {
         /// <summary>Ignored: every template is cached by its text, so a parser renders the template it is given.</summary>
-        [Obsolete("Ignored: every template is cached by its text, so a parser renders the template it is given.")]
+        [Obsolete("Ignored: every template is cached by its text, so a parser renders the template it is given. Will be removed in v7.")]
         public string? TemplateKey { get; set; }
     }
 

@@ -88,8 +88,8 @@ segment or query value.
 XDocument Convert(UblDocumentInput input);
 ```
 
-Produces a UBL 2.1 `Invoice` document, or a `CreditNote` for an invoice whose `InvoiceType` is `CreditNote`. `IUblDocumentValidator` and `IUblDocumentManager` are `[Obsolete]`: no package
-implements them, so validate with a Peppol validator of your own choice.
+Produces a UBL 2.1 `Invoice` document, or a `CreditNote` for an invoice whose `InvoiceType` is `CreditNote`. `IUblDocumentValidator` and `IUblDocumentManager` are `[Obsolete]` and removed in v7: no
+package implements them, so validate with a Peppol validator of your own choice.
 
 ```csharp
 IInvoice invoice = new Invoice

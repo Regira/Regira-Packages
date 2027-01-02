@@ -93,7 +93,7 @@ All four backends read and write the untyped sheet the same way:
 
 ## Configuration
 
-All four implementations accept an `Options` object with a `DateFormat`: the Excel number format of the `DateTime` cells they write. The cells stay dates. MiniExcel's is `[Obsolete]` and ignored.
+All four implementations accept an `Options` object with a `DateFormat`: the Excel number format of the `DateTime` cells they write. The cells stay dates. MiniExcel's is `[Obsolete]`, ignored and removed in v7.
 
 | Backend | Type | Default | Applied to |
 |---------|------|---------|------------|

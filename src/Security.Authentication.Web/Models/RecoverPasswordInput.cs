@@ -15,7 +15,7 @@ public record RecoverPasswordInput
     [Required, MaxLength(AccountInputLimits.Url)]
     public string SiteUrl { get; set; } = null!;
     /// <summary>Ignored: the subject names <see cref="AccountEmailOptions.SiteName"/>, which the application sets.</summary>
-    [Obsolete("Ignored: the reset mail's subject names AccountEmailOptions.SiteName, which the application sets.")]
+    [Obsolete("Ignored: the reset mail's subject names AccountEmailOptions.SiteName, which the application sets. Will be removed in v7.")]
     [MaxLength(AccountInputLimits.UserName)]
     public string? SiteName { get; set; }
 }

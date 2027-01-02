@@ -9,6 +9,6 @@ public interface IEntityAttachmentInput<TKey, TObjectId, TAttachmentId>
     TAttachmentId AttachmentId { get; set; }
 
     string? NewFileName { get; set; }
-    [Obsolete("Ignored: an attachment's content type follows its file name, so a client cannot choose the type its file is served as.")]
+    [Obsolete("Ignored: an attachment's content type follows its file name, so a client cannot choose the type its file is served as. Will be removed in v7.")]
     string? NewContentType { get; set; }
 }
