@@ -139,7 +139,9 @@ public class PdfManager(PlaywrightPdfConfig config) : IHtmlToPdfService
     private async Task<IMemoryFile> Render(IBrowser browser, HtmlInput template)
     {
         var page = await browser.NewPageAsync(new BrowserNewPageOptions { JavaScriptEnabled = _config.EnableJavaScript });
-        page.SetDefaultTimeout((float)_config.Timeout.TotalMilliseconds);
+        // no limit of Playwright's own (30 seconds) on a step of the page or a request it makes: the render's Timeout is the
+        // limit, and may be infinite
+        page.Context.SetDefaultTimeout(0);
         // set once the page navigates itself to an address that is refused: the render ends there, since a page whose
         // navigation was stopped may never finish loading, and would otherwise run into the timeout
         var refused = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);

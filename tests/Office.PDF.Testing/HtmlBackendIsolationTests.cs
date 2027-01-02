@@ -129,6 +129,14 @@ public class HtmlBackendIsolationTests
     }
 
     [TestCaseSource(nameof(Chromium))]
+    public async Task An_Infinite_Timeout_Renders_The_Page_And_What_It_Loads(Func<Settings, IHtmlToPdfService> backend)
+    {
+        var text = await Render(backend(new Settings(AllowRequest: uri => uri.Port == _server.Port, Timeout: Timeout.InfiniteTimeSpan)), Page);
+
+        Assert.That(text, Does.Contain("BODY").And.Contain("CSS-LOADED"));
+    }
+
+    [TestCaseSource(nameof(Chromium))]
     public async Task A_Render_That_Does_Not_End_Is_Stopped_At_The_Timeout(Func<Settings, IHtmlToPdfService> backend)
     {
         var started = DateTime.UtcNow;
