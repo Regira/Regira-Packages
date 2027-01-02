@@ -21,7 +21,7 @@ public class PuppeteerTests() : HtmlToPdfTestsBase(new PdfManager(), "Puppeteer"
         try
         {
             using var stop = new CancellationTokenSource();
-            var launching = PdfManager.Launch(new LaunchOptions { ExecutablePath = browser, Timeout = 0 }, stop.Token);
+            var launching = PdfManager.Launch(new LaunchOptions { ExecutablePath = browser }, stop.Token);
             await Task.Delay(500);
             Assert.That(launching.IsCompleted, Is.False, "the launch ended before the stop");
 
@@ -32,6 +32,32 @@ public class PuppeteerTests() : HtmlToPdfTestsBase(new PdfManager(), "Puppeteer"
         finally
         {
             File.Delete(browser);
+        }
+    }
+
+    // such a browser would otherwise fail the start after 30 seconds: the render opens a page of its own
+    [Test]
+    public async Task A_Browser_Without_A_First_Page_Starts()
+    {
+        var options = new LaunchOptions { Headless = true, Args = ["--no-startup-window"] };
+
+        await using var browser = await PdfManager.Launch(options, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(25));
+
+        Assert.That(await browser.NewPageAsync(), Is.Not.Null);
+    }
+
+    [Test]
+    public async Task No_Limit_Of_PuppeteerSharp_Ends_A_Render_Before_Its_Timeout()
+    {
+        var options = new LaunchOptions { Headless = true };
+
+        await using var browser = await PdfManager.Launch(options, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(options.Timeout, Is.Zero, "the start");
+            Assert.That(options.ProtocolTimeout, Is.Zero, "a command, such as the print");
+            Assert.That(browser.DefaultWaitForTimeout, Is.Zero, "a new page");
         }
     }
 
