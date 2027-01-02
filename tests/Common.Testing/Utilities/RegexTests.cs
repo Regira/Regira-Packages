@@ -53,6 +53,24 @@ Vivamus tempus enim lacinia nisi molestie vulputate. Praesent 1:2:3:4:5:6:7:8 tu
         Assert.That(RegexUtility.IsValidEmail(input), Is.True);
     }
 
+    // The check has no time limit, so no input may make it backtrack
+    [TestCase("", "@", "\nx")]
+    [TestCase("", "a", "")]
+    [TestCase("", "a!", "@example.com")]
+    [TestCase("", "a.", "@example.com")]
+    [TestCase("\"", "\\\"", "")]
+    [TestCase("a@", "a", "!")]
+    [TestCase("a@", "a.", "!")]
+    [TestCase("a@", "ü.", "")]
+    public void IsValidEmail_Answers_A_Long_Invalid_Input_At_Once(string start, string repeated, string end)
+    {
+        var input = start + string.Concat(Enumerable.Repeat(repeated, 50_000)) + end;
+        var check = Task.Run(() => RegexUtility.IsValidEmail(input));
+
+        Assert.That(check.Wait(TimeSpan.FromSeconds(10)), Is.True, "IsValidEmail backtracks on a long input");
+        Assert.That(check.Result, Is.False);
+    }
+
     [TestCase("http://regira.com", true)]
     [TestCase("https://regira.com", true)]
     [TestCase("http://www.regira.com", true)]
