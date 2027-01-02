@@ -73,8 +73,9 @@ public static class DrawingTestHelpExtensions
         => service.GetType().Assembly.GetName().Name!.Split('.').Last();
     internal static string GetInputDir(this IImageService service)
         => Path.Combine(service.GetAssetsDir(), "Input", service.GetLibName());
+    // one folder per fixture: fixtures run concurrently, and two of them can run the same test
     internal static string GetOutputDir(this IImageService service)
-        => Path.Combine(service.GetAssetsDir(), "Output", service.GetLibName());
+        => Path.Combine(service.GetAssetsDir(), "Output", service.GetLibName(), TestContext.CurrentContext.Test.ClassName!.Split('.').Last());
 
     internal static async Task<IImageFile> ReadImage(this IImageService service, string filename)
     {
