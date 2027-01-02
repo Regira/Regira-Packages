@@ -115,8 +115,12 @@ public class ReplaceAttachmentFileHandler<TEntity, TDto>(IServiceProvider servic
             return null;
         }
 
-        // read again for the answer, with the processors; the row just saved when it is gone by now
-        var savedItem = await service.FetchLink(request.Id, token) ?? item;
+        // read again for the answer, with the processors; gone by now: none, as the row saved may hold what a processor hides
+        var savedItem = await service.FetchLink(request.Id, token);
+        if (savedItem == null)
+        {
+            return null;
+        }
         return new SaveResult<TDto> { Item = mapper.Map<TDto>(savedItem), Affected = affected, IsNew = false };
     }
 }

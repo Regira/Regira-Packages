@@ -17,7 +17,9 @@ using Regira.Entities.EFcore.Attachments;
 using Regira.Entities.EFcore.QueryBuilders.GlobalFilterBuilders;
 using Regira.Entities.Mapping.Abstractions;
 using Regira.Entities.Mapping.Models;
+using Regira.Entities.Models;
 using Regira.Entities.Models.Abstractions;
+using Regira.Entities.Processing.Abstractions;
 using Regira.Entities.QueryBuilders.Abstractions;
 using Regira.Entities.Services.Abstractions;
 using Regira.Entities.Web.Attachments.Abstractions;
@@ -151,6 +153,57 @@ public class SharedAttachmentControllerTests : IClassFixture<ContosoApiFactory>,
 
         Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound], new[] { shared.StatusCode, file.StatusCode, meta.StatusCode });
         Assert.Equal((before.Path, "kept.txt"), (Row(link.AttachmentId).Path, Row(link.AttachmentId).FileName));
+    }
+
+    // The answer is the row read again with the processors. Gone by then, there is none: the row just saved holds what a
+    // processor hides.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_Replace_Whose_Row_Is_Gone_Before_The_Answer_Is_Not_Found(bool shared)
+    {
+        var vanishing = new Vanishing();
+        using var client = Client<AllowingFilesController>(services =>
+        {
+            services.AddSingleton(vanishing);
+            services.AddGlobalFilterQueryBuilder<VanishingAttachments>();
+            services.AddGlobalFilterQueryBuilder<VanishingLinks>();
+        });
+        var link = await Upload(client, _visible, "first.txt", "first");
+
+        // the row to write back and the stored original are read, the answer is not
+        vanishing.AfterReads(2);
+        var put = await client.PutAsync(shared ? $"/attachments/{link.AttachmentId}" : $"/courses/{_visible.Id}/files/{link.Id}", File("second.txt", "second"));
+        vanishing.AfterReads(null);
+
+        Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
+        // written all the same
+        Assert.Equal("second", await client.GetStringAsync($"/courses/files/{link.Id}"));
+    }
+
+    /// <summary>Changes a stored column for display.</summary>
+    private sealed class FileNameMask : IEntityProcessor<Attachment, EntityIncludes>
+    {
+        public Task Process(IList<Attachment> items, EntityIncludes? includes, CancellationToken token = default)
+        {
+            foreach (var item in items)
+            {
+                item.FileName = "masked.txt";
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task A_Put_Answers_With_The_Processed_Row_And_Stores_None_Of_It()
+    {
+        using var client = Client<AllowingFilesController>(services => services.AddTransient<IEntityProcessor<Attachment, EntityIncludes>, FileNameMask>());
+        var link = await Upload(client, _visible, "first.txt", "first");
+
+        var put = await client.PutAsync($"/attachments/{link.AttachmentId}", File("second.txt", "second"));
+
+        Assert.Equal("masked.txt", (await put.Content.ReadFromJsonAsync<SaveResult<AttachmentDto>>())!.Item.FileName);
+        Assert.Equal("second.txt", Row(link.AttachmentId).FileName);
     }
 
     // --- what PUT writes, whatever the check -------------------------------------------------------------------------

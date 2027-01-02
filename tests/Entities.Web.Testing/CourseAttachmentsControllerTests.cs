@@ -8,8 +8,10 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using Regira.Entities.Attachments.Abstractions;
 using Regira.Entities.Attachments.Models;
 using Regira.Entities.DependencyInjection.Validators;
+using Regira.Entities.EFcore.Attachments;
 using Regira.Entities.Mapping.Models;
 using Regira.Entities.Mediator.Abstractions;
 using Regira.Entities.Mediator.Handlers;
@@ -1082,6 +1084,51 @@ public abstract class CourseAttachmentsTests<TFactory> : IClassFixture<TFactory>
         Assert.Equal(Path.GetDirectoryName(before.Attachment!.Path), Path.GetDirectoryName(after.Attachment!.Path));
         Assert.Equal("second", await client.GetStringAsync($"/courses/files/{uploaded.Id}"));
         Assert.Contains("***", await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>Changes a stored column of the attachment itself for display.</summary>
+    public sealed class FileNameMask : IEntityProcessor<Attachment, EntityIncludes>
+    {
+        public Task Process(IList<Attachment> items, EntityIncludes? includes, CancellationToken token = default)
+        {
+            foreach (var item in items)
+            {
+                item.FileName = "masked.txt";
+            }
+            return Task.CompletedTask;
+        }
+    }
+    /// <summary>The same, derived from the library's own processor.</summary>
+    public sealed class DerivedFileNameMask(IAttachmentFileService<Attachment, int> fileService) : AttachmentProcessor(fileService)
+    {
+        public override async Task Process(IList<Attachment> items, EntityIncludes? includes, CancellationToken token = default)
+        {
+            await base.Process(items, includes, token);
+            await new FileNameMask().Process(items, includes, token);
+        }
+    }
+
+    // New bytes save the link's attachment as it was read, so an app's processor of the attachment must not run on that read.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task New_Bytes_Do_Not_Save_What_A_Processor_Of_The_Attachment_Changed(bool derived)
+    {
+        using var app = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddTransient(typeof(IEntityProcessor<Attachment, EntityIncludes>), derived ? typeof(DerivedFileNameMask) : typeof(FileNameMask))));
+        using var client = app.CreateClient();
+
+        var courseId = 8;
+        var name = $"stored-{Guid.NewGuid():N}.txt";
+        var content = new MultipartFormDataContent { { new StringContent("first"), "file", name } };
+        var uploaded = (await (await client.PostAsync($"/courses/{courseId}/files", content)).Content.ReadFromJsonAsync<SaveResult<CourseAttachmentDto>>())!.Item;
+        var update = new CourseAttachmentInputDto { Id = uploaded.Id, ObjectId = courseId, AttachmentId = uploaded.AttachmentId, NewBytes = "second"u8.ToArray() };
+
+        (await client.PutAsJsonAsync($"/courses/{courseId}/attachments/{uploaded.Id}", update)).EnsureSuccessStatusCode();
+
+        var stored = await _factory.CreateDbContext().Set<Attachment>().AsNoTracking().SingleAsync(x => x.Id == uploaded.AttachmentId);
+        Assert.Equal(name, stored.FileName);
+        Assert.Equal("second".Length, stored.Length);
     }
 
     // A new attachment added through the owner's save reaches the validators typed by its name, as an upload does.

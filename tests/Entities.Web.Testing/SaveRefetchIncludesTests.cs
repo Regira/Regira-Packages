@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
@@ -67,6 +68,9 @@ public class RefetchOrder : IEntity<int>, IArchivable
     public RefetchCustomer? Customer { get; set; }
     public ICollection<RefetchOrderLine>? Lines { get; set; }
     public ICollection<RefetchOrderEvent>? Events { get; set; }
+    /// <summary>Filled by a processor and synced by a prepper, where a test registers them: <c>null</c> is "not sent".</summary>
+    [NotMapped]
+    public List<int>? EventIds { get; set; }
 }
 public record RefetchOrderSearchObject : SearchObject;
 public enum RefetchOrderSortBy { Default }
@@ -82,6 +86,7 @@ public class RefetchOrderInput
     public bool IsArchived { get; set; }
     public int? CustomerId { get; set; }
     public ICollection<RefetchOrderLine>? Lines { get; set; }
+    public List<int>? EventIds { get; set; }
 }
 
 public class RefetchContext(DbContextOptions<RefetchContext> options) : DbContext(options)
@@ -370,6 +375,62 @@ public class SaveRefetchIncludesTests
 
         Assert.Equal("***", item.Region);
         Assert.Equal("north", (await host.Stored("saved")).Region);
+    }
+
+    /// <summary>Removes the events whose id is not sent, and none when the ids are left out.</summary>
+    private sealed class EventIdsPrepper(RefetchContext db) : EntityPrepperBase<RefetchOrder>
+    {
+        public override async Task Prepare(RefetchOrder modified, RefetchOrder? original, CancellationToken token = default)
+        {
+            if (modified.EventIds is { } ids)
+            {
+                db.RemoveRange(await db.Set<RefetchOrderEvent>().Where(x => x.OrderId == modified.Id && !ids.Contains(x.Id)).ToListAsync(token));
+            }
+        }
+    }
+
+    // the merge base has no value of a processor: nullable and uninitialized, such a member reads as "not sent"
+    [Theory]
+    [InlineData(Controller)]
+    [InlineData(Mapped)]
+    public async Task A_Patch_Without_A_Member_A_Processor_Fills_Leaves_Its_Rows_Alone(string surface)
+    {
+        await using var host = await Host.CreateAsync(e =>
+        {
+            e.AddPrepper<EventIdsPrepper>();
+            e.Process((IList<RefetchOrder> items, RefetchOrderIncludes? _) =>
+            {
+                foreach (var item in items)
+                {
+                    item.EventIds = item.Events?.Select(x => x.Id).ToList();
+                }
+                return Task.CompletedTask;
+            });
+        }, surface);
+        var stored = await host.Stored("live");
+
+        var untouched = await Item(await Save(host, surface, "PATCH", stored));
+        var synced = await Item(await host.Send(HttpMethod.Patch, $"/{surface}/{stored.Id}", new { eventIds = untouched.EventIds!.Take(1) }));
+
+        Assert.Equal(2, untouched.EventIds!.Count);
+        Assert.Equal(untouched.EventIds.Take(1), synced.EventIds!);
+    }
+
+    // no processor runs on the answer, so it shows what is stored
+    [Theory]
+    [InlineData(Controller)]
+    [InlineData(Mapped)]
+    public async Task A_Patch_That_Does_Not_Read_Again_Answers_With_The_Stored_Value(string surface)
+    {
+        await using var host = await Host.CreateAsync(e =>
+        {
+            MaskRegion(e);
+            e.SetReadBehavior(RefetchAfterSave.Never);
+        }, surface);
+
+        var item = await Item(await Save(host, surface, "PATCH", await host.Stored("live")));
+
+        Assert.Equal("north", item.Region);
     }
 
     /// <summary><c>[ServerOwned]</c> restores no JSON column, so an app copies the whole object back from the original.</summary>
