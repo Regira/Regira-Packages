@@ -47,7 +47,8 @@ public class PatchHandler<TEntity, TKey, TDto, TInputDto>(IServiceProvider servi
         // applies — and so does every EF query filter the app configured itself, on both target frameworks
         // (see QueryExtensions.FilterArchivable).
         // the row asked for, never another, and none for a default id: a lookup that answers another row (the id filter not registered) throws
-        var existing = await service.FetchRow(request.Id, ArchivedFilter.Included, token);
+        // without processors: what one changed for display would be merged, and saved
+        var existing = await WriteReads.Read(() => service.FetchRow(request.Id, ArchivedFilter.Included, token));
         if (existing == null)
         {
             return null;

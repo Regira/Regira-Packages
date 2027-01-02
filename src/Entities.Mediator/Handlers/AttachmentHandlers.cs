@@ -60,7 +60,7 @@ public class UpdateAttachmentHandler<TEntity, TDto, TInputDto>(IServiceProvider 
         item.ObjectId = request.ObjectId;
 
         var service = Services.GetRequiredEntityService<IEntityService<TEntity, int>>();
-        var original = await service.FetchLink(request.Id, token);
+        var original = await WriteReads.Read(() => service.FetchLink(request.Id, token));
         if (original == null)
         {
             return null;
@@ -94,7 +94,8 @@ public class ReplaceAttachmentFileHandler<TEntity, TDto>(IServiceProvider servic
         var service = Services.GetRequiredEntityService<IEntityService<TEntity, int>>();
         var mapper = Services.GetMapper();
 
-        var item = await service.FetchLink(request.Id, token);
+        // the row written back, so without the processors of the link: their values are not the stored ones
+        var item = await WriteReads.Read(() => service.FetchLink(request.Id, token));
         if (item == null)
         {
             return null;
@@ -113,7 +114,13 @@ public class ReplaceAttachmentFileHandler<TEntity, TDto>(IServiceProvider servic
             return null;
         }
 
-        return new SaveResult<TDto> { Item = mapper.Map<TDto>(item), Affected = affected, IsNew = false };
+        // read again for the answer, with the processors; gone by now: none, as the row saved may hold what a processor hides
+        var savedItem = await service.FetchLink(request.Id, token);
+        if (savedItem == null)
+        {
+            return null;
+        }
+        return new SaveResult<TDto> { Item = mapper.Map<TDto>(savedItem), Affected = affected, IsNew = false };
     }
 }
 
