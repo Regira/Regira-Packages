@@ -101,11 +101,13 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
             // Dispose the browser (and page) before returning: PdfStreamAsync buffers the whole PDF
             // into a self-contained MemoryStream, so it stays readable once the browser is gone.
             // Without this, every call leaks a chrome.exe process tree that keeps chrome.dll locked.
-            await using var browser = await PuppeteerSharp.Puppeteer.LaunchAsync(new LaunchOptions
+            await using var browser = await Launch(new LaunchOptions
             {
                 Headless = true,
+                // no limit of PuppeteerSharp's own (30 seconds): the render's Timeout covers the start, and stops it too
+                Timeout = 0,
                 Args = gate.BrowserArguments(commandLine: true)
-            });
+            }, stop);
             await using var closing = stop.Register(() => _ = browser.CloseAsync());
             stop.ThrowIfCancellationRequested();
             await Render(browser, template, outcome);
@@ -114,6 +116,33 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
         {
             // the launch failed, or closing failed after the outcome was set (then this changes nothing)
             outcome.TrySetException(ex);
+        }
+    }
+
+    // starts the browser; a stop that comes before it has started kills its process, since there is no browser to close yet
+    internal static async Task<IBrowser> Launch(LaunchOptions options, CancellationToken stop)
+    {
+        var launcher = new Launcher();
+        // the process runs by the time this returns its task, so a stop always finds it
+        var launching = launcher.LaunchAsync(options);
+        await using (stop.Register(() => _ = Kill(launcher)))
+        {
+            return await launching;
+        }
+    }
+
+    private static async Task Kill(Launcher launcher)
+    {
+        try
+        {
+            if (launcher.Process is { } process)
+            {
+                await process.KillAsync();
+            }
+        }
+        catch (Exception)
+        {
+            // the process has ended by itself
         }
     }
 

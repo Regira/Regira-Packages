@@ -32,8 +32,7 @@ public static class ChromiumWarmUp
             }
             catch (Exception) when (attempt < Attempts)
             {
-                // PuppeteerSharp stops a launch after 30 seconds of its own, whatever the backend's Timeout; the next
-                // start finds the browser's files already read
+                // a start that failed or took too long is tried again: the next one finds the browser's files already read
             }
         }
     }
