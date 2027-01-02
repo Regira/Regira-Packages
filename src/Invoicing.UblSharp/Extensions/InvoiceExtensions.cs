@@ -171,7 +171,7 @@ internal static class InvoiceExtensions
         };
     }
 
-    /// <exception cref="ArgumentException">The line's <c>VatCategoryCode</c> is not one Peppol accepts, or does not go with its rate or its <c>VatExemptionReason</c></exception>
+    /// <exception cref="ArgumentException">The line's <c>VatCategoryCode</c> is not one the converter writes, or does not go with its rate or its <c>VatExemptionReason</c></exception>
     public static TaxCategoryCode GetTaxCategoryCode(InvoiceLine line, int index)
     {
         var code = NullIfBlank(line.VatCategoryCode)?.Trim().ToUpperInvariant();
@@ -191,6 +191,12 @@ internal static class InvoiceExtensions
             throw Refuse($"VAT category S needs a VatPercentage above 0, not {rate}: set the category that says why no VAT is charged.");
         }
 
+        // BR-IG-05, BR-IP-05
+        if (line.VatPercentage < 0 && category is (TaxCategoryCode.CanaryIslands or TaxCategoryCode.CeutaAndMelilla))
+        {
+            throw Refuse($"VAT category {code} needs a VatPercentage of 0 or more, not {rate}.");
+        }
+
         var hasReason = NullIfBlank(line.VatExemptionReason) != null;
         if (NeedsExemptionReason(category) != hasReason)
         {
@@ -204,7 +210,8 @@ internal static class InvoiceExtensions
             => new($"Invoice line {index + 1}: {message}", nameof(line));
     }
 
-    // H and AA are in the enum, but not in the list Peppol accepts (BR-CL-17, BR-CL-18): both are S there
+    // H and AA are in the enum, but not in the list Peppol accepts (BR-CL-17, BR-CL-18): both are S there.
+    // That list also has B, Italian split payment, which the converter does not write
     static TaxCategoryCode? ParseTaxCategoryCode(string code) => Enum.GetValues(typeof(TaxCategoryCode)).Cast<TaxCategoryCode?>()
         .Where(value => value is not (TaxCategoryCode.HigherRate or TaxCategoryCode.LowerRate))
         .FirstOrDefault(value => PeppolUtility.GetPeppolCodeValue(value!.Value) == code);
