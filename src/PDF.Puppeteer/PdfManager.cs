@@ -104,6 +104,7 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
             await using var browser = await PuppeteerSharp.Puppeteer.LaunchAsync(new LaunchOptions
             {
                 Headless = true,
+                Timeout = LaunchTimeout(_config.Timeout),
                 Args = gate.BrowserArguments(commandLine: true)
             });
             await using var closing = stop.Register(() => _ = browser.CloseAsync());
@@ -116,6 +117,14 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
             outcome.TrySetException(ex);
         }
     }
+
+    // PuppeteerSharp's own limit on the browser's start, 30 seconds unless set, in milliseconds. Later than the render's
+    // limit, so a start that takes too long ends as the render's TimeoutException, and not off, so a browser that never
+    // starts is still killed.
+    internal static int LaunchTimeout(TimeSpan renderTimeout) =>
+        renderTimeout < TimeSpan.Zero
+            ? 0 // no limit, as System.Threading.Timeout.InfiniteTimeSpan asks
+            : (int)Math.Min(int.MaxValue, renderTimeout.TotalMilliseconds + 5000);
 
     private async Task Render(IBrowser browser, HtmlInput template, TaskCompletionSource<IMemoryFile> outcome)
     {
