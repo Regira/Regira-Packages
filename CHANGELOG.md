@@ -9,6 +9,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 
 ## Unreleased
 
+- `Regira.Common` 6.7.3 — `RegexUtility.IsValidEmail` no longer refuses a valid address on a busy machine. It answered `false` when its check ran out of time, so `MailAddress` (`Regira.Office`) threw `EmailFormatException` for a correct address.
 - `Regira.Security.Authentication.Web` 6.8.0 — `MapAccountEndpoints<TUser>()` and `MapUserEndpoints<TUser>(createPolicy)` map the routes of the account, password and users controllers as minimal-API endpoints, for an app without controllers. They run the controllers' own actions, so the requests, the actions' answers, the lockout and the input limits are the same, and the endpoints of a signed-in user require one without a global requirement. Options: a rate-limiting policy, `RevealsLockout` and `Exclude(…)`. Unlike the users controller, which lets any signed-in user create accounts until `CanCreateUser()` is overridden, `MapUserEndpoints` requires the authorization policy that may.
 - `Regira.Entities.DependencyInjection` 6.7.3 — `ConfigureValidation(v => v.AllowIgnoredSearch<TEntity>())` silences the startup warning that `?q=` is ignored, for an entity that means it. Every other entity still warns, and the warning names the option.
 - `Regira.Entities` 6.7.3 — the guide shows `AllowIgnoredSearch<TEntity>()`, and names the mapped form of the account controllers for an app without controllers.
@@ -24,6 +25,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Media` 6.7.3 — the guide says what every image operation does with a file that is not an image.
 - `Regira.Drawing.SkiaSharp` 6.7.3 — reading an image from a stream leaves the stream open, and one that can seek returns to the position it was read from, so the file `Parse(stream)` returns can be resized and one stream can serve several operations. Both threw `ObjectDisposedException`. `Parse` copies a stream that cannot seek into memory, so its result can be used too. An app that counted on the backend to close its stream disposes it itself.
 - `Regira.Media` 6.7.3 — the guide says who disposes a stream passed to an image operation, and how long the parsed file needs it.
+- `Regira.Media` 6.7.3 — adding two `ImagePoint`s adds both coordinates; `+` subtracted the second `Y`. Code that made up for it, for example with a negated `Y`, drops that.
 - `Regira.Office.PDF.Spire` 6.7.3 — `PdfPrinter` prints on the paper of `PageSize` and in landscape for `PageOrientation.Landscape`, where it ignored both and used the printer's default paper. `PageSize` is A4 unless set, so an app that prints on another default paper, such as Letter, sets the size it wants, or gets A4 where the printer has it.
 - `Regira.Office` 6.7.3 — the guide says what `PageSize` and `PageOrientation` do per printing backend, and what happens on a printer without the size.
 
