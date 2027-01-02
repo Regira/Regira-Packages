@@ -37,6 +37,13 @@ public class HtmlBackendIsolationTests
     private RecordingServer _server = null!;
     private string _file = null!;
 
+    [OneTimeSetUp]
+    public async Task WarmUp()
+    {
+        await ChromiumWarmUp.Puppeteer();
+        await ChromiumWarmUp.Playwright();
+    }
+
     [SetUp]
     public void SetUp()
     {
