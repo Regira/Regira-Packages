@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using Regira.Entities.DependencyInjection.Mapping;
 using Regira.Entities.DependencyInjection.Validation;
 using Regira.Entities.Web.Endpoints;
@@ -52,4 +51,3 @@ internal sealed class EntityEndpointDtoShapeSource(EntityEndpointRegistry regist
         => registry.Entities.Select(m => m.Attachments).OfType<MappedAttachments>()
             .Select(a => new EntityMappingRegistration(a.AttachmentType, a.DtoType, a.InputDtoType));
 }
-#endif

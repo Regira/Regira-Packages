@@ -17,15 +17,10 @@ public class DeleteHandler<TEntity, TKey, TDto>(IServiceProvider services)
 
     public virtual async Task<DeleteResult<TDto>?> Handle(DeleteCommand<TEntity, TKey, TDto> request, CancellationToken token = default)
     {
-        // a default id is none: the list skips its id filter, and would load every row in scope
-        if (EqualityComparer<TKey>.Default.Equals(request.Id, default))
-        {
-            return null;
-        }
         var service = Services.GetRequiredEntityService<IEntityService<TEntity, TKey>>();
         // Archived-inclusive widens nothing but the archived flag — the lookup is the regular filtered query, so
         // tenant/owner row security (global filters and the app's own EF query filters) still constrains it
-        // the row asked for, never another: a lookup that answers another row (the id filter not registered) throws
+        // the row asked for, never another, and none for a default id: a lookup that answers another row (the id filter not registered) throws
         // with processors, as this row is the answer too: a value one hides stays hidden. The delete stores none of it, and
         // the rules judge a row the write service reads for itself
         var item = await service.FetchRow(request.Id, ArchivedFilter.Included, token);

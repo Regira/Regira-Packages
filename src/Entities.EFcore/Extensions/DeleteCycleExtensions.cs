@@ -258,8 +258,7 @@ public static class DeleteCycleExtensions
             ?? throw new InvalidOperationException($"{entityType.DisplayName()} is not mapped to a table, so a delete cycle through it cannot be broken.");
         var schema = entityType.GetSchema();
         var table = StoreObjectIdentifier.Table(tableName, schema);
-        var key = entry.Metadata.FindPrimaryKey()
-            ?? throw new InvalidOperationException($"{entry.Metadata.DisplayName()} has no primary key, so a delete cycle through it cannot be broken.");
+        var key = entry.Metadata.FindPrimaryKey()!;
 
         var helper = dbContext.GetService<ISqlGenerationHelper>();
         string Column(IProperty property) => helper.DelimitIdentifier(property.GetColumnName(table)

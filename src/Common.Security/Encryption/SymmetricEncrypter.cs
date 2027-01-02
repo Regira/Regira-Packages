@@ -54,11 +54,6 @@ public class SymmetricEncrypter : IEncrypter
         }
 
         using var crypto = Aes.Create();
-        if (crypto.LegalBlockSizes.Any() && crypto.LegalKeySizes.Any())
-        {
-            crypto.BlockSize = crypto.LegalBlockSizes[0].MaxSize;
-            crypto.KeySize = crypto.LegalKeySizes[0].MaxSize;
-        }
         crypto.Key = key;
         crypto.IV = vector;
         using var encryptor = crypto.CreateEncryptor(crypto.Key, crypto.IV);
@@ -87,11 +82,6 @@ public class SymmetricEncrypter : IEncrypter
         }
 
         using var crypto = Aes.Create();
-        if (crypto.LegalBlockSizes.Any() && crypto.LegalKeySizes.Any())
-        {
-            crypto.BlockSize = crypto.LegalBlockSizes[0].MaxSize;
-            crypto.KeySize = crypto.LegalKeySizes[0].MaxSize;
-        }
         crypto.Key = key;
         crypto.IV = vector;
         using var decryptor = crypto.CreateDecryptor(crypto.Key, crypto.IV);

@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,7 +13,7 @@ namespace Regira.Entities.Web.Validation;
 /// surface returns every column of the entity and of what it includes, and a write sets every column a client sends. A warning, never an error: an app that means
 /// it silences it with <see cref="EntityValidationOptions.AllowEntityAsDto"/>. Registered with the controller checks.
 /// </summary>
-internal sealed class EntityAsDtoValidator(ApplicationPartManager? partManager = null, EntityEndpointRegistry? registry = null) : IEntityRegistrationValidator
+internal sealed class EntityAsDtoValidator(EntityEndpointRegistry registry, ApplicationPartManager? partManager = null) : IEntityRegistrationValidator
 {
     public IEnumerable<EntityValidationIssue> Validate(EntityValidationContext context)
     {
@@ -37,7 +36,7 @@ internal sealed class EntityAsDtoValidator(ApplicationPartManager? partManager =
                 }
             }
         }
-        foreach (var mapped in (registry?.Entities ?? []).OrderBy(m => m.EntityType.Name, StringComparer.Ordinal))
+        foreach (var mapped in registry.Entities.OrderBy(m => m.EntityType.Name, StringComparer.Ordinal))
         {
             if (Describe(mapped.EntityType, mapped.DtoType, mapped.InputDtoType) is { } exposure)
             {
@@ -78,4 +77,3 @@ internal sealed class EntityAsDtoValidator(ApplicationPartManager? partManager =
             : entityType.IsAssignableFrom(dtoType) ? $"{side} {dtoType.Name} derives from the entity"
             : null;
 }
-#endif

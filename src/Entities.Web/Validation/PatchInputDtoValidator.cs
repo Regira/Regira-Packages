@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
@@ -18,7 +17,7 @@ namespace Regira.Entities.Web.Validation;
 /// (the <c>toInput</c> of <c>UseMapping</c>) is left out, and so is a collection of objects: a related collection that is
 /// <c>null</c> reads as "not sent", and its rows stay. Only the entity's own members are compared: the merge is one level deep.
 /// </summary>
-internal sealed class PatchInputDtoValidator(ApplicationPartManager? partManager = null, EntityEndpointRegistry? registry = null) : IEntityRegistrationValidator
+internal sealed class PatchInputDtoValidator(EntityEndpointRegistry registry, ApplicationPartManager? partManager = null) : IEntityRegistrationValidator
 {
     public IEnumerable<EntityValidationIssue> Validate(EntityValidationContext context)
     {
@@ -57,7 +56,7 @@ internal sealed class PatchInputDtoValidator(ApplicationPartManager? partManager
                 }
             }
         }
-        foreach (var entity in registry?.Entities ?? [])
+        foreach (var entity in registry.Entities)
         {
             if (entity.ServesPatch)
             {
@@ -93,4 +92,3 @@ internal sealed class PatchInputDtoValidator(ApplicationPartManager? partManager
         => property.SetMethod?.IsPublic == true
            || type.GetConstructors().Any(c => c.GetParameters().Any(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase)));
 }
-#endif

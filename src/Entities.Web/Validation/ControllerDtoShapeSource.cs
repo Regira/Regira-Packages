@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Regira.Entities.DependencyInjection.Mapping;
@@ -74,4 +73,3 @@ internal sealed class ControllerDtoShapeSource(ApplicationPartManager? partManag
         return null;
     }
 }
-#endif

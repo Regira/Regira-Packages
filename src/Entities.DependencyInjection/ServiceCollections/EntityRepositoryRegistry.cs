@@ -44,12 +44,12 @@ public class EntityRepositoryRegistry
         {
             throw new ArgumentException($"{repositoryType.Name} is not an open generic type. Pass it unbound, e.g. typeof(AppRepository<,>), or give a single entity its repository with e.HasRepository<T>().", nameof(repositoryType));
         }
-        if (repositoryType.IsAbstract || repositoryType.IsInterface)
+        if (repositoryType.IsAbstract)
         {
             throw new ArgumentException($"{repositoryType.Name} is abstract and cannot be constructed.", nameof(repositoryType));
         }
         var arity = repositoryType.GetGenericArguments().Length;
-        if (arity is < 1 or > 5)
+        if (arity > 5)
         {
             throw new ArgumentException($"{repositoryType.Name} has {arity} type parameters; a repository type has 1 to 5, matching the EntityRepository shape it replaces.", nameof(repositoryType));
         }

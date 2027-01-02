@@ -51,13 +51,6 @@ internal static class NamedFileResponse
         response.Headers["Access-Control-Expose-Headers"] = "Content-Disposition";
         // the file is served as its stored type: a browser must not guess another from its bytes
         response.Headers["X-Content-Type-Options"] = "nosniff";
-        // Belt-and-braces: GetStream() already hands back a rewound stream. A file result sends
-        // Content-Length = stream.Length but copies from the current position, so were that ever not the
-        // case the body would be truncated (or empty) with a correct Content-Length.
-        if (stream.CanSeek)
-        {
-            stream.Position = 0;
-        }
         contentType = !string.IsNullOrWhiteSpace(file.ContentType)
             ? file.ContentType
             : ContentTypeUtility.GetContentType(file.FileName);

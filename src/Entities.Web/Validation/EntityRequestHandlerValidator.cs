@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Regira.Entities.DependencyInjection.Validation;
@@ -153,4 +152,3 @@ internal static class EntityRequestTypes
         typeof(DeleteCommand<,,>).MakeGenericType(entity, key, dto)
     ];
 }
-#endif

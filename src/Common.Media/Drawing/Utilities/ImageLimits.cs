@@ -25,11 +25,11 @@ public static class ImageLimits
     /// <exception cref="ArgumentOutOfRangeException">A value that is not positive</exception>
     public static long MaxPixels
     {
-        get => Interlocked.Read(ref _maxPixels);
+        get => _maxPixels;
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
-            Interlocked.Exchange(ref _maxPixels, value);
+            _maxPixels = value;
         }
     }
     private static long _maxPixels = DefaultMaxPixels;
@@ -42,12 +42,7 @@ public static class ImageLimits
     /// Tesseract or PaddleOCR, and barcode reading with Spire. The Skia and GDI+ decoders read the size themselves.
     /// Set it once at startup.
     /// </summary>
-    public static bool AllowUnsizedImages
-    {
-        get => Volatile.Read(ref _allowUnsizedImages);
-        set => Volatile.Write(ref _allowUnsizedImages, value);
-    }
-    private static bool _allowUnsizedImages;
+    public static bool AllowUnsizedImages { get; set; }
 
     /// <summary>Whether an image of this width and height stays within <see cref="MaxPixels"/>.</summary>
     public static bool IsWithinLimit(long width, long height)

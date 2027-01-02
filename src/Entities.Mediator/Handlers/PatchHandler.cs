@@ -40,18 +40,13 @@ public class PatchHandler<TEntity, TKey, TDto, TInputDto>(IServiceProvider servi
             };
         }
 
-        // a default id is none: the list skips its id filter, and the first row in scope would take the patch
-        if (EqualityComparer<TKey>.Default.Equals(request.Id, default))
-        {
-            return null;
-        }
         var service = Services.GetRequiredEntityService<IEntityService<TEntity, TKey>>();
         // List instead of Details to avoid loading related entities (Details fetches max includes).
         // Archived-inclusive: patching an archived row (e.g. to restore it) must reach it. The lookup runs
         // through the regular query pipeline, so every other global filter (tenant/owner row security) still
         // applies — and so does every EF query filter the app configured itself, on both target frameworks
         // (see QueryExtensions.FilterArchivable).
-        // the row asked for, never another: a lookup that answers another row (the id filter not registered) throws
+        // the row asked for, never another, and none for a default id: a lookup that answers another row (the id filter not registered) throws
         // without processors: what one changed for display would be merged, and saved
         var existing = await WriteReads.Read(() => service.FetchRow(request.Id, ArchivedFilter.Included, token));
         if (existing == null)

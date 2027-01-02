@@ -101,7 +101,7 @@ new TreeList<T>(IEnumerable<TreeNode<T>> collection, TreeOptions? options = null
 | `void Fill(IEnumerable<T> values, Func<T, T> getParent)` | Populates the tree from a flat list using a single-parent selector per item. Items whose `getParent` returns `null` become roots. Throws `InvalidChildException<T>` when values remain that no root can reach. |
 | `void Fill(IEnumerable<T> values, Func<T, IEnumerable<T>> getParents)` | Populates using a multi-parent selector. **Lesser performance** — prefer the children-selector overload when possible. Throws `InvalidChildException<T>` when values remain that no root can reach. |
 | `void Fill(IEnumerable<T> rootValues, Func<ITreeNode<T>, IEnumerable<T>> getChildren)` | Populates by starting from known roots and traversing children top-down. **Best performance** — use this when you can enumerate children for each node. Clears the list before filling. |
-| `new void RemoveAt(int index)` | Removes the node at `index`, its parent link, and all descendants. |
+| `new void RemoveAt(int index)` | Removes the node at `index`, its parent link, and all descendants. Throws `ArgumentOutOfRangeException` when there is no node at `index`. |
 | `new bool Remove(TreeNode<T> item)` | Removes a specific node (and descendants). Returns `true` when found. |
 | `int Remove(T value)` | Removes all nodes whose `Value` equals `value`. Returns the count removed. |
 | `int RemoveAll(IEnumerable<TreeNode<T>> items)` | Removes all nodes in the collection. Returns count removed. |
