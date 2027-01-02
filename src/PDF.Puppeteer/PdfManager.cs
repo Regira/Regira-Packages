@@ -91,21 +91,19 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
         }
     }
 
-    // sets the outcome as soon as the render has one, then closes the page and the browser
+    // sets the outcome as soon as the render has one, then closes the browser
     private async Task LaunchAndRender(HtmlInput template, TaskCompletionSource<IMemoryFile> outcome, CancellationToken stop)
     {
         try
         {
             // every connection the browser makes goes through the gate, which admits only what AllowRequest allows
             await using var gate = ChromiumNetworkGate.Start(_config.AllowRequest);
-            // Dispose the browser (and page) before returning: PdfStreamAsync buffers the whole PDF
+            // Dispose the browser (and its page) before returning: PdfStreamAsync buffers the whole PDF
             // into a self-contained MemoryStream, so it stays readable once the browser is gone.
             // Without this, every call leaks a chrome.exe process tree that keeps chrome.dll locked.
             await using var browser = await Launch(new LaunchOptions
             {
                 Headless = true,
-                // no limit of PuppeteerSharp's own (30 seconds): the render's Timeout covers the start, and stops it too
-                Timeout = 0,
                 Args = gate.BrowserArguments(commandLine: true)
             }, stop);
             await using var closing = stop.Register(() => _ = browser.CloseAsync());
@@ -122,12 +120,20 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
     // starts the browser; a stop that comes before it has started kills its process, since there is no browser to close yet
     internal static async Task<IBrowser> Launch(LaunchOptions options, CancellationToken stop)
     {
+        // the render's Timeout is the limit, so PuppeteerSharp's own are off: 30 seconds for the start, 30 for the
+        // browser's first page (the render opens its own), 3 minutes for a command such as the print
+        options.Timeout = 0;
+        options.WaitForInitialPage = false;
+        options.ProtocolTimeout = 0;
         var launcher = new Launcher();
         // the process runs by the time this returns its task, so a stop always finds it
         var launching = launcher.LaunchAsync(options);
         await using (stop.Register(() => _ = Kill(launcher)))
         {
-            return await launching;
+            var browser = await launching;
+            // 30 seconds as well, for a new page to appear
+            browser.DefaultWaitForTimeout = 0;
+            return browser;
         }
     }
 
@@ -148,7 +154,8 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
 
     private async Task Render(IBrowser browser, HtmlInput template, TaskCompletionSource<IMemoryFile> outcome)
     {
-        await using var page = await browser.NewPageAsync();
+        // not closed by itself: a browser that hangs would never answer that, while closing the browser kills it then
+        var page = await browser.NewPageAsync();
         try
         {
             outcome.TrySetResult(await Render(page, template));
@@ -221,7 +228,7 @@ public class PdfManager(PuppeteerPdfConfig config) : IHtmlToPdfService
         var printing = Print(page, template);
         if (await Task.WhenAny(printing, refused.Task) != printing)
         {
-            // the page is disposed on the way out, which ends the print still running
+            // the browser is closed on the way out, which ends the print still running
             _ = printing.ContinueWith(t =>
             {
                 if (t.IsCompletedSuccessfully)
