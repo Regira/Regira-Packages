@@ -7,14 +7,12 @@ public static class FileUtility
 {
     //https://stackoverflow.com/questions/3825390/effective-way-to-find-any-files-encoding#19283954
     /// <summary>
-    /// Reads the first 4 bytes (bom) to analyze for the Encoding<br />
+    /// Reads the first bytes (bom) to analyze for the Encoding<br />
     /// Possible encodings:<br />
     /// <list type="bullet">
-    ///     <item>UTF7</item>
     ///     <item>UTF8</item>
     ///     <item>Unicode</item>
     ///     <item>BigEndianUnicode</item>
-    ///     <item>UTF32</item>
     ///     <item>ASCII</item>
     /// </list>
     /// </summary>
@@ -24,26 +22,9 @@ public static class FileUtility
     {
         if (bytes.Length >= 2)
         {
-            // Read the BOM
-            var bom = bytes.Take(4).ToArray();
-
-            if (bytes.Length >= 3)
-            {
-                // Analyze the BOM
-#pragma warning disable SYSLIB0001
-                if (bom[0] == 0x2b && bom[1] == 0x2f && bom[2] == 0x76) return Encoding.UTF7;
-#pragma warning restore SYSLIB0001
-                if (bom[0] == 0xef && bom[1] == 0xbb && bom[2] == 0xbf) return Encoding.UTF8;
-            }
-
-            if (bom[0] == 0xff && bom[1] == 0xfe) return Encoding.Unicode; //UTF-16LE
-            if (bom[0] == 0xfe && bom[1] == 0xff) return Encoding.BigEndianUnicode; //UTF-16BE
-
-
-            if (bytes.Length >= 4)
-            {
-                if (bom[0] == 0 && bom[1] == 0 && bom[2] == 0xfe && bom[3] == 0xff) return Encoding.UTF32;
-            }
+            if (bytes.Length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf) return Encoding.UTF8;
+            if (bytes[0] == 0xff && bytes[1] == 0xfe) return Encoding.Unicode; //UTF-16LE
+            if (bytes[0] == 0xfe && bytes[1] == 0xff) return Encoding.BigEndianUnicode; //UTF-16BE
         }
 
         return Encoding.Default;

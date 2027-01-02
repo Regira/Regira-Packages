@@ -21,6 +21,10 @@ public class OrderInput
     public DateOnly OrderDate { get; set; }
     public DateOnly ExpiryDate { get; set; }
     public string? PaymentReference { get; set; }
+    /// <summary>
+    /// The number of the invoice a credit note credits. Billit refuses one it does not hold.
+    /// </summary>
+    public string? AboutInvoiceNumber { get; set; }
 
     public FileInput? OrderPDF { get; set; }
     public List<FileInput>? Attachments { get; set; }

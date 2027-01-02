@@ -54,7 +54,7 @@ public static class EntitySaveHelper
         }
 
         // the row asked for, never another: a lookup that answers another row (the id filter not registered) throws
-        var persisted = await service.FetchRow(item.Id, ArchivedFilter.Included, token);
+        var persisted = await WriteReads.Read(() => service.FetchRow(item.Id, ArchivedFilter.Included, token));
         if (persisted == null)
         {
             return false;

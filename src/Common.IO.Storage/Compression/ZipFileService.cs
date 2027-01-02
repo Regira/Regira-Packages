@@ -51,18 +51,11 @@ public class ZipFileService(ZipFileCommunicator communicator) : IFileService, ID
     // that size is held to the limits before the first open
     private Stream Open(ZipArchiveEntry entry)
     {
-        if (_opened.Add(entry))
+        if (!_opened.Contains(entry))
         {
             var (length, compressedLength) = ZipUtility.DeclaredLengths(entry);
-            try
-            {
-                _budget.ReserveDeclared(length, compressedLength);
-            }
-            catch
-            {
-                _opened.Remove(entry);
-                throw;
-            }
+            _budget.ReserveDeclared(length, compressedLength);
+            _opened.Add(entry);
         }
         return entry.Open();
     }
@@ -78,11 +71,7 @@ public class ZipFileService(ZipFileCommunicator communicator) : IFileService, ID
     }
     public async Task<byte[]?> GetBytes(string identifier)
     {
-#if NETCOREAPP3_1_OR_GREATER
         await using var stream = await GetStream(identifier);
-#else
-        using var stream = await GetStream(identifier);
-#endif
         return stream.GetBytes();
     }
     public Task<StoredFileInfo?> GetInfo(string identifier)

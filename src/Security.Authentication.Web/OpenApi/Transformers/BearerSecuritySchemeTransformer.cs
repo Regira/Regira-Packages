@@ -1,11 +1,7 @@
 ﻿#if NET9_0_OR_GREATER
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.OpenApi;
-#if NET10_0_OR_GREATER
 using Microsoft.OpenApi;
-#else
-using Microsoft.OpenApi.Models;
-#endif
 
 namespace Regira.Security.Authentication.Web.OpenApi.Transformers;
 
@@ -26,11 +22,7 @@ public class BearerSecuritySchemeTransformer(IAuthenticationSchemeProvider authe
                 BearerFormat = "Json Web Token"
             };
             document.Components ??= new OpenApiComponents();
-#if NET10_0_OR_GREATER
             document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
-#else
-            document.Components.SecuritySchemes ??= new Dictionary<string, OpenApiSecurityScheme>();
-#endif
             document.Components.SecuritySchemes.TryAdd("Bearer", scheme);
         }
     }

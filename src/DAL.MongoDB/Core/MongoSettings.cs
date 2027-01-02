@@ -61,18 +61,18 @@ public class MongoSettings(
     public static MongoSettings FromConnectionString(string connectionString)
     {
         var mongoUrl = MongoUrl.Create(connectionString);
-        var servers = mongoUrl.Servers?.ToList() ?? [];
-        var server = servers.FirstOrDefault();
+        var servers = mongoUrl.Servers.ToList();
+        var server = servers[0];
         var useSrv = connectionString.StartsWith("mongodb+srv://", StringComparison.OrdinalIgnoreCase);
 
         // an SRV URI names a single DNS seed and no port; a replica set names every member, each with its own port
         var host = useSrv || servers.Count <= 1
-            ? server?.Host
+            ? server.Host
             : string.Join(",", servers.Select(x => $"{BracketIPv6(x.Host)}:{x.Port}"));
 
         var settings = new MongoSettings(host, mongoUrl.DatabaseName)
         {
-            Port = server != null ? server.Port.ToString() : MongoDefaults.Port,
+            Port = server.Port.ToString(),
             Username = mongoUrl.Username,
             Password = mongoUrl.Password,
             AuthenticationDatabase = mongoUrl.AuthenticationSource,

@@ -15,5 +15,9 @@ public class Invoice : IInvoice
     public InvoiceParty Supplier { get; set; } = new();
     public InvoiceParty Customer { get; set; } = new();
     public ICollection<InvoiceLine> InvoiceLines { get; set; } = [];
+    /// <summary>
+    /// The earlier invoices this document refers to, such as the one a credit note credits
+    /// </summary>
+    public ICollection<InvoiceReference>? PrecedingInvoices { get; set; }
     public ICollection<BinaryFileItem>? Attachments { get; set; }
 }

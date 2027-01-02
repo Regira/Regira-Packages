@@ -1,11 +1,7 @@
 #if NET9_0_OR_GREATER
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.OpenApi;
-#if NET10_0_OR_GREATER
 using Microsoft.OpenApi;
-#else
-using Microsoft.OpenApi.Models;
-#endif
 using Regira.Security.Authentication.Core.Abstraction;
 using Regira.Security.Authentication.Core.Models;
 
@@ -40,11 +36,7 @@ public class AuthenticationSchemeDocumentTransformer(IAuthenticationSchemeProvid
         }
 
         document.Components ??= new OpenApiComponents();
-#if NET10_0_OR_GREATER
         document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
-#else
-        document.Components.SecuritySchemes ??= new Dictionary<string, OpenApiSecurityScheme>();
-#endif
 
         foreach (var descriptor in applicable)
         {

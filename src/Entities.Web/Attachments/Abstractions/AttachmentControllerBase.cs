@@ -144,7 +144,8 @@ public abstract class AttachmentControllerBase(IEntityService<Attachment, int> s
     [HttpPut("{id}")]
     public virtual async Task<ActionResult<SaveResult<AttachmentDto>>> Save([FromRoute] int id, IFormFile file)
     {
-        var item = await FetchRow(id);
+        // the row written back, so as it is stored
+        var item = await WriteReads.Read(() => FetchRow(id));
         if (item == null || !await CanAccess(item, AttachmentAccess.Replace))
         {
             return NotFound();
@@ -157,7 +158,13 @@ public abstract class AttachmentControllerBase(IEntityService<Attachment, int> s
         {
             return NotFound();
         }
-        var savedModel = mapper.Map<AttachmentDto>(item);
+        // read again for the answer, with the processors; gone by now: not found, as the row saved may hold what a processor hides
+        var savedItem = await FetchRow(id);
+        if (savedItem == null)
+        {
+            return NotFound();
+        }
+        var savedModel = mapper.Map<AttachmentDto>(savedItem);
         return this.SaveResult(savedModel, affected, false);
     }
 

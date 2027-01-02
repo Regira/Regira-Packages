@@ -88,7 +88,8 @@ public class EntityWriteService<TContext, TEntity, TKey>(
         // every IGlobalFilteredQueryBuilder (tenant/owner row security) still runs, and so does every EF
         // query filter the app configured itself (on net10.0 only the named archived filter is ignored;
         // on net8.0 no query filter is ignored at all). See QueryExtensions.FilterArchivable.
-        var original = await readService.Details(item.Id, ArchivedFilter.Included, token);
+        // Without processors: [ServerOwned] restores from this row, so a value one changed for display would be stored.
+        var original = await WriteReads.Read(() => readService.Details(item.Id, ArchivedFilter.Included, token));
         // the stored key: a string key the database matched without regard to case (ABC for abc) writes the stored row as it is keyed
         if (original != null)
         {
@@ -192,7 +193,7 @@ public class EntityWriteService<TContext, TEntity, TKey>(
     public virtual async Task Remove(TEntity item, CancellationToken token = default)
     {
         // a delete rule judges the row as stored: the caller may pass no more than its key, as Remove(new Order { Id = id }) does
-        var stored = CanBeRefused(item) ? await readService.Details(item.Id, ArchivedFilter.Included, token) : null;
+        var stored = CanBeRefused(item) ? await WriteReads.Read(() => readService.Details(item.Id, ArchivedFilter.Included, token)) : null;
         await ValidateItem(stored ?? item, null, EntityWriteOperation.Remove, token);
         await RemoveItem(item, token);
     }

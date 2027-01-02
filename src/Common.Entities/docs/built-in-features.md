@@ -454,7 +454,8 @@ services.UseEntities<AppDbContext>(o =>
   - `WhenProcessorsRegistered`: the same when the entity has a processor, otherwise as `Never`
   - `Never`: the saved input, mapped to the DTO. Generated keys and computed columns are there; references,
     collections that were not sent, values a database trigger writes and values a processor fills in are not. An
-    after-mapper still runs
+    after-mapper still runs. A column the client did not send (`[ServerOwned]`, or any on a `PATCH`) shows its stored
+    value, also one a processor masks in other answers
 - **`SetReadBehavior(...)`** — the per-entity override; when registered it fully replaces the global
   options for that entity.
 - **`SetReadBehavior(refetchAfterSave, includes)`** — on a registration with its own includes enum, the re-read
@@ -462,8 +463,13 @@ services.UseEntities<AppDbContext>(o =>
   - The row is read through the service's `List` with includes, so an override of `Details` does not run for it. Fill
     `[NotMapped]` data it adds in a processor, and hide a stored value as described below, or leave the includes out
   - `0` re-reads the row without flagged includes; combined with `Never` the call throws an `ArgumentException`
-- A processor must not change a stored column. Processors also run on the rows a write reads (the merge base of a
-  `PATCH`, the stored row `[ServerOwned]` restores from), so the changed value would be saved over the stored one.
+- A processor runs for answers only. The rows a write reads for itself (the original that preppers and validators get and
+  `[ServerOwned]` restores from, the merge base of a `PATCH`, the row a delete rule judges) are as stored, so a
+  `[NotMapped]` member a processor fills is empty there. The answer of a `DELETE` is processed, and that of a save unless
+  `Never` applies.
+- A processor must not change a stored column: a client that sends back what it read would save the changed value over the
+  stored one. That includes a member inside a JSON column, as the whole object is written: put a display value beside that
+  object, not in it.
 - To hide a stored value, leave the column out of every DTO. To show a mask, give it a `[NotMapped]` getter of its own on
   the entity (`public string? IbanMask => Iban == null ? null : "****";`) and that member on the DTO: it is mapped wherever
   the entity is, nested in another entity's response too. An after-mapper that blanks the column runs for the root only,

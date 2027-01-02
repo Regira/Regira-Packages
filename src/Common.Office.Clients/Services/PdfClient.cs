@@ -103,6 +103,6 @@ public class PdfClient(HttpClient client) : OfficeClientBase(client),
         if (input.Size?.Width > 0) parts.Add($"Width={input.Size.Value.Width}");
         if (input.Size?.Height > 0) parts.Add($"Height={input.Size.Value.Height}");
         parts.Add($"Format={input.Format}");
-        return parts.Count == 0 ? ToImagesPath : $"{ToImagesPath}?{string.Join("&", parts)}";
+        return $"{ToImagesPath}?{string.Join("&", parts)}";
     }
 }

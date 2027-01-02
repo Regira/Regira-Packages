@@ -86,10 +86,6 @@ internal static class Converter
                     //Extension = x?.Value.ExtendedAddress.FirstOrDefault(),// deprecated
                     //PostBox = x?.Value.PostOfficeBox.FirstOrDefault(),// deprecated
                 };
-                if (!string.IsNullOrWhiteSpace(x?.Parameters.Label))
-                {
-                    address.Label = x?.Parameters.Label;
-                }
                 if (x?.Parameters.PropertyClass.HasValue ?? false)
                 {
                     var types = ConvertUtility

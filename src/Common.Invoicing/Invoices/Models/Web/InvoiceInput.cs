@@ -14,5 +14,9 @@ public class InvoiceInput
     public InvoicePartyInput Supplier { get; set; } = null!;
     public InvoicePartyInput Customer { get; set; } = null!;
     public ICollection<InvoiceLineInput> InvoiceLines { get; set; } = null!;
+    /// <summary>
+    /// The earlier invoices this document refers to, such as the one a credit note credits
+    /// </summary>
+    public ICollection<InvoiceReferenceInput>? PrecedingInvoices { get; set; }
     public ICollection<BinaryFileInput>? Attachments { get; set; }
 }
