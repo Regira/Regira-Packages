@@ -11,37 +11,16 @@ internal sealed class EntityEndpointRegistry
     private readonly List<MappedEntity> _entities = [];
     private readonly HashSet<Type> _namedDownloads = [];
 
-    public IReadOnlyList<MappedEntity> Entities
-    {
-        get
-        {
-            lock (_entities)
-            {
-                return [.. _entities];
-            }
-        }
-    }
+    public IReadOnlyList<MappedEntity> Entities => _entities;
 
-    public void Add(MappedEntity entity)
-    {
-        lock (_entities)
-        {
-            _entities.Add(entity);
-        }
-    }
+    public void Add(MappedEntity entity) => _entities.Add(entity);
 
     /// <summary>
     /// <c>true</c> the first time an attachment link's downloads are mapped. Endpoint names are global, so a link mapped
     /// twice — its owner under a second prefix of <c>MapEntityEndpoints()</c> — has only its first downloads named,
     /// and the attachment <c>Uri</c> links to those.
     /// </summary>
-    public bool ClaimDownloadNames(Type attachmentType)
-    {
-        lock (_namedDownloads)
-        {
-            return _namedDownloads.Add(attachmentType);
-        }
-    }
+    public bool ClaimDownloadNames(Type attachmentType) => _namedDownloads.Add(attachmentType);
 }
 
 /// <summary>

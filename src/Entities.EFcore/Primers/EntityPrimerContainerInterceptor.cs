@@ -1,6 +1,4 @@
-﻿#if NETCOREAPP3_1_OR_GREATER
-
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,5 +49,3 @@ public class EntityPrimerContainerInterceptor(IServiceProvider serviceProvider, 
         return PrimerPass.Run(context, primers, null, logger, cancellationToken);
     }
 }
-
-#endif

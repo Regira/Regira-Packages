@@ -25,7 +25,7 @@ public static class EntityListOptionsExtensions
         if (requested is > 0) size = requested;                                       // explicit positive page size
         else if (requested is null && defaultPageSize is > 0) size = defaultPageSize; // omitted → configured default
         else size = maxPageSize;                                                      // explicit <= 0 (opt-out), or omitted with no default → the max
-        if (maxPageSize is > 0 && size > maxPageSize) size = maxPageSize;             // never exceed the max
+        if (size > maxPageSize) size = maxPageSize;                                   // never exceed the max
         return pagingInfo is null ? new PagingInfo { PageSize = size } : pagingInfo with { PageSize = size };
     }
 }

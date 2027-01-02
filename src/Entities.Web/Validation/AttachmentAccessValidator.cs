@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,4 +41,3 @@ internal sealed class AttachmentAccessValidator(ApplicationPartManager? partMana
             "See attachments → The shared attachment routes.");
     }
 }
-#endif

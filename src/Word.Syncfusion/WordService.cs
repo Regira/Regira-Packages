@@ -270,7 +270,7 @@ public class WordService : IWordService
         var doc = new WordDocument();
 
         using var stream = template?.GetStream();
-        if (stream == null || stream == Stream.Null)
+        if (stream == null)
         {
             doc.EnsureMinimal();
             return doc;

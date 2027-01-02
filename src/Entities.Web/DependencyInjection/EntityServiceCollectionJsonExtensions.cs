@@ -1,5 +1,4 @@
-﻿#if NETCOREAPP3_1_OR_GREATER
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Regira.Entities.Web.Validation;
 using System.Text.Json;
@@ -83,4 +82,3 @@ public static class EntityServiceCollectionJsonExtensions
         options.TypeInfoResolver = resolver.WithAddedModifier(UtcDateTimeJsonModifier.Apply);
     }
 }
-#endif

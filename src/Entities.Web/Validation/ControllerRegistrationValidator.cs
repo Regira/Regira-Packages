@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Regira.Entities.Attachments;
@@ -81,8 +80,7 @@ public sealed class ControllerRegistrationValidator(ApplicationPartManager? part
             {
                 continue;
             }
-            var definition = type.GetGenericTypeDefinition();
-            if (definition == typeof(EntityAttachmentControllerBase<>) || definition == typeof(EntityAttachmentControllerBase<,,>))
+            if (type.GetGenericTypeDefinition() == typeof(EntityAttachmentControllerBase<,,>))
             {
                 yield return type.GetGenericArguments()[0];
                 yield break;
@@ -144,4 +142,3 @@ public sealed class ControllerRegistrationValidator(ApplicationPartManager? part
         }
     }
 }
-#endif

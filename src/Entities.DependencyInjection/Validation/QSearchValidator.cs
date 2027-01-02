@@ -99,11 +99,6 @@ internal sealed class QSearchValidator : IEntityRegistrationValidator
     private static bool ChangesWithQ<TEntity, TKey, TSearchObject>(IServiceProvider provider)
         where TSearchObject : ISearchObject<TKey>
     {
-        if (typeof(TSearchObject).IsAbstract || (!typeof(TSearchObject).IsValueType && typeof(TSearchObject).GetConstructor(Type.EmptyTypes) == null))
-        {
-            return true;
-        }
-
         var filters = provider.GetServices<IFilteredQueryBuilder<TEntity, TKey, TSearchObject>>().ToArray();
         if (filters.Any(f => IsRegiras(f.GetType())))
         {

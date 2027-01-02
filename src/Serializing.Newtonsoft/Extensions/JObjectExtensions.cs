@@ -12,12 +12,7 @@ public static class JObjectExtensions
             return null;
         }
 
-        var result = @object.ToObject<Dictionary<string, object?>>();
-
-        if (result == null)
-        {
-            return null;
-        }
+        var result = @object.ToObject<Dictionary<string, object?>>()!;
 
         var jObjectKeys = (from r in result
             let key = r.Key

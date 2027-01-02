@@ -24,7 +24,7 @@ public class TreeList<T> : List<TreeNode<T>>
 
     public TreeList(TreeOptions? options = null)
     {
-        Options ??= options ?? new TreeOptions();
+        Options = options ?? new TreeOptions();
         EnableAutoCheck = Options.EnableAutoCheck;
         ThrowOnError = Options.ThrowOnError;
     }
@@ -119,11 +119,7 @@ public class TreeList<T> : List<TreeNode<T>>
         var rootList = rootValues as IList<T> ?? rootValues.ToList();
         foreach (var root in rootList)
         {
-            var rootNode = AddValue(root);
-            if (rootNode != null)
-            {
-                AddChildren(rootNode, getChildren);
-            }
+            AddChildren(AddValue(root)!, getChildren);
         }
     }
     private void AddChildren(TreeNode<T> node, Func<ITreeNode<T>, IEnumerable<T>> getChildren)
@@ -141,11 +137,6 @@ public class TreeList<T> : List<TreeNode<T>>
 
     public new void RemoveAt(int index)
     {
-        if (index >= Count || index < 0)
-        {
-            throw new Exception("Invalid index");
-        }
-
         var item = this[index];
 
         base.RemoveAt(index);
