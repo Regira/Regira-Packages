@@ -66,4 +66,15 @@ public class DimensionTests
         Assert.That(pos.Bottom, Is.EqualTo(5));
         Assert.That(pos.Right, Is.EqualTo(15));
     }
+
+    [Test]
+    public void ImagePoint_Adds_And_Subtracts_Both_Coordinates()
+    {
+        var a = new ImagePoint(10, 20);
+        var b = new ImagePoint(3, 5);
+
+        Assert.That(a + b, Is.EqualTo(new ImagePoint(13, 25)));
+        Assert.That(a - b, Is.EqualTo(new ImagePoint(7, 15)));
+        Assert.That(a + b - b, Is.EqualTo(a));
+    }
 }

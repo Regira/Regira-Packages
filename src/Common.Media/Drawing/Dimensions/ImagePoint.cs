@@ -14,7 +14,7 @@ public readonly struct ImagePoint(int x, int y) : IEquatable<ImagePoint>
 
     // enable adding/subtracting from points
     public static ImagePoint operator +(ImagePoint c1, ImagePoint c2)
-        => new(c1.X + c2.X, c1.Y - c2.Y);
+        => new(c1.X + c2.X, c1.Y + c2.Y);
     public static ImagePoint operator -(ImagePoint c1, ImagePoint c2)
         => new(c1.X - c2.X, c1.Y - c2.Y);
 
