@@ -26,7 +26,8 @@ Word, Excel and PowerPoint to PDF, and [PDF.SelectPdf](../../src/PDF.SelectPdf/R
   the start of a run. Diff two runs' facts to see what a vendor upgrade or a change moved.
 
 `SpireTests` pins the limits of FreeSpire.PDF's free edition — ten pages to a PDF, three rendered — so an upgrade
-that moves them fails there. `MiniPdfTests` covers the only `IDocumentToPdfService`. `GotenbergTests` adds what only
+that moves them fails there. `SpirePrinterTests` checks the paper `PdfPrinter` picks, through a print preview, so nothing
+is printed; its printing cases skip without the "Microsoft Print to PDF" printer. `MiniPdfTests` covers the only `IDocumentToPdfService`. `GotenbergTests` adds what only
 a server backend meets: HTML without a charset declaration reads as UTF-8, and a refused request surfaces as
 `HttpRequestException` with its status code.
 
