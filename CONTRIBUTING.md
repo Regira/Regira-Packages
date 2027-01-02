@@ -44,6 +44,7 @@ first run and start once per PDF; add `&TestCategory!=Browser` to leave them out
 
 The *Test* workflow builds the solution and runs the tests on Windows for every pull request and every push to `main`.
 It leaves out `Containers`, `MongoDb` and `Network`, so a green check does not replace the full run before a release.
+`Office.PDF.Testing`, the slowest suite, has a job of its own beside the rest. The NuGet packages are cached between runs.
 
 ### Test parallelism
 

@@ -6,6 +6,9 @@ name: Test
 # This is not the full run that gates a release (CONTRIBUTING.md, "Building"): it leaves out the suites that need
 # Docker Linux containers, a MongoDB on localhost, or the network and its credentials. Windows, because part of the
 # tests only runs there. A test whose tool is missing on the runner, such as ffmpeg, skips itself.
+#
+# Two jobs, because Office.PDF.Testing drives a browser one test at a time and takes longer than any other suite:
+# `test` builds the solution and runs every other suite, `test-pdf` builds and runs that project alone.
 
 on:
   push:
@@ -38,13 +41,43 @@ jobs:
             8.0.x
             10.0.x
 
+      # The key covers the package references and not the whole project files, whose <Version> changes with nearly
+      # every commit. Only a run that found no cache at all saves one: a pull request falls back to the newest cache
+      # of `main` and downloads what it lacks, and `main` starts clean on a new key, so old versions do not pile up.
+      # One cache is several GB and a repository has 10 GB by default, so test-pdf goes without.
+      - name: Resolve the package cache key
+        id: packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          hash="$(git grep -hE '<PackageReference|<DotNetPackagesVersion|<TargetFrameworks?>|"version"' -- '*.csproj' 'Directory.Build.*' global.json | sort | git hash-object --stdin)"
+          echo "key=nuget-${RUNNER_OS}-$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the package cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ steps.packages.outputs.key }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('nuget-{0}-', runner.os) || '' }}
+
+      - name: Restore
+        run: dotnet restore Regira-Packages.slnx
+
+      - name: Save the package cache
+        if: ${{ steps.cache.outputs.cache-matched-key == '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ steps.packages.outputs.key }}
+
       - name: Build
-        run: dotnet build Regira-Packages.slnx
+        run: dotnet build Regira-Packages.slnx --no-restore
 
       - name: Test
         run: >-
           dotnet test Regira-Packages.slnx --no-build
-          --filter "TestCategory!=Containers&TestCategory!=MongoDb&TestCategory!=Network"
+          --filter "TestCategory!=Containers&TestCategory!=MongoDb&TestCategory!=Network&FullyQualifiedName!~Office.PDF.Testing."
           --blame-hang-timeout 10m
           --logger trx --results-directory TestResults
 
@@ -53,5 +86,36 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
+          path: TestResults
+          retention-days: 7
+
+  test-pdf:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        run: dotnet build tests/Office.PDF.Testing
+
+      - name: Test
+        run: >-
+          dotnet test tests/Office.PDF.Testing --no-build
+          --filter "TestCategory!=Containers&TestCategory!=MongoDb&TestCategory!=Network"
+          --blame-hang-timeout 10m
+          --logger trx --results-directory TestResults
+
+      - name: Upload the test results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-pdf
           path: TestResults
           retention-days: 7
