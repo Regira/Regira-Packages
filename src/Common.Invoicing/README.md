@@ -158,15 +158,15 @@ InvoiceLine[] lines =
 | `K` | Intra-community supply | Required | Add the delivery date and the deliver-to country (BR-IC-11, BR-IC-12) |
 | `G` | Export outside the EU | Required | |
 | `O` | Not subject to VAT | Required | Remove both parties' `PartyTaxScheme` (BR-O-02); all lines must be `O` (BR-O-12) |
-| `L`, `M` | Canary Islands (IGIC), Ceuta and Melilla (IPSI), at any rate | Refused | |
+| `L`, `M` | Canary Islands (IGIC), Ceuta and Melilla (IPSI), at a rate of 0 or more | Refused | |
 
 A line with VAT is `S`, whatever its rate, and needs no code. `Convert` throws `ArgumentException`, naming the line,
-for any code not listed here, a rate that does not go with the code (`S` needs one above 0, `L` and `M` take any, the
-others 0), a line without the reason its category requires, and a reason with any other category. It also throws when
+for any code not listed here, a rate that does not go with the code (`S` needs one above 0, `L` and `M` 0 or
+more, the others 0), a line without the reason its category requires, and a reason with any other category. It also throws when
 an invoice combines `O` with another category.
 
-`Regira.Invoicing.Billit` does not read the two properties: an invoice created through Billit has the
-rate only.
+`Regira.Invoicing.Billit` does not read the two properties, and Billit writes a 0 % line as `Z` (zero rated) when it
+gets no VAT code of its own. An exempt or reverse-charge line created through Billit therefore has the wrong category.
 
 ### What the converter writes
 

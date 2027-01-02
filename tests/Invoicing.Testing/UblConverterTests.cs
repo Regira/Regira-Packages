@@ -240,7 +240,7 @@ public class UblConverterTests
     [TestCase("L", 7)]
     [TestCase("L", 0)]
     [TestCase("M", 4)]
-    public void The_Spanish_Island_And_City_Taxes_Take_Any_Rate(string code, decimal rate)
+    public void The_Spanish_Island_And_City_Taxes_Take_A_Rate_Or_Zero(string code, decimal rate)
     {
         var line = ZeroLine(50, code);
         line.VatPercentage = rate;
@@ -286,6 +286,9 @@ public class UblConverterTests
     [TestCase("H", 21, null, Description = "a higher rate is S (BR-CL-17)")]
     [TestCase("S", 0, null, Description = "standard rated without a rate")]
     [TestCase("S", -5, null, Description = "standard rated with a negative rate")]
+    [TestCase("L", -5, null, Description = "IGIC with a negative rate (BR-IG-05)")]
+    [TestCase("M", -5, null, Description = "IPSI with a negative rate (BR-IP-05)")]
+    [TestCase("B", 22, null, Description = "Italian split payment, which the converter does not write")]
     [TestCase("Exempt", 0, "Article 44", Description = "a name, not a code")]
     [TestCase("E", 21, "Article 44", Description = "exempt with a rate")]
     [TestCase("AE", 21, "Reverse charge", Description = "reverse charge with a rate")]
@@ -301,7 +304,7 @@ public class UblConverterTests
     [TestCase("Z", 0, "Article 44", Description = "zero rated with a reason")]
     [TestCase("S", 21, "Article 44", Description = "standard rated with a reason")]
     [TestCase(null, 0, "Article 44", Description = "a reason without a category")]
-    public void A_Vat_Category_That_Peppol_Refuses_Throws(string? code, decimal rate, string? reason)
+    public void A_Vat_Category_The_Converter_Cannot_Write_Throws(string? code, decimal rate, string? reason)
     {
         var line = ZeroLine(50, code, reason);
         line.VatPercentage = rate;
