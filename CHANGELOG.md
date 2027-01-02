@@ -32,6 +32,7 @@ and guides ([AGENTS.md](AGENTS.md) § Versioning).
 - `Regira.Common` 6.7.3 — a `DisposableCollection<T>` that is not disposed no longer disposes its items when the garbage collector takes it: the items may still be in use elsewhere. Dispose it, as before, to dispose them.
 - `Regira.Common` 6.7.3 — `DictionaryUtility.Unflatten` says what is wrong when a value with a name follows one with an index in the same collection (`a.0`, then `a.b`): the `FormatException` names the part of the key that is not an index.
 - `Regira.Common` 6.7.3 — `FileUtility.GetEncoding` recognises UTF-8 and UTF-16 by their byte order mark, and no longer UTF-7 and UTF-32: a text that starts with `+/v` was read as UTF-7, and a big-endian UTF-32 file with its bytes in the wrong order. Pass the encoding to read a file in either.
+- ⚠️ `Regira.Office` 6.7.3 — security: with `Regira.Office.PDF.Puppeteer` and `EnableJavaScript` on, WebRTC in the page no longer sends UDP. Chrome ignored the switch that stops it, so a script could send STUN requests to any IP address, whatever `AllowRequest` said. Playwright's default browser was not affected, and neither is a render with script off, the default. An app that renders HTML with scripts through Puppeteer updates `Regira.Office`.
 
 ## 6.7.2 — 2026-12-25
 
