@@ -60,7 +60,8 @@ namespace Regira.Invoicing.Billit.Mapping
             };
         }
 
-        // Billit links a credit note to one invoice, and no other document
+        // Billit links a credit note to one invoice. Its documentation has no link for an invoice, so that throws rather than
+        // leaving the reference out unnoticed
         static string? GetAboutInvoiceNumber(IInvoice item)
         {
             if (item.PrecedingInvoices is not { Count: > 0 } references)
@@ -69,7 +70,7 @@ namespace Regira.Invoicing.Billit.Mapping
             }
             if (item.InvoiceType != InvoiceType.CreditNote || references.Count > 1)
             {
-                throw new ArgumentException("Billit takes one preceding invoice, on a credit note only.", nameof(item));
+                throw new ArgumentException("Only a credit note can name a preceding invoice for Billit, and only one.", nameof(item));
             }
 
             var code = references.First().Code;

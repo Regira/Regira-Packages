@@ -181,14 +181,23 @@ public class UblConverterTests
         creditNote.InvoiceType = Regira.Invoicing.Invoices.Models.Abstractions.InvoiceType.CreditNote;
         creditNote.Description = "Service not delivered";
         creditNote.DueDate = new DateTime(2026, 11, 14);
+        creditNote.RemittanceInfo = "+++090/9337/55493+++";
+        creditNote.Attachments = [new Regira.IO.Models.BinaryFileItem { Bytes = [1, 2, 3], FileName = "CN-001.pdf", ContentType = "application/pdf" }];
         creditNote.PrecedingInvoices = precedingInvoices;
         return creditNote;
     }
 
+    static XDocument ConvertWithTerms(Invoice invoice) => new UblConverter().Convert(new UblDocumentInput
+    {
+        Invoice = invoice,
+        Supplier = invoice.Supplier,
+        PaymentConditions = "Settled with the next invoice"
+    });
+
     [Test]
     public void A_Credit_Note_Is_A_CreditNote_Document()
     {
-        var doc = Convert(CreateCreditNote());
+        var doc = ConvertWithTerms(CreateCreditNote(new InvoiceReference { Code = "INV-001" }));
 
         XNamespace ns = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2";
         Assert.That(doc.Root!.Name, Is.EqualTo(ns + "CreditNote"));
@@ -197,25 +206,29 @@ public class UblConverterTests
         Assert.That(doc.Root.Elements().Select(e => e.Name.LocalName), Is.EqualTo(new[]
         {
             "CustomizationID", "ProfileID", "ID", "IssueDate", "CreditNoteTypeCode", "Note", "DocumentCurrencyCode", "InvoicePeriod",
-            "OrderReference", "AccountingSupplierParty", "AccountingCustomerParty", "PaymentMeans", "TaxTotal", "LegalMonetaryTotal",
-            "CreditNoteLine", "CreditNoteLine"
+            "OrderReference", "BillingReference", "AdditionalDocumentReference", "AccountingSupplierParty", "AccountingCustomerParty",
+            "PaymentMeans", "PaymentTerms", "TaxTotal", "LegalMonetaryTotal", "CreditNoteLine", "CreditNoteLine"
         }));
         Assert.That(doc.Root.Element(Cac + "PaymentMeans")!.Element(Cbc + "PaymentDueDate")!.Value, Is.EqualTo("2026-11-14"));
     }
 
     [Test]
-    public void A_Credit_Note_Has_The_Lines_And_Totals_Of_An_Invoice()
+    public void A_Credit_Note_Has_The_Content_Of_An_Invoice()
     {
-        var creditNote = CreateCreditNote();
-        var credited = Convert(creditNote);
+        var creditNote = CreateCreditNote(new InvoiceReference { Code = "INV-001" });
+        var credited = ConvertWithTerms(creditNote);
         creditNote.InvoiceType = Regira.Invoicing.Invoices.Models.Abstractions.InvoiceType.Invoice;
-        var invoiced = Convert(creditNote);
+        var invoiced = ConvertWithTerms(creditNote);
 
-        // the document type says that it credits, so the signs stay the same
-        foreach (var name in new[] { "TaxTotal", "LegalMonetaryTotal" })
+        // everything but the type code, the due date and the lines is the same, signs included: the document type says that it credits
+        static IEnumerable<string> Shared(XDocument doc)
         {
-            Assert.That(credited.Root!.Element(Cac + name)!.ToString(), Is.EqualTo(invoiced.Root!.Element(Cac + name)!.ToString()));
+            doc.Descendants(Cbc + "PaymentDueDate").Remove();
+            return doc.Root!.Elements()
+                .Where(e => e.Name.LocalName is not ("InvoiceTypeCode" or "CreditNoteTypeCode" or "DueDate" or "InvoiceLine" or "CreditNoteLine"))
+                .Select(e => e.ToString());
         }
+        Assert.That(Shared(credited), Is.EqualTo(Shared(invoiced)));
         Assert.That(Amount(credited.Root!.Element(Cac + "LegalMonetaryTotal")!, "PayableAmount"), Is.EqualTo(108.90m));
         Assert.That(credited.Descendants(Cac + "CreditNoteLine").Select(line => string.Concat(line.Elements())),
             Is.EqualTo(invoiced.Descendants(Cac + "InvoiceLine").Select(line => string.Concat(line.Elements()).Replace("InvoicedQuantity", "CreditedQuantity"))));

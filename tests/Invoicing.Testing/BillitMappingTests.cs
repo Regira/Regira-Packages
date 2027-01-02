@@ -38,8 +38,8 @@ public class BillitMappingTests
     }
 
     [TestCase(InvoiceType.CreditNote, "INV-001", "INV-002", Description = "Billit links one invoice")]
-    [TestCase(InvoiceType.Invoice, "INV-001", Description = "Billit links a credit note only")]
+    [TestCase(InvoiceType.Invoice, "INV-001", Description = "the package links a credit note only")]
     [TestCase(InvoiceType.CreditNote, " ", Description = "no number")]
-    public void A_Reference_Billit_Cannot_Take_Throws(InvoiceType type, params string[] precedingInvoices)
+    public void A_Reference_That_Cannot_Be_Sent_Throws(InvoiceType type, params string[] precedingInvoices)
         => Assert.Throws<ArgumentException>(() => CreateDocument(type, precedingInvoices).ToOrderInput());
 }
