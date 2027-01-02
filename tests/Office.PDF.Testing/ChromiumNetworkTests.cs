@@ -341,16 +341,18 @@ public class ChromiumNetworkTests
 
     // WebRTC gets the time to send: the offer's callbacks run while the load waits for a slow image, where a script that
     // keeps the page busy holds them back until the render is over. The page prints the state its gathering reached, so a
-    // page whose WebRTC never started does not pass
+    // page whose WebRTC never started does not pass, and every candidate it gathered: a UDP candidate means the browser may
+    // send UDP, also where its datagrams never reach the recorder, as on some Windows machines
     [TestCaseSource(nameof(Chromium))]
     public async Task WebRTC_Sends_No_Udp_From_A_Page_That_Stays_Open(Func<HtmlBackendIsolationTests.Settings, IHtmlToPdfService> backend)
     {
         var settings = new HtmlBackendIsolationTests.Settings(EnableJavaScript: true, AllowRequest: uri => uri.Port == _recorder.Port);
         var html = $$"""
-            <p id="state">ICE-none</p><img src="{{_recorder.BaseUrl}}/slow.png">
+            <p id="state">ICE-none</p><p id="candidates"></p><img src="{{_recorder.BaseUrl}}/slow.png">
             <script>
             var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:{{_recorder.UdpPort}}' }] });
             pc.onicegatheringstatechange = function () { document.getElementById('state').textContent = 'ICE-' + pc.iceGatheringState; };
+            pc.onicecandidate = function (e) { if (e.candidate) document.getElementById('candidates').textContent += ' CANDIDATE-' + e.candidate.protocol; };
             pc.createDataChannel('probe');
             pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); });
             </script>
@@ -361,6 +363,7 @@ public class ChromiumNetworkTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(text, Does.Contain("ICE-gathering").Or.Contain("ICE-complete"));
+            Assert.That(text, Does.Not.Contain("CANDIDATE-udp"), "WebRTC gathers no UDP candidate");
             Assert.That(_recorder.Datagrams, Is.Empty, "WebRTC sends no UDP");
         }
     }
