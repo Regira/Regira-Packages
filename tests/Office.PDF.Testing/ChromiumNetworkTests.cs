@@ -109,7 +109,7 @@ public class ChromiumNetworkTests
         {
             Assert.That(text, Does.Contain("BODY"));
             Assert.That(_recorder.Connections, Is.Zero, string.Join(", ", _recorder.Paths));
-            Assert.That(_recorder.Datagrams, Is.Zero);
+            Assert.That(_recorder.Datagrams, Is.Empty, "no UDP is sent");
         }
     }
 
@@ -126,7 +126,7 @@ public class ChromiumNetworkTests
         {
             Assert.That(_recorder.Paths, Is.EqualTo(new[] { "/ok" }));
             Assert.That(_recorder.Connections, Is.EqualTo(1));
-            Assert.That(_recorder.Datagrams, Is.Zero, "a STUN request went out");
+            Assert.That(_recorder.Datagrams, Is.Empty, "WebRTC sends no UDP");
         }
     }
 
@@ -335,7 +335,33 @@ public class ChromiumNetworkTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(_recorder.Paths, Is.SupersetOf(new[] { "/ok", "/by-name", "/ws", "/events", "/popup", "/new-window-form", "/style.css", "/import.css", "/img.png", "/by-name.png", "/redirect", "/secret.png", "/frame" }));
-            Assert.That(_recorder.Datagrams, Is.Zero, "WebRTC sends no UDP");
+            Assert.That(_recorder.Datagrams, Is.Empty, "WebRTC sends no UDP");
+        }
+    }
+
+    // WebRTC gets the time to send: the offer's callbacks run while the load waits for a slow image, where a script that
+    // keeps the page busy holds them back until the render is over. The page prints the state its gathering reached, so a
+    // page whose WebRTC never started does not pass
+    [TestCaseSource(nameof(Chromium))]
+    public async Task WebRTC_Sends_No_Udp_From_A_Page_That_Stays_Open(Func<HtmlBackendIsolationTests.Settings, IHtmlToPdfService> backend)
+    {
+        var settings = new HtmlBackendIsolationTests.Settings(EnableJavaScript: true, AllowRequest: uri => uri.Port == _recorder.Port);
+        var html = $$"""
+            <p id="state">ICE-none</p><img src="{{_recorder.BaseUrl}}/slow.png">
+            <script>
+            var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:{{_recorder.UdpPort}}' }] });
+            pc.onicegatheringstatechange = function () { document.getElementById('state').textContent = 'ICE-' + pc.iceGatheringState; };
+            pc.createDataChannel('probe');
+            pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); });
+            </script>
+            """;
+
+        var text = await Render(backend(settings), html);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(text, Does.Contain("ICE-gathering").Or.Contain("ICE-complete"));
+            Assert.That(_recorder.Datagrams, Is.Empty, "WebRTC sends no UDP");
         }
     }
 
