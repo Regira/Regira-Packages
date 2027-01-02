@@ -15,4 +15,8 @@ public interface IInvoice
     InvoiceParty Customer { get; set; }
     ICollection<InvoiceLine> InvoiceLines { get; set; }
     ICollection<BinaryFileItem>? Attachments { get; set; }
+    /// <summary>
+    /// The earlier invoices this document refers to, such as the one a credit note credits
+    /// </summary>
+    ICollection<InvoiceReference>? PrecedingInvoices => null;
 }

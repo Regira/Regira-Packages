@@ -30,6 +30,7 @@ namespace Regira.Invoicing.Billit.Mapping
                 OrderDate = DateOnly.FromDateTime(item.IssueDate),
                 ExpiryDate = DateOnly.FromDateTime(item.DueDate ?? item.IssueDate.AddDays(30)),
                 PaymentReference = item.RemittanceInfo,
+                AboutInvoiceNumber = GetAboutInvoiceNumber(item),
                 OrderPDF = pdf,
                 Customer = new CustomerInput
                 {
@@ -57,6 +58,25 @@ namespace Regira.Invoicing.Billit.Mapping
                     })
                     .ToList()
             };
+        }
+
+        // Billit links a credit note to one invoice. Its documentation has no link for an invoice, so that throws rather than
+        // leaving the reference out unnoticed
+        static string? GetAboutInvoiceNumber(IInvoice item)
+        {
+            if (item.PrecedingInvoices is not { Count: > 0 } references)
+            {
+                return null;
+            }
+            if (item.InvoiceType != InvoiceType.CreditNote || references.Count > 1)
+            {
+                throw new ArgumentException("Only a credit note can name a preceding invoice for Billit, and only one.", nameof(item));
+            }
+
+            var code = references.First().Code;
+            return !string.IsNullOrWhiteSpace(code)
+                ? code.Trim()
+                : throw new ArgumentException("A preceding invoice needs a Code.", nameof(item));
         }
     }
 }

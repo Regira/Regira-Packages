@@ -8,6 +8,7 @@ using System.Xml.Linq;
 using UblSharp;
 using UblSharp.CommonAggregateComponents;
 using UblSharp.UnqualifiedDataTypes;
+using InvoiceType = Regira.Invoicing.Invoices.Models.Abstractions.InvoiceType;
 using UblInvoiceType = UblSharp.InvoiceType;
 
 namespace Regira.Invoicing.UblSharp.Services;
@@ -16,10 +17,15 @@ public class UblConverter : IUblConverter
 {
     public XDocument Convert(UblDocumentInput input)
     {
-        var doc = CreateDocument(input);
-
         using var ms = new MemoryStream();
-        UblDocument.Save(doc, ms);
+        if (input.Invoice.InvoiceType == InvoiceType.CreditNote)
+        {
+            UblDocument.Save(CreateCreditNote(input), ms);
+        }
+        else
+        {
+            UblDocument.Save(CreateDocument(input), ms);
+        }
         ms.Position = 0;
         var xdoc = XDocument.Load(ms);
 
@@ -111,6 +117,7 @@ public class UblConverter : IUblConverter
             InvoicePeriod = invoicePeriod,
             DocumentCurrencyCode = "EUR",
             OrderReference = new OrderReferenceType { ID = invoice.Code },
+            BillingReference = invoice.PrecedingInvoices?.ToBillingReferenceList(),
             AccountingSupplierParty = supplier,
             AccountingCustomerParty = customer,
             PaymentMeans = paymentMeans,
@@ -122,6 +129,40 @@ public class UblConverter : IUblConverter
             AdditionalDocumentReference = attachments
         };
         return doc;
+    }
+    /// <summary>
+    /// A credit note has the content of an invoice, with the same signs: the document type alone says that it credits.
+    /// </summary>
+    protected internal CreditNoteType CreateCreditNote(UblDocumentInput input)
+    {
+        var invoice = CreateDocument(input);
+        if (input.Invoice.DueDate.HasValue)
+        {
+            // a credit note has no DueDate of its own
+            invoice.PaymentMeans[0].PaymentDueDate = input.Invoice.DueDate;
+        }
+
+        return new CreditNoteType
+        {
+            CustomizationID = invoice.CustomizationID,
+            ProfileID = invoice.ProfileID,
+            ID = invoice.ID,
+            IssueDate = invoice.IssueDate,
+            CreditNoteTypeCode = UblConstants.CREDIT_NOTE_TYPE_CODE,
+            InvoicePeriod = invoice.InvoicePeriod,
+            DocumentCurrencyCode = invoice.DocumentCurrencyCode,
+            OrderReference = invoice.OrderReference,
+            BillingReference = invoice.BillingReference,
+            AccountingSupplierParty = invoice.AccountingSupplierParty,
+            AccountingCustomerParty = invoice.AccountingCustomerParty,
+            PaymentMeans = invoice.PaymentMeans,
+            PaymentTerms = invoice.PaymentTerms,
+            Note = invoice.Note,
+            TaxTotal = invoice.TaxTotal,
+            LegalMonetaryTotal = invoice.LegalMonetaryTotal,
+            CreditNoteLine = invoice.InvoiceLine?.Select(line => line.ToCreditNoteLineType()).ToList(),
+            AdditionalDocumentReference = invoice.AdditionalDocumentReference
+        };
     }
     protected internal decimal GetAmount(ICollection<InvoiceLine>? lines, Func<InvoiceLine, decimal> selector)
     {

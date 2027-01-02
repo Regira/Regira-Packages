@@ -78,7 +78,7 @@ segment or query value.
 XDocument Convert(UblDocumentInput input);
 ```
 
-Produces a UBL 2.1 `Invoice` document.
+Produces a UBL 2.1 `Invoice` document, or a `CreditNote` for an invoice whose `InvoiceType` is `CreditNote`.
 
 ```csharp
 IInvoice invoice = new Invoice
@@ -124,7 +124,9 @@ without it has no seller, which Peppol validation refuses (EN 16931 rule BR-06).
 | `IInvoiceParty.Address` | `PostalAddress`. Peppol requires one with a `CountryCode` for both parties (BR-08 to BR-11). The code is written trimmed and upper-case, and an address without one throws `ArgumentException` |
 | `IInvoiceParty.ContactData` | `Contact/Telephone` and `Contact/ElectronicMail`: the first entry whose `DataType` is `ContactDataTypes.Phone`, and the first with `ContactDataTypes.Email` |
 | `IInvoice.Code` | `ID`, `OrderReference/ID` and each attachment's `ID`. `BuyerReference` (BT-10) is not written: when the buyer gave one, add it to the returned `XDocument` |
-| `IInvoice.IssueDate`, `DueDate` | `IssueDate`, `DueDate` |
+| `IInvoice.IssueDate`, `DueDate` | `IssueDate`, `DueDate`; a credit note has its due date in `PaymentMeans/PaymentDueDate` |
+| `IInvoice.InvoiceType` | The document: `Invoice`, or `CreditNote` with `CreditNoteLine` and `CreditedQuantity` for the lines. See *Credit notes* |
+| `IInvoice.PrecedingInvoices` | One `BillingReference/InvoiceDocumentReference` per invoice, with its `ID` and `IssueDate` |
 | `IInvoiceLine.Title` | `Item/Name` |
 | `IInvoiceLine.Description` | The line `Note` |
 | `IInvoiceLine.Quantity`, `UnitPriceExcl` | `InvoicedQuantity` (unit `NAR`); `Price/PriceAmount` with the price's own decimals; `LineExtensionAmount`, quantity × price rounded to two decimals, half away from zero like every amount in the document. A negative price is written as a negative quantity |
@@ -168,12 +170,42 @@ an invoice combines `O` with another category.
 `Regira.Invoicing.Billit` does not read the two properties, and Billit writes a 0 % line as `Z` (zero rated) when it
 gets no VAT code of its own. An exempt or reverse-charge line created through Billit therefore has the wrong category.
 
+### Credit notes
+
+Set `InvoiceType` to `CreditNote`, and name the invoice it credits in `PrecedingInvoices`:
+
+```csharp
+IInvoice creditNote = new Invoice
+{
+    Code = "CN-001",
+    InvoiceType = InvoiceType.CreditNote,
+    IssueDate = DateTime.Today,
+    PrecedingInvoices = [new InvoiceReference { Code = "INV-001", IssueDate = new DateTime(2026, 10, 15) }],
+    Customer = new InvoiceParty
+    {
+        Code = "BE0987654394",
+        Title = "Transport Co",
+        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0987654394" }],
+        Address = new PartyAddress { Street = "Kaai 12", PostalCode = "2000", City = "Antwerpen", CountryCode = "BE" }
+    },
+    InvoiceLines = [new InvoiceLine { Title = "Brake service", Quantity = 1, UnitPriceExcl = 100, VatPercentage = 21 }]
+};
+```
+
+- **Keep the amounts positive.** The document type says that it credits: a credit of 100 is a line of 100, not -100.
+- **The reference is optional**, and there can be several. Its `IssueDate` is needed only when the invoice number alone is
+  not unique. A reference without a `Code` throws `ArgumentException`.
+- An invoice can refer to preceding invoices too, such as a final bill after a partial one.
+- **Billit** links a credit note to one invoice, as `AboutInvoiceNumber`, without the date. It refuses a number it does not
+  hold, and its documentation says a linked credit note counts as fully paid (payable amount 0). More than one
+  reference, or one on an invoice, throws `ArgumentException`.
+
 ### What the converter writes
 
 Some fields are fixed rather than taken from the invoice:
 
 - Customization ID and Profile ID from `UblConstants`: Peppol BIS Billing 3.0
-- Invoice type code `380`, a commercial invoice, for every document. `IInvoice.InvoiceType` is not read, so the converter writes no credit notes
+- Type code `380` (commercial invoice) for an invoice, `381` for a credit note
 - Currency `EUR`
 - Payment means `1` (not defined), with `RemittanceInfo` as the payment ID
 
