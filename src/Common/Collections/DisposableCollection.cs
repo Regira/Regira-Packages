@@ -15,22 +15,12 @@ public class DisposableCollection<T> : List<T>, IDisposable
     {
     }
 
-
-    private void ReleaseUnmanagedResources()
+    public void Dispose()
     {
         foreach (var item in this)
         {
             item.Dispose();
         }
-    }
-    public void Dispose()
-    {
-        ReleaseUnmanagedResources();
-        GC.SuppressFinalize(this);
-    }
-    ~DisposableCollection()
-    {
-        ReleaseUnmanagedResources();
     }
 }
 

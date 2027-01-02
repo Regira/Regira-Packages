@@ -159,7 +159,7 @@ public class WordService : IWordService
 
             // AppendDocument starts an appended section on a new page whatever the source said, so the section starts
             // are set afterwards: the input's own breaks as it had them, and the joint on a new or an odd page
-            for (var i = 0; i < starts.Count && joint + i < doc.Sections.Count; i++)
+            for (var i = 0; i < starts.Count; i++)
             {
                 doc.Sections[joint + i].PageSetup.SectionStart = i == 0
                     ? MergeJoints.StartsOnOddPage(previousIsPadded, input.Options?.EnforceEvenAmountOfPages == true) ? SectionStart.OddPage : SectionStart.NewPage
@@ -261,7 +261,7 @@ public class WordService : IWordService
     protected internal Document LoadDocument(IMemoryFile? template)
     {
         using var stream = template?.GetStream();
-        if (stream == null || stream == Stream.Null)
+        if (stream == null)
         {
             return NewDocument();
         }
@@ -614,11 +614,6 @@ public class WordService : IWordService
         foreach (var placeholder in doc.FindParagraphs(new Regex(Regex.Escape(docKey))))
         {
             var container = placeholder.ParentNode;
-            if (container == null)
-            {
-                continue;
-            }
-
             Node previous = placeholder;
             foreach (var node in sourceNodes)
             {

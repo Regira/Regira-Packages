@@ -51,7 +51,6 @@ public class ExcelManager(ExcelManager.Options? options = null) : IExcelService
         var headerRow = sheet.GetRow(0);
         var columnCount = rows.Append(headerRow)
             .Select(row => (int?)row?.LastCellNum ?? 0)
-            .DefaultIfEmpty()
             .Max();
         if (columnCount <= 0)
         {

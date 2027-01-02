@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -7,17 +8,20 @@ namespace Office.PDF.Testing.Abstractions;
 
 /// <summary>
 /// A raw listener on 127.0.0.1 that records every TCP connection accepted, whether or not a request follows (a
-/// preconnect sends none), the first line of every request, and every UDP datagram sent to <see cref="UdpPort"/> (a
-/// STUN binding request). It answers a request as <see cref="RecordingServer"/> does. No other host is contacted.
+/// preconnect sends none), the first line of every request, and every UDP datagram sent to <see cref="UdpPort"/>, with
+/// its sender's port and its bytes, so a STUN request can be told from a stray packet. It answers a request as
+/// <see cref="RecordingServer"/> does, and <c>/slow.png</c> after <see cref="SlowAnswer"/>. No other host is contacted.
 /// </summary>
 public sealed class ConnectionRecorder : IDisposable
 {
     private static readonly byte[] Pixel = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+    /// <summary>How long <c>/slow.png</c> waits for its answer: a page that shows it loads no sooner.</summary>
+    public static readonly TimeSpan SlowAnswer = TimeSpan.FromSeconds(3);
     private readonly TcpListener _tcp = new(IPAddress.Loopback, 0);
     private readonly UdpClient _udp;
     private readonly CancellationTokenSource _stop = new();
     private int _connections;
-    private int _datagrams;
+    private readonly ConcurrentQueue<Datagram> _datagrams = new();
 
     public ConnectionRecorder()
     {
@@ -34,7 +38,7 @@ public sealed class ConnectionRecorder : IDisposable
     public int UdpPort { get; }
     public string BaseUrl { get; }
     public int Connections => _connections;
-    public int Datagrams => _datagrams;
+    public Datagram[] Datagrams => _datagrams.ToArray();
     public ConcurrentQueue<string> RequestLines { get; } = new();
     public string[] Paths => RequestLines.Select(line => line.Split(' ') is { Length: >= 2 } parts ? parts[1] : line).ToArray();
 
@@ -82,6 +86,10 @@ public sealed class ConnectionRecorder : IDisposable
             var line = head.Split("\r\n")[0];
             RequestLines.Enqueue(line);
             var path = line.Split(' ') is { Length: >= 2 } parts ? parts[1] : "/";
+            if (path == "/slow.png")
+            {
+                await Task.Delay(SlowAnswer, timeout.Token);
+            }
             var (status, type, body, extra) = path switch
             {
                 "/redirect" => ("302 Found", "text/plain", Array.Empty<byte>(), $"Location: {BaseUrl}/secret.png\r\n"),
@@ -105,8 +113,8 @@ public sealed class ConnectionRecorder : IDisposable
         {
             try
             {
-                await _udp.ReceiveAsync(_stop.Token);
-                Interlocked.Increment(ref _datagrams);
+                var received = await _udp.ReceiveAsync(_stop.Token);
+                _datagrams.Enqueue(new Datagram(received.RemoteEndPoint.Port, received.Buffer));
             }
             catch (Exception)
             {
@@ -121,5 +129,17 @@ public sealed class ConnectionRecorder : IDisposable
         _tcp.Stop();
         _udp.Dispose();
         _stop.Dispose();
+    }
+
+    /// <summary>A UDP datagram as it arrived. Its text, which an assertion shows, names the sender and the contents.</summary>
+    public sealed record Datagram(int SenderPort, byte[] Bytes)
+    {
+        private const uint StunMagicCookie = 0x2112A442;
+
+        /// <summary>Whether bytes 4-7 hold the magic cookie every STUN message carries after its type and length.</summary>
+        public bool IsStun => Bytes.Length >= 20 && BinaryPrimitives.ReadUInt32BigEndian(Bytes.AsSpan(4)) == StunMagicCookie;
+
+        public override string ToString() =>
+            $"{(IsStun ? "STUN" : "not STUN")} from 127.0.0.1:{SenderPort}, {Bytes.Length} bytes: {Convert.ToHexString(Bytes)}";
     }
 }

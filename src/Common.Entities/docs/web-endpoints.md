@@ -171,6 +171,10 @@ Save(inputDto) -> SaveResult
 > - The merge base is the current entity serialized to JSON and then deserialized as `TInputDto`, so only properties declared on the input model can be modified — audit/computed fields on `TEntity` are automatically excluded when `TInputDto` is not the entity.
 > - Related collections not included in the patch body are left intact while the merge base leaves them out. The entity is read with no includes flag, so a collection that `Includes()` loads only behind a flag (`includes?.HasFlag(…) == true`) reads `null`, "absent", not "remove all". This holds while the entity declares it without an initializer (`ICollection<OrderLine>? Lines { get; set; }`, no `= []`): an initialized one reads `[]`, and the save deletes its rows.
 > - A collection that `Includes()` loads on every read is part of the merge base, so a PATCH saves it again through the child input DTO: a child column that DTO leaves out, and not `[ServerOwned]`, is cleared. Gate that include behind a flag, or keep every child column on the child input DTO or `[ServerOwned]`. In 7.0 a PATCH leaves every collection its body does not name alone, and merges into the row without its includes, so a property computed from an include is then empty in the merge base.
+> - A `[NotMapped]` property that a processor fills is not in the merge base, which is read without processors. One the
+>   input model declares (`TagIds`, filled from a join table and synced by a prepper) keeps the value the entity
+>   initializes it with. Declare it nullable without an initializer on the entity and on `TInputDto`, and have the
+>   prepper leave the rows alone on `null`; with `= []`, a patch that leaves it out removes them.
 > - The merge goes by property name, without the mapper: a `TInputDto` property named differently from its `TEntity`
 >   property is **cleared** by a patch that leaves it out. Use the entity's name, or, with
 >   [hand-written maps](mapping.md#hand-written-maps), pass `toInput`. Startup validation warns about such a property.

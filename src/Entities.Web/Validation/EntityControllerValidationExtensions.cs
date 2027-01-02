@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Regira.Entities.DependencyInjection.ServiceCollections.Models;
@@ -43,4 +42,3 @@ public static class EntityControllerValidationExtensions
         return services;
     }
 }
-#endif

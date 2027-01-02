@@ -31,6 +31,10 @@ public class AccountEndpointsOptions
     /// and the change, recovery and reset of a password. <c>null</c> by default: the endpoints carry no limit of their own,
     /// as the controllers carry none. Name a policy <c>AddRateLimiter</c> defines, partitioned by client, and add
     /// <c>app.UseRateLimiter()</c>; without that middleware the policy limits nothing.
+    /// <para>
+    /// It does not cover the anonymous <c>users/confirm-email</c> of <c>MapUserEndpoints</c>: limit that one with
+    /// <c>.RequireRateLimiting("…")</c> on the group <c>MapUserEndpoints</c> returns.
+    /// </para>
     /// </summary>
     public string? RateLimitingPolicy { get; set; }
 

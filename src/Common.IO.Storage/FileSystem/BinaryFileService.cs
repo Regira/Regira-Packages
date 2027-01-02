@@ -59,6 +59,7 @@ public class BinaryFileService(FileSystemOptions options) : IFileService
             return Task.FromResult<StoredFileInfo?>(null);
         }
         var file = new FileInfo(uri);
+        // read once, with the length: the file may have been deleted since File.Exists
         return Task.FromResult(file.Exists ? new StoredFileInfo(file.Length, file.LastWriteTimeUtc) : null);
     }
     public Task<IEnumerable<string>> List(FileSearchObject? so = null)
@@ -102,7 +103,7 @@ public class BinaryFileService(FileSystemOptions options) : IFileService
                 if (so.Extensions != null)
                 {
                     // a folder holds a file below it: dir2.1 holds nothing of dir2.10
-                    folders = folders.Where(d => fileList?.Any(f => f.StartsWith(d + '/')) == true);
+                    folders = folders.Where(d => fileList!.Any(f => f.StartsWith(d + '/')));
                 }
                 result = result.Concat(folders);
             }

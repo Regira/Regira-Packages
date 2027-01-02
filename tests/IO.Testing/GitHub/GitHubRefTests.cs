@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Reflection;
 using System.Text;
 using IO.Testing.Helpers;
 using Regira.IO.Storage;
@@ -315,6 +317,27 @@ public class GitHubRefTests
         await service.Save(@"sub\..\a.txt", [1]);
 
         Assert.That(Requests(), Is.EqualTo(new[] { "GET ~a.txt?ref=release", "PUT ~a.txt branch=release", "PUT ~a.txt branch=release", "PUT ~a.txt branch=release" }));
+    }
+
+    // a long-lived service that writes many distinct paths starts its sha cache over at 10,000 entries
+    [Test]
+    public async Task The_Sha_Cache_Is_Bounded()
+    {
+        var service = CreateService();
+        await service.Save("a.txt", [1]);
+        var cache = (ConcurrentDictionary<string, string>)typeof(GitHubService)
+            .GetField("_shaCache", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
+        for (var i = cache.Count; i < 10_000; i++)
+            cache[$"filler-{i}"] = Sha;
+
+        await service.Save("a.txt", [1]); // cached already: nothing to make room for
+        Assert.That(cache, Has.Count.EqualTo(10_000));
+
+        await service.Save("b.txt", [1]);
+        Assert.That(cache, Has.Count.EqualTo(1));
+
+        await service.Save("a.txt", [1]); // a dropped entry only costs another read
+        Assert.That(Requests().Count(r => r == "GET ~a.txt?ref=release"), Is.EqualTo(2));
     }
 
     [TestCase("https://api.github.com/repos/o/r/contents/files/a.txt?ref=dev", "https://raw.githubusercontent.com/o/r/dev/files/a.txt")]

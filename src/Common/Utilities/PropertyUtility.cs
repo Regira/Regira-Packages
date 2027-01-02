@@ -1,5 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using System.Diagnostics.Contracts;
 using System.Reflection;
 
 namespace Regira.Utilities;
@@ -21,16 +20,13 @@ public class PropertyUtility
     /// Initializes a new instance of the <see cref="PropertyUtility"/> class using the specified property.
     /// </summary>
     /// <param name="property">The <see cref="PropertyInfo"/> representing the property to be accessed.</param>
-    /// <exception cref="ArgumentNullException">Thrown when the <paramref name="property"/> is <c>null</c>.</exception>
     /// <remarks>
     /// This constructor sets up fast accessors for the specified property, enabling efficient
     /// retrieval and assignment of property values.
     /// </remarks>
     public PropertyUtility(PropertyInfo property)
     {
-        Contract.Assert(property != null);
-
-        Name = property!.Name;
+        Name = property.Name;
         _valueGetter = MakeFastPropertyGetter(property);
         _valueSetter = property.SetValue;
     }
@@ -84,24 +80,15 @@ public class PropertyUtility
     /// <summary>
     /// Creates a fast property getter for the specified <see cref="PropertyInfo"/>.
     /// </summary>
-    /// <param name="propertyInfo">The <see cref="PropertyInfo"/> representing the property to create a getter for.</param>
+    /// <param name="propertyInfo">The <see cref="PropertyInfo"/> representing the property to create a getter for: an instance property with a getter and no parameters.</param>
     /// <returns>A delegate that provides fast access to the property's value.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when the <paramref name="propertyInfo"/> is <c>null</c>.</exception>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown when the property does not have a getter, is static, or has parameters.
-    /// </exception>
     /// <remarks>
     /// This method generates a delegate that enables efficient retrieval of property values. 
     /// It is more memory-efficient than dynamically compiled lambdas while maintaining comparable speed.
     /// </remarks>
     public static Func<object, object?> MakeFastPropertyGetter(PropertyInfo propertyInfo)
     {
-        Contract.Assert(propertyInfo != null);
-
-        var getMethod = propertyInfo!.GetMethod;
-        Contract.Assert(getMethod != null);
-        Contract.Assert(!getMethod!.IsStatic);
-        Contract.Assert(getMethod.GetParameters().Length == 0);
+        var getMethod = propertyInfo.GetMethod!;
 
         // Instance methods in the CLR can be turned into static methods where the first parameter
         // is open over "target". This parameter is always passed by reference, so we have a code

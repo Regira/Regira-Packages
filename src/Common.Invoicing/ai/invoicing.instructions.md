@@ -88,7 +88,7 @@ segment or query value.
 XDocument Convert(UblDocumentInput input);
 ```
 
-Produces a UBL 2.1 `Invoice` document. `IUblDocumentValidator` and `IUblDocumentManager` are `[Obsolete]` and removed in v7: no
+Produces a UBL 2.1 `Invoice` document, or a `CreditNote` for an invoice whose `InvoiceType` is `CreditNote`. `IUblDocumentValidator` and `IUblDocumentManager` are `[Obsolete]` and removed in v7: no
 package implements them, so validate with a Peppol validator of your own choice.
 
 ```csharp
@@ -98,16 +98,16 @@ IInvoice invoice = new Invoice
     IssueDate = DateTime.Today,
     Supplier = new InvoiceParty
     {
-        Code = "BE0123456789",                                                         // VAT number
+        Code = "BE0123456749",                                                         // VAT number
         Title = "Fleet Services",
-        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0123456789" }],   // Peppol participant ID
+        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0123456749" }],   // Peppol participant ID
         Address = new PartyAddress { Street = "Stationsstraat 1", PostalCode = "9000", City = "Gent", CountryCode = "BE" }
     },
     Customer = new InvoiceParty
     {
-        Code = "BE0987654321",
+        Code = "BE0987654394",
         Title = "Transport Co",
-        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0987654321" }],
+        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0987654394" }],
         Address = new PartyAddress { Street = "Kaai 12", PostalCode = "2000", City = "Antwerpen", CountryCode = "BE" }
     },
     InvoiceLines = [new InvoiceLine { Title = "Brake service", Quantity = 1, UnitPriceExcl = 100, VatPercentage = 21 }]
@@ -133,68 +133,100 @@ XDocument ubl = converter.Convert(new UblDocumentInput
 
 | Member | UBL element |
 |---|---|
-| `IInvoiceParty.Code` | `PartyTaxScheme/CompanyID`, `PartyLegalEntity/CompanyID` and `PartyIdentification/ID`: give the VAT number with its country prefix (`BE0123456789`, rule BR-CO-09) |
+| `IInvoiceParty.Code` | `PartyTaxScheme/CompanyID`, `PartyLegalEntity/CompanyID` and `PartyIdentification/ID`: give the VAT number with its country prefix (`BE0123456749`, rule BR-CO-09) |
 | `IInvoiceParty.Identifiers` | The first entry is the `EndpointID`, the Peppol participant ID, with `Scheme` as its `schemeID` (`0208` for a Belgian enterprise number). Without one, `Code` is split on `:`, and a code without `:` gets scheme `9956` (`UblDefaults.EndpointSchemeId`), the legacy Belgian enterprise-number scheme that `0208` replaces; a Belgian VAT number is an endpoint only under scheme `9925` (`9925:BE0123456749`). Always give the identifier |
 | `IInvoiceParty.Title` | `PartyName/Name`, `PartyLegalEntity/RegistrationName` and `Contact/Name` |
 | `IInvoiceParty.Address` | `PostalAddress`. Peppol requires one with a `CountryCode` for both parties (BR-08 to BR-11); `IInvoiceParty` implementations without the property write none. The code is written trimmed and upper-case, and an address without one throws `ArgumentException` |
 | `IInvoiceParty.ContactData` | `Contact/Telephone` and `Contact/ElectronicMail`: the first phone and the first e-mail entry (`new ContactData { Value = "info@example.com", DataType = ContactDataTypes.Email }`; the enum is in `Regira.Invoicing.Invoices.Models.Abstractions`) |
 | `IInvoice.Code` | `ID`, `OrderReference/ID` and each attachment's `ID`. `BuyerReference` (BT-10) is not written: when the buyer gave one, add it to the returned `XDocument`. `PeppolService` sends `OrderReference/ID` as the message reference and seals it: replace it only together with a unique reference of your own |
-| `IInvoice.IssueDate`, `DueDate` | `IssueDate`, `DueDate` |
+| `IInvoice.IssueDate`, `DueDate` | `IssueDate`, `DueDate`; a credit note has its due date in `PaymentMeans/PaymentDueDate` |
+| `IInvoice.InvoiceType` | The document: `Invoice`, or `CreditNote` with `CreditNoteLine` and `CreditedQuantity` for the lines. See *Credit notes* |
+| `IInvoice.PrecedingInvoices` | One `BillingReference/InvoiceDocumentReference` per invoice, with its `ID` and `IssueDate` |
 | `IInvoice.Description` | The invoice `Note` |
 | `IInvoice.Attachments` | `AdditionalDocumentReference`, each file embedded |
 | `IInvoiceLine.Title` | `Item/Name` |
 | `IInvoiceLine.Description` | The line `Note` |
 | `IInvoiceLine.Quantity`, `UnitPriceExcl` | `InvoicedQuantity` (unit `NAR`); `Price/PriceAmount` with the price's own decimals; `LineExtensionAmount`, quantity × price rounded to two decimals, half away from zero like every amount in the document. A negative price is written as a negative quantity |
-| `IInvoiceLine.VatPercentage` | `ClassifiedTaxCategory/Percent`, and one `TaxSubtotal` per rate |
+| `IInvoiceLine.VatPercentage` | `ClassifiedTaxCategory/Percent`, and one `TaxSubtotal` per VAT category and rate |
+| `InvoiceLine.VatCategoryCode` | The `ID` of `ClassifiedTaxCategory` and of the subtotal's `TaxCategory`; `S` when not set. See *VAT category of a 0 % line* |
+| `InvoiceLine.VatExemptionReason` | `TaxExemptionReason` in the subtotal's `TaxCategory`; different reasons within one category are joined with `; ` |
 | `IInvoiceLine.StartDate` | The line's `InvoicePeriod/StartDate`. The earliest and latest start dates form the invoice's `InvoicePeriod` |
 
-VAT is computed per rate, not per line: a rate's taxable amount is the sum of its rounded line amounts, and its VAT is
-that amount times the rate, rounded once, half away from zero (BR-CO-17). The invoice's VAT total, `TaxInclusiveAmount`
+VAT is computed per VAT category and rate, not per line: the taxable amount is the sum of the rounded line amounts,
+and its VAT is that amount times the rate, rounded once, half away from zero (BR-CO-17). The invoice's VAT total, `TaxInclusiveAmount`
 and `PayableAmount` follow from those subtotals. Compute a printed invoice's totals the same way, or they can differ
 from the UBL document by a cent.
+
+### VAT category of a 0 % line
+
+A 0 % rate does not say why no VAT is charged, so the converter does not guess: without a `VatCategoryCode` it writes
+`S` (standard rated), which Peppol refuses at 0 % (BR-S-05). Set the code, and the reason where the category needs one:
+
+```csharp
+InvoiceLine[] lines =
+[
+    new() { Title = "Brake service", Quantity = 1, UnitPriceExcl = 100, VatPercentage = 21 },
+    new() { Title = "Training", Quantity = 1, UnitPriceExcl = 50, VatCategoryCode = "E", VatExemptionReason = "Exempt under article 44 of the VAT Code" },
+    new() { Title = "Subcontracted work", Quantity = 1, UnitPriceExcl = 30, VatCategoryCode = "AE", VatExemptionReason = "Reverse charge" }
+];
+```
+
+| Code | Meaning | `VatExemptionReason` | Change in the returned `XDocument` |
+|---|---|---|---|
+| `Z` | Zero rated | Refused | |
+| `E` | Exempt | Required | |
+| `AE` | Reverse charge | Required | |
+| `K` | Intra-community supply | Required | Add the delivery date and the deliver-to country (BR-IC-11, BR-IC-12) |
+| `G` | Export outside the EU | Required | |
+| `O` | Not subject to VAT | Required | Remove both parties' `PartyTaxScheme` (BR-O-02); all lines must be `O` (BR-O-12) |
+| `L`, `M` | Canary Islands (IGIC), Ceuta and Melilla (IPSI), at a rate of 0 or more | Refused | |
+
+A line with VAT is `S`, whatever its rate, and needs no code. `Convert` throws `ArgumentException`, naming the line,
+for any code not listed here, a rate that does not go with the code (`S` needs one above 0, `L` and `M` 0 or
+more, the others 0), a line without the reason its category requires, and a reason with any other category. It also throws when
+an invoice combines `O` with another category.
+
+`Regira.Invoicing.Billit` does not read the two properties, and Billit writes a 0 % line as `Z` (zero rated) when it
+gets no VAT code of its own. An exempt or reverse-charge line created through Billit therefore has the wrong category.
+
+### Credit notes
+
+Set `InvoiceType` to `CreditNote`, and name the invoice it credits in `PrecedingInvoices`:
+
+```csharp
+IInvoice creditNote = new Invoice
+{
+    Code = "CN-001",
+    InvoiceType = InvoiceType.CreditNote,
+    IssueDate = DateTime.Today,
+    PrecedingInvoices = [new InvoiceReference { Code = "INV-001", IssueDate = new DateTime(2026, 10, 15) }],
+    Customer = new InvoiceParty
+    {
+        Code = "BE0987654394",
+        Title = "Transport Co",
+        Identifiers = [new PartyIdentifier { Scheme = "0208", Value = "0987654394" }],
+        Address = new PartyAddress { Street = "Kaai 12", PostalCode = "2000", City = "Antwerpen", CountryCode = "BE" }
+    },
+    InvoiceLines = [new InvoiceLine { Title = "Brake service", Quantity = 1, UnitPriceExcl = 100, VatPercentage = 21 }]
+};
+```
+
+- **Keep the amounts positive.** The document type says that it credits: a credit of 100 is a line of 100, not -100.
+- **The reference is optional**, and there can be several. Its `IssueDate` is needed only when the invoice number alone is
+  not unique. A reference without a `Code` throws `ArgumentException`.
+- An invoice can refer to preceding invoices too, such as a final bill after a partial one.
+- **Billit** links a credit note to one invoice, as `AboutInvoiceNumber`, without the date. It refuses a number it does not
+  hold, and its documentation says a linked credit note counts as fully paid (payable amount 0). More than one
+  reference, or one on an invoice, throws `ArgumentException`.
 
 ### What the converter writes
 
 Some fields are fixed rather than taken from the invoice:
 
 - Customization ID and Profile ID from `UblConstants`: Peppol BIS Billing 3.0
-- Invoice type code `380`, a commercial invoice, for every document. `IInvoice.InvoiceType` is not read, so the
-  converter writes no credit notes
+- Type code `380` (commercial invoice) for an invoice, `381` for a credit note
 - Currency `EUR`
 - Payment means `1` (not defined), with `RemittanceInfo` as the payment ID
-- Tax category `S` (standard rate) on every line. Peppol refuses `S` with a 0 % rate (BR-S-05), so an exempt,
-  zero-rated or reverse-charge line needs its category changed in the returned `XDocument`
-
-For exempt 0 % lines, post-process the document: set each 0 % category to `E`, and give each VAT breakdown's
-`TaxCategory` an exemption reason (BR-E-10), right after `Percent` as the schema orders it. A line's
-`ClassifiedTaxCategory` takes no reason:
-
-```csharp
-using System.Xml.Linq;
-
-public static class UblExemptions
-{
-    // ubl = converter.Convert(input).MarkExemptCategories("Exempt under article 44 of the VAT Code");
-    public static XDocument MarkExemptCategories(this XDocument ubl, string exemptionReason)
-    {
-        XNamespace cac = Regira.Invoicing.Peppol.PeppolNamespaces.CAC;
-        XNamespace cbc = Regira.Invoicing.Peppol.PeppolNamespaces.CBC;
-        var zeroRated = ubl.Descendants(cac + "TaxCategory")             // TaxTotal/TaxSubtotal
-            .Concat(ubl.Descendants(cac + "ClassifiedTaxCategory"))     // InvoiceLine/Item
-            .Where(category => (decimal?)category.Element(cbc + "Percent") == 0)
-            .ToList();
-        foreach (var category in zeroRated)
-        {
-            category.Element(cbc + "ID")!.Value = "E";
-            if (category.Name == cac + "TaxCategory")
-            {
-                category.Element(cbc + "Percent")!.AddAfterSelf(new XElement(cbc + "TaxExemptionReason", exemptionReason));
-            }
-        }
-        return ubl;
-    }
-}
-```
 
 Not written: `IInvoiceLine.Code`, `IInvoiceLine.EndDate` and a payee bank account.
 

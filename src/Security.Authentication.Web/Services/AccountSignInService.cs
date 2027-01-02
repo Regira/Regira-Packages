@@ -218,13 +218,9 @@ public class AccountSignInService<TUser>(ITokenHelper tokenHelper, UserManager<T
     /// <summary>Whether <paramref name="type"/> leaves <paramref name="method"/> of <paramref name="contract"/> on its default implementation.</summary>
     private static bool UsesInterfaceDefault(Type type, Type contract, string method)
     {
-        if (!contract.IsAssignableFrom(type) || type.IsInterface)
-        {
-            return false;
-        }
         var map = type.GetInterfaceMap(contract);
         var index = Array.FindIndex(map.InterfaceMethods, m => m.Name == method);
-        return index >= 0 && map.TargetMethods[index].DeclaringType == contract;
+        return map.TargetMethods[index].DeclaringType == contract;
     }
 
     /// <summary>

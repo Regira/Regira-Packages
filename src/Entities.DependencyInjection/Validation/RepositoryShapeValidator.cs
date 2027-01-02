@@ -16,7 +16,7 @@ internal sealed class RepositoryShapeValidator : IEntityRegistrationValidator
             yield break;
         }
 
-        foreach (var shape in registry.EntitiesOnDefault.Distinct().GroupBy(x => x.Arity).OrderBy(g => g.Key))
+        foreach (var shape in registry.EntitiesOnDefault.GroupBy(x => x.Arity).OrderBy(g => g.Key))
         {
             var entities = shape.Select(x => x.EntityType.Name).Distinct().ToArray();
             yield return new EntityValidationIssue(EntityValidationSeverity.Warning,

@@ -17,14 +17,12 @@ internal sealed class ChangeTrackerLog : IDisposable
     private readonly List<EntityEntry> _tracked = [];
     private readonly HashSet<object> _trackedEntities = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, (EntityEntry Entry, EntityState State)> _stateBefore = new(ReferenceEqualityComparer.Instance);
-    private bool _listening;
 
     public ChangeTrackerLog(DbContext dbContext)
     {
         _dbContext = dbContext;
         _dbContext.ChangeTracker.Tracked += OnTracked;
         _dbContext.ChangeTracker.StateChanged += OnStateChanged;
-        _listening = true;
     }
 
     private void OnTracked(object? sender, EntityTrackedEventArgs e)
@@ -84,11 +82,6 @@ internal sealed class ChangeTrackerLog : IDisposable
 
     public void Dispose()
     {
-        if (!_listening)
-        {
-            return;
-        }
-        _listening = false;
         _dbContext.ChangeTracker.Tracked -= OnTracked;
         _dbContext.ChangeTracker.StateChanged -= OnStateChanged;
     }

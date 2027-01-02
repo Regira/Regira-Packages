@@ -92,7 +92,7 @@ public class SftpCommunicator : IDisposable
         // canonical: the hash re-encodes to the same text, so every runtime refuses a value whose last character
         // leaves bits over, which some runtimes' decoders accept
         if (fingerprint.Length != 43
-            || !Convert.TryFromBase64String(fingerprint + "=", bytes, out var written) || written != 32
+            || !Convert.TryFromBase64String(fingerprint + "=", bytes, out _)
             || !string.Equals(Convert.ToBase64String(bytes).TrimEnd('='), fingerprint, StringComparison.Ordinal))
         {
             throw new ArgumentException(

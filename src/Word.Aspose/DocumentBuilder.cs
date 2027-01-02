@@ -59,10 +59,6 @@ public class DocumentBuilder(WordService service)
         // PageSettings
         if (_settings != null)
         {
-            if (doc.Sections.Count == 0)
-            {
-                doc.EnsureMinimum();
-            }
             foreach (var section in doc.Sections.OfType<Section>())
             {
                 service.SetPageSetup(section.PageSetup, _settings.PageSize, _settings.PageOrientation);

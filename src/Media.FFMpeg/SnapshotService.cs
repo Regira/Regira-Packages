@@ -174,14 +174,7 @@ public class SnapshotService(IImageService imageService, IProcessHelper? process
         process.BeginErrorReadLine();
         if (!process.WaitForExit(timeout))
         {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // it ended meanwhile
-            }
+            process.Kill(entireProcessTree: true);
             process.WaitForExit();
             throw new TimeoutException($"ffmpeg did not finish within {timeout} ({nameof(SnapshotOptions)}.{nameof(SnapshotOptions.Timeout)}), and was stopped.");
         }

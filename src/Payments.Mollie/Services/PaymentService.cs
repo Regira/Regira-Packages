@@ -41,6 +41,7 @@ public class PaymentService(MollieConfig config)
         using var paymentClient = CreatePaymentClient();
         var response = (await paymentClient.GetPaymentAsync(id.ToString()!)).EnsureSuccess();
 
+        // a successful answer without a body
         if (response == null!)
         {
             return null;
@@ -136,11 +137,6 @@ public class PaymentService(MollieConfig config)
 
     IPayment Convert(PaymentResponse response)
     {
-        if (response == null)
-        {
-            throw new ArgumentNullException(nameof(response));
-        }
-
         return new Payment
         {
             Id = response.Id,

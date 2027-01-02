@@ -66,11 +66,8 @@ public static class TypeUtility
     public static bool IsSimpleType(Type type)
     {
         return type.IsPrimitive || type.IsEnum
-                                || new[] { typeof(string), typeof(decimal), typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan), typeof(Guid) }.Contains(type)
-#if NETCOREAPP2_1_OR_GREATER
-                                || new[] { typeof(DateOnly) }.Contains(type)
-#endif
-                                || Convert.GetTypeCode(type) != TypeCode.Object || (IsNullableType(type) && IsSimpleType(type.GetGenericArguments()[0]));
+                                || new[] { typeof(string), typeof(decimal), typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan), typeof(Guid), typeof(DateOnly) }.Contains(type)
+                                || (IsNullableType(type) && IsSimpleType(type.GetGenericArguments()[0]));
     }
     /// <summary>
     /// Checks if type implements Nullable&lt;&gt;
@@ -173,13 +170,11 @@ public static class TypeUtility
     /// <remarks>
     /// This method examines the provided <paramref name="collectionType"/> to determine if it implements
     /// <see cref="System.Collections.Generic.IEnumerable{T}"/>. If so, it extracts and returns the generic type argument.
-    /// If the collection type is not generic, the method attempts to retrieve the element type.
     /// </remarks>
     public static Type? GetGenericCollectionType(Type collectionType)
     {
         var enumerableType = collectionType.GetInterface(typeof(IEnumerable<>).FullName!);
-        return enumerableType?.GetGenericArguments().FirstOrDefault()
-               ?? enumerableType?.GetElementType();
+        return enumerableType?.GetGenericArguments()[0];
     }
 
     /// <summary>

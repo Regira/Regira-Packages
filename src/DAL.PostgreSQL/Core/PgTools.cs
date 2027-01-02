@@ -67,7 +67,7 @@ internal static class PgTools
     public static PgSettings PinTo(PgSettings settings, NpgsqlConnection cn)
     {
         var pinned = PgSettings.FromConnectionString(settings.BuildConnectionString());
-        pinned.Host = cn.Host ?? throw new InvalidOperationException("The connection has no host");
+        pinned.Host = cn.Host!;
         pinned.Port = cn.Port.ToString(CultureInfo.InvariantCulture);
         pinned.DatabaseName = settings.DatabaseName;
         return pinned;
@@ -134,7 +134,7 @@ internal static class PgTools
         {
             environment["PGUSER"] = inheritedUser;
         }
-        var options = new Dictionary<string, string>(settings.ConnectionOptions, StringComparer.OrdinalIgnoreCase);
+        var options = settings.ConnectionOptions;
         foreach (var (key, value) in options)
         {
             if (LibpqEnvironment.TryGetValue(key, out var variable))
