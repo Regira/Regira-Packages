@@ -8,4 +8,6 @@ namespace Office.PDF.Testing;
 [Category("Browser")]
 public class PuppeteerTests() : HtmlToPdfTestsBase(new PdfManager(), "Puppeteer")
 {
+    [OneTimeSetUp]
+    public Task WarmUp() => ChromiumWarmUp.Puppeteer();
 }

@@ -21,6 +21,13 @@ public class ChromiumNetworkTests
 {
     private ConnectionRecorder _recorder = null!;
 
+    [OneTimeSetUp]
+    public async Task WarmUp()
+    {
+        await ChromiumWarmUp.Puppeteer();
+        await ChromiumWarmUp.Playwright();
+    }
+
     [SetUp]
     public void SetUp() => _recorder = new ConnectionRecorder();
     [TearDown]
