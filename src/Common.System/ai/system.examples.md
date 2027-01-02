@@ -29,6 +29,7 @@ var app = builder.Build();
 app.AddWindowsServiceInstaller(new WindowsServiceOptions
 {
     ServiceName       = "AnalyticsApi",
+    ServiceAccount    = @"NT AUTHORITY\LocalService",   // not set: LocalSystem; the account needs write access to what the app writes
     InstallFilename   = "install.bat",
     UninstallFilename = "uninstall.bat"
 });

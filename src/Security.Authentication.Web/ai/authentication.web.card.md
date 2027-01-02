@@ -15,8 +15,10 @@
   `PasswordControllerBase<AppUser>(UserManager<AppUser>)`; `UserControllerBase<AppUser>(UserManager<AppUser>)`.
   **No `ISerializer`** — payloads use `System.Text.Json` internally.
 - **Minimal APIs, no controllers:** `app.MapGroup("/api").MapAccountEndpoints<AppUser>(o => o.RateLimitingPolicy = "account")`
-  (`auth`, `auth/password`) and `.MapUserEndpoints<AppUser>("Administrators")` (`users`), both in `…Web.Endpoints`, run the
-  controllers' own actions. They are guarded without a global requirement; `Exclude(AccountEndpoint.…)` leaves one out.
+  (`auth`, `auth/password`) and `.MapUserEndpoints<AppUser>("Administrators").RequireRateLimiting("account")` (`users`),
+  both in `…Web.Endpoints`, run the controllers' own actions. `account` is a policy of the app's `AddRateLimiter`, with
+  `app.UseRateLimiter()`; the option does not cover the anonymous `users/confirm-email`, the call on the group
+  does. The endpoints are guarded without a global requirement; `Exclude(AccountEndpoint.…)` leaves one out.
   ⚠️ Unlike the controller, `MapUserEndpoints` **requires** the policy that may create accounts; open sign-up is
   `.AllowAnonymous()` on its group, and the same call on a parent group opens it too.
 - **A sign-in endpoint of your own:** `AccountSignInService<TUser>` (`…Web.Services`, register it scoped) holds

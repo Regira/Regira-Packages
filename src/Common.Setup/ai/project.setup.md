@@ -313,7 +313,9 @@ public static IHostBuilder AddConfiguration(this IHostBuilder builder)
   unless that is the unchanged script an earlier version wrote, and writes both files when it does not, over an
   existing `uninstall.bat`. A start as a service writes nothing, and a script it cannot write is logged as a warning,
   never stopping the app. The service runs as `ServiceAccount`, LocalSystem when that is not set: name a lesser account
-  (`NT AUTHORITY\LocalService`) unless the app needs the machine. Not with `PublishSingleFile`: the entry assembly has
+  (`NT AUTHORITY\LocalService`) unless the app needs the machine. LocalService is anonymous on the network, so an app
+  whose database takes a Windows sign-in runs as another account (`Regira.System` → `system.instructions` → *Windows
+  Service Installer*). Not with `PublishSingleFile`: the entry assembly has
   no file path there, so no script is written (a warning is logged).
 - `AddWindowsServiceInstaller` is provided by `Regira.System.Hosting` (`WindowsServiceHostExtensions`).
 
@@ -705,7 +707,11 @@ try
     builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
     if (WindowsServiceHelpers.IsWindowsService())
+    {
+        // a service starts in System32: without this line, a relative path such as logs/ points into System32
+        Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         builder.Host.UseWindowsService();
+    }
 
     builder.WebHost.ConfigureKestrel((context, options) =>
         options.Configure(context.Configuration.GetSection("Kestrel")));
@@ -734,8 +740,7 @@ try
             endpoints.MapControllers();
         });
 
-    var host = app.Services.GetRequiredService<IHost>();
-    host.AddWindowsServiceInstaller(new WindowsServiceOptions { ServiceName = "MyProject" }); // Replace with actual service name
+    app.AddWindowsServiceInstaller(new WindowsServiceOptions { ServiceName = "MyProject", ServiceAccount = @"NT AUTHORITY\LocalService" }); // Replace with actual service name; give the account write access to the logs folder and whatever else the app writes
 
     app.Run();
 }
@@ -781,7 +786,11 @@ try
     builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
     if (WindowsServiceHelpers.IsWindowsService())
+    {
+        // a service starts in System32: without this line, a relative path such as logs/ points into System32
+        Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         builder.Host.UseWindowsService();
+    }
 
     builder.WebHost.ConfigureKestrel((context, options) =>
         options.Configure(context.Configuration.GetSection("Kestrel")));
@@ -843,8 +852,7 @@ try
               .RequireAuthorization();
         });
 
-    var host = app.Services.GetRequiredService<IHost>();
-    host.AddWindowsServiceInstaller(new WindowsServiceOptions { ServiceName = "MyProject" }); // Replace with actual service name
+    app.AddWindowsServiceInstaller(new WindowsServiceOptions { ServiceName = "MyProject", ServiceAccount = @"NT AUTHORITY\LocalService" }); // Replace with actual service name; give the account write access to the logs folder and whatever else the app writes
 
     app.Run();
 }

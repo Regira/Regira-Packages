@@ -109,6 +109,9 @@ again. The installer only writes the scripts: the host must also call `UseWindow
   network), `NT AUTHORITY\NetworkService` (the computer's account on the network), or its own virtual account
   `NT SERVICE\MyApi`; give that account read access to the app's folder and write access to what the app writes. The
   script carries no password: an account that needs one is set after the install, with `sc.exe config`.
+- A service starts in `System32`, so a relative path such as `logs/` points there, where LocalService may not write: a
+  file log can be lost without an error. Call `Directory.SetCurrentDirectory(AppContext.BaseDirectory)` beside
+  `UseWindowsService()`, inside the same `if`, or use absolute paths.
 - The service name, the account and the executable's name are written only as printable ASCII. A service name or
   account holding `"`, `%`, `!`, `^` or any other character, a service name holding `/` or `\`, an account with more
   than one `\`, or an executable name holding `"` or a non-ASCII character writes no script. The install folder itself

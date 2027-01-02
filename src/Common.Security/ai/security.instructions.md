@@ -1206,7 +1206,8 @@ public static class AccountRoutes
             o.RateLimitingPolicy = "account";             // null by default: no limit (Rate-limiting the anonymous actions)
             o.Exclude(AccountEndpoint.PersonalData);      // every endpoint is mapped by default
         });
-        api.MapUserEndpoints<AppUser>("Administrators");  // users: the policy POST users requires
+        api.MapUserEndpoints<AppUser>("Administrators")   // users: the policy POST users requires
+            .RequireRateLimiting("account");              // o.RateLimitingPolicy does not cover users/confirm-email
     }
 }
 
@@ -1225,7 +1226,9 @@ public class AppUser : IdentityUser;   // stands for your app's own Identity use
   `AllowAnonymous()` on a parent group (`api` here) opens `POST users` too, whatever the policy: map the account
   endpoints outside such a group.
 - **`o.RateLimitingPolicy`** covers sign-in, `refresh-token`, and the change, recovery and reset of a password; it needs
-  `AddRateLimiter` and `app.UseRateLimiter()`. `o.RevealsLockout` is the controller's `RevealsLockout`.
+  `AddRateLimiter` and `app.UseRateLimiter()`. It does not cover the anonymous `users/confirm-email` of
+  `MapUserEndpoints`: `.RequireRateLimiting("account")` on the returned group, as above, limits that and `POST users`.
+  `o.RevealsLockout` is the controller's `RevealsLockout`.
 - **An override has no counterpart.** A lockout policy of the app's own (`IsBlocked`, `OnPasswordRejected`) takes the
   controllers; a sign-up that fills columns of its own is an endpoint of the app's own on another route
   (`POST sign-up`), beside `MapUserEndpoints`, which keeps `users/confirm-email`.
