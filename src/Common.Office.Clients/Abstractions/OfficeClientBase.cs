@@ -129,7 +129,6 @@ public abstract class OfficeClientBase(HttpClient client)
         budget.CheckEntryCount(archive.Entries.Count);
         foreach (var entry in archive.Entries)
         {
-            budget.CountEntry();
             using var entryStream = budget.Wrap(entry.Open(), entry.CompressedLength);
             using var ms = new MemoryStream();
             entryStream.CopyTo(ms);

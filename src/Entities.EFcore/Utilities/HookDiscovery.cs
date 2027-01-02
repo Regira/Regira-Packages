@@ -45,8 +45,7 @@ internal static class HookDiscovery
     public static object IdentityOf(ServiceDescriptor descriptor)
         => descriptor.ImplementationInstance
            ?? (object?)descriptor.ImplementationFactory
-           ?? descriptor.ImplementationType
-           ?? (object)descriptor;
+           ?? descriptor.ImplementationType!;
 
     /// <summary>The descriptors <see cref="GetHooks{THook}"/> materializes, before the identity dedupe.</summary>
     public static IEnumerable<ServiceDescriptor> GetHookRegistrations<THook>(IEnumerable<ServiceDescriptor> descriptors, Type genericHookType)
@@ -77,8 +76,6 @@ internal static class HookDiscovery
         {
             return factory(sp) as THook;
         }
-        return d.ImplementationType is { } type
-            ? ActivatorUtilities.CreateInstance(sp, type) as THook
-            : null;
+        return ActivatorUtilities.CreateInstance(sp, d.ImplementationType!) as THook;
     }
 }

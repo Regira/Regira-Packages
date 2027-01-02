@@ -120,9 +120,9 @@ public class ImageService : IImageService
 
     private static ImageFormat GetFormatCore(IImageFile input)
     {
-        if (input.Stream != null && input.Stream != Stream.Null)
+        if (input.HasStream())
         {
-            return ConversionUtility.GetFormat(input.Stream).ToImageFormat();
+            return ConversionUtility.GetFormat(input.Stream!).ToImageFormat();
         }
 
         var bytes = input.GetBytes();

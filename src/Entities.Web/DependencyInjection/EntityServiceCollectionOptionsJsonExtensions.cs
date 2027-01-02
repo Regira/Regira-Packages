@@ -1,4 +1,3 @@
-#if NETCOREAPP3_1_OR_GREATER
 using Microsoft.AspNetCore.Mvc;
 using Regira.Entities.DependencyInjection.ServiceCollections.Models;
 using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
@@ -21,4 +20,3 @@ public static class EntityServiceCollectionOptionsJsonExtensions
         return options;
     }
 }
-#endif

@@ -6,7 +6,7 @@ using Regira.Entities.Models;
 namespace Regira.Entities.EFcore.Attachments;
 
 public class AttachmentProcessor(IAttachmentFileService<Attachment, int> fileService) : AttachmentProcessor<Attachment, int>(fileService);
-public class AttachmentProcessor<TAttachment, TKey>(IAttachmentFileService<TAttachment, TKey> fileService) : EntityProcessor<TAttachment, EntityIncludes>
+public class AttachmentProcessor<TAttachment, TKey>(IAttachmentFileService<TAttachment, TKey> fileService) : EntityProcessor<TAttachment, EntityIncludes>, IWriteReadProcessor
     where TAttachment : class, IAttachment<TKey>, new()
 {
     public override async Task Process(IList<TAttachment> items, EntityIncludes? includes, CancellationToken token = default)

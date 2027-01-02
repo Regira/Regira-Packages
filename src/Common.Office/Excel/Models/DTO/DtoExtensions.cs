@@ -14,6 +14,6 @@ public static class DtoExtensions
         => new()
         {
             Name = dto.Name,
-            Data = dto.Data.Cast<object>().ToList() ?? []
+            Data = dto.Data.Cast<object>().ToList()
         };
 }

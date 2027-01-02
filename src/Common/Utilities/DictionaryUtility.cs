@@ -247,7 +247,7 @@ public static class DictionaryUtility
     public static object? GetValue(object? value, bool recursive, bool includeNulls, bool renameDuplicateKeys)
     {
         var valueType = value?.GetType();
-        if (value == null || valueType == null || !recursive || TypeUtility.IsSimpleType(valueType) || TypeUtility.IsTypeACollection(valueType))
+        if (valueType == null || !recursive || TypeUtility.IsSimpleType(valueType) || TypeUtility.IsTypeACollection(valueType))
         {
             if (valueType != null && !TypeUtility.IsSimpleType(valueType) && value is IList list)//!TypeUtility.IsSimpleType(valueType) && TypeUtility.IsTypeACollection(valueType))
             {
@@ -467,11 +467,9 @@ public static class DictionaryUtility
                     dic[key] = value;
                 }
             }
-            else if (target is List<object?> list)
+            else if (target is List<object?>)
             {
-                var index = int.Parse(key);
-                list.EnsureSize(index);
-                list[index] = value;
+                throw new FormatException($"'{key}' is not an index, while other keys fill the same collection by index.");
             }
         }
 
@@ -539,17 +537,9 @@ public static class DictionaryUtility
     /// <returns>
     /// An enumerable collection of dictionaries, where each dictionary represents a row in the array.
     /// </returns>
-    /// <exception cref="NotSupportedException">
-    /// Thrown if the provided array does not have exactly two dimensions.
-    /// </exception>
     public static IEnumerable<IDictionary<string, object?>> FromTableArray(object?[,] table, TableArrayOptions? options = null)
     {
         options ??= new TableArrayOptions();
-
-        if (table.Rank != 2)
-        {
-            throw new NotSupportedException("Array must have 2 dimensions -> [,]");
-        }
 
         var rowCount = table.GetLength(0) - (options.HeadersOnFirstRow ? 1 : 0);
         var colCount = table.GetLength(1);

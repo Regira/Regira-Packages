@@ -86,10 +86,8 @@ public static class AnalyticsEndpoints
     /// <summary>The host's JSON options plus the runtime-type converter for <c>Recent</c>.</summary>
     private static JsonSerializerOptions BuildSerializerOptions(IServiceProvider provider)
     {
-        var hostOptions = provider.GetService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()?.Value.SerializerOptions;
-        var options = hostOptions != null
-            ? new JsonSerializerOptions(hostOptions)
-            : new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var hostOptions = provider.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+        var options = new JsonSerializerOptions(hostOptions);
         options.Converters.Add(RuntimeTypePageViewConverter.Instance);
         return options;
     }

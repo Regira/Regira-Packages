@@ -8,11 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Regira.Security.Authentication.Core.Abstraction;
-#if NET10_0_OR_GREATER
 using Microsoft.OpenApi;
-#else
-using Microsoft.OpenApi.Models;
-#endif
 
 namespace Regira.Security.Authentication.Web.OpenApi.Transformers;
 
@@ -80,22 +76,12 @@ public class SecurityRequirementOperationTransformer(
         operation.Security ??= [];
         foreach (var schemeName in schemeNames)
         {
-#if NET10_0_OR_GREATER
             operation.Security.Add(new OpenApiSecurityRequirement
             {
                 // The host document is what lets the reference serialize as
                 // '#/components/securitySchemes/<name>'; without it the requirement writes out empty.
                 [new OpenApiSecuritySchemeReference(schemeName, context.Document)] = []
             });
-#else
-            operation.Security.Add(new OpenApiSecurityRequirement
-            {
-                [new OpenApiSecurityScheme
-                {
-                    Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = schemeName }
-                }] = []
-            });
-#endif
         }
     }
 
@@ -122,13 +108,7 @@ public class SecurityRequirementOperationTransformer(
     /// <summary>Endpoints indexed by the id of the action they were built from — an identity match, no route-string comparison.</summary>
     private static IReadOnlyDictionary<string, Endpoint> BuildEndpointIndex(IServiceProvider services)
     {
-        var endpoints = services.GetService<EndpointDataSource>()?.Endpoints;
-        if (endpoints == null)
-        {
-            return new Dictionary<string, Endpoint>();
-        }
-
-        return endpoints
+        return services.GetRequiredService<EndpointDataSource>().Endpoints
             .Select(endpoint => (endpoint, actionId: endpoint.Metadata.GetMetadata<ActionDescriptor>()?.Id))
             .Where(x => x.actionId != null)
             .GroupBy(x => x.actionId!)

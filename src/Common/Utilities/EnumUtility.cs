@@ -14,17 +14,9 @@ public static class EnumUtility
     /// <returns>
     /// An <see cref="IEnumerable{T}"/> containing all individual bit fields set in the specified enumeration value.
     /// </returns>
-    /// <exception cref="ArgumentException">
-    /// Thrown if <typeparamref name="T"/> is not an enumeration type.
-    /// </exception>
     public static IEnumerable<T> FindBitFields<T>(T enumValue)
         where T : struct, Enum, IConvertible
     {
-        if (!typeof(T).IsEnum)
-        {
-            throw new ArgumentException("T must be an enumerated type");
-        }
-
         return FindBitFields<T>((int)Enum.ToObject(typeof(T), enumValue));
     }
     /// <summary>
@@ -39,9 +31,6 @@ public static class EnumUtility
     /// <returns>
     /// An <see cref="IEnumerable{T}"/> containing all individual bit fields set in the specified bitmap value.
     /// </returns>
-    /// <exception cref="ArgumentException">
-    /// Thrown if <typeparamref name="T"/> is not an enumeration type.
-    /// </exception>
     public static IEnumerable<T> FindBitFields<T>(int bitmapValue)
         where T : struct, Enum, IConvertible
     {
@@ -113,9 +102,6 @@ public static class EnumUtility
     /// <returns>
     /// <c>true</c> if the specified bit field is set in the enumeration value; otherwise, <c>false</c>.
     /// </returns>
-    /// <exception cref="ArgumentException">
-    /// Thrown if <typeparamref name="T"/> is not an enumeration type.
-    /// </exception>
     [Obsolete("Use Enum.HasFlag. Will be removed in v7.")]
     public static bool HasFlag<T>(T enumValue, T bitfield)
         where T : struct, Enum, IConvertible

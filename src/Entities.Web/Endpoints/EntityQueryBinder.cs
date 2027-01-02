@@ -112,7 +112,7 @@ internal static class EntityQueryBinder
     private static bool TryConvert(Type type, List<string> values, out object? result, out string? invalid)
     {
         invalid = null;
-        if (CollectionElementType(type) is not { } elementType || type == typeof(string))
+        if (CollectionElementType(type) is not { } elementType)
         {
             return TryConvertScalar(type, values[0], out result) || Fail(values[0], out result, out invalid);
         }
