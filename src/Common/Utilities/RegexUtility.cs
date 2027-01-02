@@ -33,8 +33,7 @@ public static class RegexUtility
     /// </remarks>
     public static bool IsValidEmail(string? input)
     {
-        // a line break has no place in an address, and IndexOf below would read past it
-        if (string.IsNullOrWhiteSpace(input) || input.Contains('\n'))
+        if (string.IsNullOrWhiteSpace(input))
         {
             return false;
         }
