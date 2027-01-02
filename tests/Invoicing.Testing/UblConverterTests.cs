@@ -172,6 +172,87 @@ public class UblConverterTests
         Assert.That(Amount(totals, "PayableAmount"), Is.EqualTo(2.84m));
     }
 
+    static Invoice CreateCreditNote(params InvoiceReference[] precedingInvoices)
+    {
+        var creditNote = CreateInvoice(
+            new InvoiceLine { Title = "Brake service", Description = "Front axle", Quantity = 2, UnitPriceExcl = 50, VatPercentage = 21, StartDate = new DateTime(2026, 10, 1) },
+            new InvoiceLine { Title = "Discount", Quantity = 1, UnitPriceExcl = -10, VatPercentage = 21 });
+        creditNote.Code = "CN-001";
+        creditNote.InvoiceType = Regira.Invoicing.Invoices.Models.Abstractions.InvoiceType.CreditNote;
+        creditNote.Description = "Service not delivered";
+        creditNote.DueDate = new DateTime(2026, 11, 14);
+        creditNote.PrecedingInvoices = precedingInvoices;
+        return creditNote;
+    }
+
+    [Test]
+    public void A_Credit_Note_Is_A_CreditNote_Document()
+    {
+        var doc = Convert(CreateCreditNote());
+
+        XNamespace ns = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2";
+        Assert.That(doc.Root!.Name, Is.EqualTo(ns + "CreditNote"));
+        Assert.That(doc.Root.Element(Cbc + "CreditNoteTypeCode")!.Value, Is.EqualTo("381"));
+        // the elements and the order the Peppol syntax gives: no DueDate on the document itself
+        Assert.That(doc.Root.Elements().Select(e => e.Name.LocalName), Is.EqualTo(new[]
+        {
+            "CustomizationID", "ProfileID", "ID", "IssueDate", "CreditNoteTypeCode", "Note", "DocumentCurrencyCode", "InvoicePeriod",
+            "OrderReference", "AccountingSupplierParty", "AccountingCustomerParty", "PaymentMeans", "TaxTotal", "LegalMonetaryTotal",
+            "CreditNoteLine", "CreditNoteLine"
+        }));
+        Assert.That(doc.Root.Element(Cac + "PaymentMeans")!.Element(Cbc + "PaymentDueDate")!.Value, Is.EqualTo("2026-11-14"));
+    }
+
+    [Test]
+    public void A_Credit_Note_Has_The_Lines_And_Totals_Of_An_Invoice()
+    {
+        var creditNote = CreateCreditNote();
+        var credited = Convert(creditNote);
+        creditNote.InvoiceType = Regira.Invoicing.Invoices.Models.Abstractions.InvoiceType.Invoice;
+        var invoiced = Convert(creditNote);
+
+        // the document type says that it credits, so the signs stay the same
+        foreach (var name in new[] { "TaxTotal", "LegalMonetaryTotal" })
+        {
+            Assert.That(credited.Root!.Element(Cac + name)!.ToString(), Is.EqualTo(invoiced.Root!.Element(Cac + name)!.ToString()));
+        }
+        Assert.That(Amount(credited.Root!.Element(Cac + "LegalMonetaryTotal")!, "PayableAmount"), Is.EqualTo(108.90m));
+        Assert.That(credited.Descendants(Cac + "CreditNoteLine").Select(line => string.Concat(line.Elements())),
+            Is.EqualTo(invoiced.Descendants(Cac + "InvoiceLine").Select(line => string.Concat(line.Elements()).Replace("InvoicedQuantity", "CreditedQuantity"))));
+    }
+
+    [Test]
+    public void A_Credit_Note_Refers_To_The_Invoices_It_Credits()
+    {
+        var doc = Convert(CreateCreditNote(
+            new InvoiceReference { Code = "INV-001", IssueDate = new DateTime(2026, 10, 15) },
+            new InvoiceReference { Code = " INV-002 " }));
+
+        var references = doc.Root!.Elements(Cac + "BillingReference").Select(r => r.Elements().Single()).ToList();
+        Assert.That(references.Select(r => r.Name), Is.All.EqualTo(Cac + "InvoiceDocumentReference"));
+        Assert.That(references.Select(r => (r.Element(Cbc + "ID")!.Value, r.Element(Cbc + "IssueDate")?.Value)),
+            Is.EqualTo(new[] { ("INV-001", "2026-10-15"), ("INV-002", (string?)null) }));
+    }
+
+    [Test]
+    public void An_Invoice_Can_Refer_To_A_Preceding_Invoice()
+    {
+        var invoice = CreateInvoice(new InvoiceLine { Title = "Final bill", Quantity = 1, UnitPriceExcl = 100, VatPercentage = 21 });
+        Assert.That(Convert(invoice).Descendants(Cac + "BillingReference"), Is.Empty);
+
+        invoice.PrecedingInvoices = [new InvoiceReference { Code = "INV-000" }];
+        var doc = Convert(invoice);
+
+        Assert.That(doc.Root!.Name.LocalName, Is.EqualTo("Invoice"));
+        Assert.That(doc.Root.Element(Cac + "BillingReference")!.Value, Is.EqualTo("INV-000"));
+    }
+
+    // BR-55
+    [TestCase(null)]
+    [TestCase(" ")]
+    public void A_Preceding_Invoice_Without_A_Code_Throws(string? code)
+        => Assert.Throws<ArgumentException>(() => Convert(CreateCreditNote(new InvoiceReference { Code = code! })));
+
     static InvoiceLine ZeroLine(decimal price, string? category, string? reason = null)
         => new() { Title = "Line", Quantity = 1, UnitPriceExcl = price, VatCategoryCode = category, VatExemptionReason = reason };
     static string? Id(XElement category) => category.Element(Cbc + "ID")!.Value;

@@ -101,6 +101,30 @@ internal static class InvoiceExtensions
             }
         };
     }
+    public static CreditNoteLineType ToCreditNoteLineType(this InvoiceLineType line) => new()
+    {
+        ID = line.ID,
+        CreditedQuantity = line.InvoicedQuantity,
+        InvoicePeriod = line.InvoicePeriod,
+        LineExtensionAmount = line.LineExtensionAmount,
+        Note = line.Note,
+        Item = line.Item,
+        Price = line.Price
+    };
+
+    /// <exception cref="ArgumentException">A reference has no <c>Code</c></exception>
+    public static List<BillingReferenceType> ToBillingReferenceList(this IEnumerable<InvoiceReference> references) => references
+        .Select(reference => new BillingReferenceType
+        {
+            InvoiceDocumentReference = new DocumentReferenceType
+            {
+                // BR-55
+                ID = NullIfBlank(reference.Code)?.Trim()
+                    ?? throw new ArgumentException("A preceding invoice needs a Code: Peppol refuses a reference without one.", nameof(references)),
+                IssueDate = reference.IssueDate
+            }
+        })
+        .ToList();
     public static List<TaxTotalType> ToTaxTotalTypeList(this IEnumerable<InvoiceLine> lines)
     {
         var groups = lines

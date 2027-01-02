@@ -30,6 +30,7 @@ namespace Regira.Invoicing.Billit.Mapping
                 OrderDate = DateOnly.FromDateTime(item.IssueDate),
                 ExpiryDate = DateOnly.FromDateTime(item.DueDate ?? item.IssueDate.AddDays(30)),
                 PaymentReference = item.RemittanceInfo,
+                AboutInvoiceNumber = GetAboutInvoiceNumber(item),
                 OrderPDF = pdf,
                 Customer = new CustomerInput
                 {
@@ -57,6 +58,24 @@ namespace Regira.Invoicing.Billit.Mapping
                     })
                     .ToList()
             };
+        }
+
+        // Billit links a credit note to one invoice, and no other document
+        static string? GetAboutInvoiceNumber(IInvoice item)
+        {
+            if (item.PrecedingInvoices is not { Count: > 0 } references)
+            {
+                return null;
+            }
+            if (item.InvoiceType != InvoiceType.CreditNote || references.Count > 1)
+            {
+                throw new ArgumentException("Billit takes one preceding invoice, on a credit note only.", nameof(item));
+            }
+
+            var code = references.First().Code;
+            return !string.IsNullOrWhiteSpace(code)
+                ? code.Trim()
+                : throw new ArgumentException("A preceding invoice needs a Code.", nameof(item));
         }
     }
 }
